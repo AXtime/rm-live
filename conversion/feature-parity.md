@@ -416,8 +416,27 @@ Chris's answers to the first round of open questions. The rebuild plan maps IDs 
 | NR-09 | Future | **Link accounts to drivers by email**: when an account's verified email matches a driver's email in a club's synced data, offer to link them (the driver confirms; a club Admin or Manager can also link or unlink). | RM must then send driver emails, which today stay local (RM Phase 10 says contact details never leave the laptop); they should be sent only as a hash or kept private on the server and never shown publicly. Decide with Q-11. |
 | NR-10 | Future | **My history**: a linked driver sees their past events, runs, seasons and standings across every club they've driven with. | Needs events kept over time (Q-11) and season data from RM. |
 | NR-11 | Future | **Import results from other timing software** such as Pronto and AXware: a club Admin or Manager uploads that software's results export, and it becomes an event like any other. | Design the storage around a source-neutral event format (event, classes, drivers, runs, standings), with RM 2.3, RM 3 and imports as adapters into it. Formats to be researched when this starts. |
-| NR-12 | Now | **Bring over the RM 2.3 cloud backups**: copy every zip from the old bucket into the new backup storage, attached to the right new club, so clubs can still list and restore them from RM 2.3 and RM 3 (D-05, D-06). Old backup folders are named by the old club's Mongo id, which only the lost database could map to a club, so mapping is done by hand by the site admin (helped by the club name inside each backup) and a club only sees its backups once it has registered and been matched. Unmatched backups stay private to the site admin. | Needs a sample zip and the bucket listing (Q-18). Decide whether old backups are kept forever or for a set time. |
+| NR-12 | Now | **Bring over the RM 2.3 cloud backups** (a few hundred zips of 3 to 4 MB, roughly 1 to 2 GB; keep **forever**): copy every zip from the old bucket into the new backup storage and attach each to its club, so clubs can still list and restore them from RM 2.3 and RM 3 (D-05, D-06). **Matching is automatic**: every backup's `settings.json` holds the club's cloud key, so the importer indexes backups by a hash of that key. An RM 2.3 laptop calling with its key sees its own backups straight away; a club registering on the new site claims its history by entering its old cloud key from RM's settings (this also proves ownership, NR-03). Backups whose key no club has claimed stay private to the site admin. | Format below. Backups hold members' contact details and password hashes, so they are encrypted at rest, never public, and only RM (by key) and the club's Admins and Managers can download them. |
 | NR-13 | Future | **Past results from old backups**: each backup holds the club's whole RM database, so its events, drivers, runs and standings could be imported as the club's history (feeds NR-10 My history). Imported through the same source-neutral event format as NR-11. | Only with the club's agreement, since it publishes old data. |
+
+### RM 2.3 backup format (from a real 2020 sample)
+A backup zip unpacks to one folder, `axtime-backup_<label>_YYYY-MM-DD-HH-MM-SS/`, holding a mongoexport of RM's whole database for one club. Some files are JSON arrays, others one JSON document per line, so an importer must accept both. The sample (RM 2.3.7, database version 1.0.2) covered 2014 to 2019:
+
+| File | Format | Sample rows | Holds |
+|---|---|---|---|
+| `versions.json` | object | 1 | RM version and database version |
+| `settings.json` | object | 1 | RM settings, including the club's **cloud key**, live event id, hardware settings |
+| `clubs.json` | array | 1 | Club name, short name, unique-number rule, MotorsportReg ids, guest password, AXR ids |
+| `seasons.json` | array | 7 | Each season's classes, PAX classes and indexes, points tables and rules |
+| `events.json` | one per line | 19 | Event details, sessions, run groups, stations, worker roles, location, leaderboards |
+| `members.json` | array | 1,605 | Member names, **emails, phones, addresses**, cars, numbers, classes, totals, MSR ids |
+| `participants.json` | array | 1,581 | Per-event entries with driver, class, run group, standings and points |
+| `runs.json` | one per line | 9,024 | Every run with times, cones by station, splits, penalties, rank changes |
+| `times.json` | array | 45,718 | Raw timer readings per run |
+| `ttods.json` | array | 140 | Top times per event |
+| `users.json` | array | 452 | Event worker logins with **password hashes** |
+
+This is everything NR-13 needs to rebuild a club's past events, seasons and standings, and NR-09 could link accounts to `members.json` emails.
 
 ### Proposed roles (NR-06)
 | Role | Scope | Can |
@@ -444,4 +463,4 @@ Answered: Q-01 (old data, D-01, corrected: the cloud backups survive), Q-02 (old
 10. **Q-14 Credentials.** Please confirm the AWS, SES, Facebook, Twitter and Clickatell credentials in the old code are revoked.
 11. **Q-15 Repo name.** RM's Phase 10 plan names the live server repo `SeeTrai/axtime-live`; this work is in `AXtime/rm-live`. *Default reading:* `AXtime/rm-live` is canonical and RM's docs should point here.
 12. **Q-17 Roles.** Are Admin, Manager and (later) Member the right set, or do you also want a read-only Viewer, or an event-day role such as a "Timing" role limited to the club key and live results?
-13. **Q-18 Old backups.** To plan NR-12, please share (a) one sample backup zip (drop it into this folder, not into git), (b) a listing of the bucket (`aws s3 ls s3://axtime-backups --recursive --summarize`, or the console's object count and total size), and (c) whether you want old backups kept forever, for a set time, or deleted once the club has restored them.
+13. **Q-18 Old backups.** Answered: sample received (see the backup format), a few hundred files of 3 to 4 MB, keep forever. Original question: To plan NR-12, please share (a) one sample backup zip (drop it into this folder, not into git), (b) a listing of the bucket (`aws s3 ls s3://axtime-backups --recursive --summarize`, or the console's object count and total size), and (c) whether you want old backups kept forever, for a set time, or deleted once the club has restored them.
