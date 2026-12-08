@@ -401,19 +401,37 @@ Chris's answers to the first round of open questions. The rebuild plan maps IDs 
 | D-06 | **Restore from the cloud inside RM**: RM lists the club's cloud backups and restores one without leaving RM. RM 2.3 already does this through BK-02/BK-03; RM 3 needs it too. | BK-02, BK-03, NR-05 |
 
 ### New requirements (NR)
-| ID | Requirement | Notes |
+**When**: **Now** is in scope for the first version. **Future** is not built yet, but the first version's data model and APIs must leave room for it.
+
+| ID | When | Requirement | Notes |
+|---|---|---|---|
+| NR-01 | Now | **Club registration**: a person signs up with name, email and password, verifies the email by link, then registers a club (name, short name, website, national body, time zone). The club gets its key only after the duplicate check (NR-02) passes. That person becomes the club's first Admin. | Replaces AD-03 as the normal path; the site admin can still create a club by hand. |
+| NR-02 | Now | **No duplicate clubs**: on registration, match against existing clubs (name and short name, ignoring case and punctuation, and the website domain). A clear match stops with "this club already exists, ask its admin to invite you". A near match goes to the site admin's approval queue instead of being created. | |
+| NR-03 | Now | **No takeovers**: people join a club only by invitation from one of its Admins (or from the site admin). Registering the same club name never grants access. Changing the club's key, its people or its details needs a verified Admin; every such change is logged and emailed to all of the club's Admins. A club always keeps at least one Admin. | |
+| NR-04 | Now | **Club key handling**: keys are random, shown once, stored hashed, and can be rotated by an Admin (which emails all Admins). RM 2.3 keeps sending its existing key, so rotation must be paired with updating RM. | Fixes AU-09 and SEC-04. |
+| NR-05 | Now | **Cloud backup and restore for RM 3**: an API RM 3 can call to upload a data backup, list backups and download one to restore. RM's own plan currently drops cloud backup (`SeeTrai/axtimerm` `conversion/feature-inventory.md`, `phase-08-packaging-backup.md`), so that plan needs updating to match D-05/D-06. | Cross-repo follow-up. |
+| NR-06 | Now | **Invitations with roles**: an Admin invites someone by email with a role; the invite link expires (7 days), works once, and the person must sign in or sign up with that email. Admins can change roles and remove people. Proposed roles below. | Replaces AU-01's single club per user: one account can belong to several clubs with a role in each. |
+| NR-07 | Now | **Accounts separate from club roles**: one account (email, password, verified email) with zero or more club memberships, each with a role. Password reset by email. Login rate limiting. | Needed now so NR-08/NR-09 fit later. |
+| NR-08 | Future | **Member self-registration**: drivers create their own account and ask to join a club, or join by an open link the club shares. | |
+| NR-09 | Future | **Link accounts to drivers by email**: when an account's verified email matches a driver's email in a club's synced data, offer to link them (the driver confirms; a club Admin or Manager can also link or unlink). | RM must then send driver emails, which today stay local (RM Phase 10 says contact details never leave the laptop); they should be sent only as a hash or kept private on the server and never shown publicly. Decide with Q-11. |
+| NR-10 | Future | **My history**: a linked driver sees their past events, runs, seasons and standings across every club they've driven with. | Needs events kept over time (Q-11) and season data from RM. |
+| NR-11 | Future | **Import results from other timing software** such as Pronto and AXware: a club Admin or Manager uploads that software's results export, and it becomes an event like any other. | Design the storage around a source-neutral event format (event, classes, drivers, runs, standings), with RM 2.3, RM 3 and imports as adapters into it. Formats to be researched when this starts. |
+
+### Proposed roles (NR-06)
+| Role | Scope | Can |
 |---|---|---|
-| NR-01 | Club sign-up with **email verification**: a person creates a club, verifies their email by link, and only then gets the club's key. | Replaces AD-03 as the normal path; Chris can still create a club by hand. |
-| NR-02 | **No duplicate clubs**: on sign-up, match the new club against existing ones (name and short name, ignoring case and punctuation, and the website domain) and stop with "this club already exists, ask its admin to invite you" rather than creating a second one. | Suggestion: an admin queue for near matches instead of auto-approval. |
-| NR-03 | **No takeovers**: a club's admins are only added by invitation from an existing admin of that club (or by Chris). Signing up with the same club name never grants access. Changing the club's key, its admins or its email needs a verified admin, and every such change is emailed to all of the club's admins and logged. | |
-| NR-04 | **Club key handling**: keys are random, shown once, stored hashed, and can be rotated by a club admin (which emails all admins). RM 2.3 keeps sending its existing key, so rotation must be paired with updating RM. | Replaces AU-09 and SEC-04 issues. |
-| NR-05 | **Cloud backup and restore for RM 3**: an API RM 3 can call to upload a data backup, list backups and download one to restore. RM's own plan currently drops cloud backup (`SeeTrai/axtimerm` `conversion/feature-inventory.md`, `phase-08-packaging-backup.md`), so that plan needs updating to match D-05/D-06. | Cross-repo follow-up. |
+| **Site admin** | Whole site (Chris) | Everything: approve near-duplicate clubs, create, suspend or merge clubs, act as any club's Admin, email all Admins, see audit logs. |
+| **Admin** | One club | Everything for the club: club details, key rotation, invite and remove people, change roles, delete the club, plus everything a Manager can do. |
+| **Manager** | One club | Run the club's online presence: hide, delete and resync events, post and delete results reports, upload, download and delete cloud backups, import results (NR-11), link drivers (NR-09). Can't touch people, roles or the key. |
+| **Member** | One club (future, NR-08) | See the club's member-only pages and their own linked history; nothing administrative. |
+
+Public visitors need no account to see live and posted results. Whether a separate read-only "Viewer" role is needed (for example to see backups without changing them) is Q-17.
 
 ## Open questions for Chris
 Answered: Q-01 (old data, D-01), Q-02 (old RM clients, D-02), Q-03 (downloads, D-04), Q-04 (backups, D-05), Q-05 (licenses, D-03). Still open, each with the reading the rebuild will use unless Chris says otherwise:
 
 1. **Q-16 RM 2.3 version check.** With downloads gone, RM 2.3 still calls `POST /api/version/latest` and `GET /api/upgrade` on start. *Default reading:* answer the version check with 2.3's own latest version (so it never nags) and the upgrade call with an empty list, and log nothing beyond a count.
-2. **Q-06 Accounts.** *Default reading:* only club admins and Chris log in. Drop public registration, social login, SMS and user profiles beyond name, email and password. Driver accounts and alerts are a later idea.
+2. **Q-06 Accounts.** Partly answered by NR-06..10: invited Admins and Managers now, member accounts later. *Default reading* for the rest: no social login and no SMS; alerts (US-04) wait for member accounts.
 3. **Q-07 Check-in telemetry.** *Default reading:* stop storing IP, computer name and club names; keep only the club's last RM version and check-in time.
 4. **Q-08 Trash Talk chat.** *Default reading:* drop.
 5. **Q-09 Posted HTML reports.** *Default reading:* keep accepting RM 2.3's HTML report (D-02 needs it), serve it from a separate, cookie-less origin or sandboxed frame; RM 3 events show final results rendered from synced data.
@@ -423,3 +441,4 @@ Answered: Q-01 (old data, D-01), Q-02 (old RM clients, D-02), Q-03 (downloads, D
 9. **Q-13 Time zones.** *Default reading:* each club has a time zone, used for "today" and displayed times.
 10. **Q-14 Credentials.** Please confirm the AWS, SES, Facebook, Twitter and Clickatell credentials in the old code are revoked.
 11. **Q-15 Repo name.** RM's Phase 10 plan names the live server repo `SeeTrai/axtime-live`; this work is in `AXtime/rm-live`. *Default reading:* `AXtime/rm-live` is canonical and RM's docs should point here.
+12. **Q-17 Roles.** Are Admin, Manager and (later) Member the right set, or do you also want a read-only Viewer, or an event-day role such as a "Timing" role limited to the club key and live results?

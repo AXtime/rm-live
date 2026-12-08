@@ -7,10 +7,12 @@ This page lists what the current RM Live (version 0.4.2, last changed July 2015)
 ## Decided for the rebuild (2026-12-08)
 
 - **Both RM 3 and RM 2.3 keep working.** RM 2.3 clubs can keep streaming live results, posting results and using cloud backups without updating RM.
-- **Licenses go.** Instead, a club admin signs up and verifies their email. The site stops duplicate clubs and stops anyone taking over an existing club: new admins join a club only by invitation from one of its admins, and every change to a club's admins or key is emailed to all of them.
+- **Licenses go; clubs register themselves.** A person signs up, verifies their email and registers their club, becoming its first Admin. The site stops duplicate clubs (near matches wait for Chris's approval) and stops anyone taking over an existing club: people join a club only by invitation from one of its Admins, and every change to a club's people or key is emailed to all of its Admins.
+- **Invitations with roles.** An Admin invites people by email as **Admin** (people, key, club details) or **Manager** (events, results, backups). One account can belong to several clubs.
 - **Software downloads go.** RM releases are published elsewhere now that RM is open source.
 - **Cloud backups stay**, holding the club's RM data only, and RM can **restore from a cloud backup** from inside RM.
 - No data from the old site has been found, so the new site starts empty.
+- **Later:** club members sign up themselves and link their account to their driver records by email, so they can see their past events and seasons; and clubs can import results from other timing software such as Pronto and AXware. The first version is built to leave room for both.
 
 The details, and the questions still open, are in [conversion/feature-parity.md](../conversion/feature-parity.md#decisions-2026-12-08).
 
