@@ -34,6 +34,7 @@ Source paths are relative to the legacy app at `legacy/rmlive/`. Secrets found i
 - [Security findings](#security-findings-sec)
 - [Known bugs](#known-bugs)
 - [Dead code and junk files](#dead-code-and-junk-files)
+- [Decisions (2026-12-08)](#decisions-2026-12-08)
 - [Open questions for Chris](#open-questions-for-chris)
 
 ---
@@ -387,19 +388,38 @@ Beyond those already noted in the tables:
 - Scratch files `_temp.js`, `_test.js`, `_test-s3.js`, `_nochanges.json`, `_withchanges.json` (sample OLR-era payloads, useful as reference), `test/data.js` (wipes and seeds the DB), `test/versioncheck.js`.
 - `notes.txt` (v1.0 goals: builds, backups, upload builds, track clubs, track installs) and `readme.md` (alert ideas: class ranking changes, your ranking changes, late cone calls).
 
+## Decisions (2026-12-08)
+Chris's answers to the first round of open questions. The rebuild plan maps IDs from these.
+
+| ID | Decision | Affects |
+|---|---|---|
+| D-01 | **No old data for now.** No Mongo dump or S3 buckets have been found; there may be later. Build without a migration, but keep RM's ids (`clubEventId`, `clubParticipantId`, `clubRunId`) so an import stays possible. | DM-*, PB-08, old links |
+| D-02 | **Accept uploads from both RM 3 and RM 2.3.** RM 3 uses the new sync protocol (RM `phase-10-live-server.md`). RM 2.3 keeps working unchanged against a compatibility layer: `POST /api/olr` (all seven types), `POST /api/results`, the four `/api/backup` calls, `POST /api/version/latest` and `GET /api/upgrade`, with `?cloudkey=` auth. | SY-01..08, PR-01, BK-01..04, UP-01, UP-02 |
+| D-03 | **Drop licenses** (purchase and expiry dates, AD-01 expiry list). Replace them with email verification of club admins plus protection against a club being taken over, by accident or on purpose, and against duplicate clubs. See NR-01..04. | AU-09, AU-10, AD-01..04, DM-01 |
+| D-04 | **Drop software downloads**: builds, the downloads page, download history, build upload and new-build emails. For D-02, the RM 2.3 version check and upgrade calls still need a harmless answer (see Q-16). | CA-01, CA-02, UP-03..06, AD-05..07, AD-10, EM-03, DM-08, DM-09 |
+| D-05 | **Keep cloud backups, data only**: the backup holds the club's RM data, not the program. Upload, list, download and delete from RM, plus a club admin page. | BK-01..04, CA-03, AD-09 |
+| D-06 | **Restore from the cloud inside RM**: RM lists the club's cloud backups and restores one without leaving RM. RM 2.3 already does this through BK-02/BK-03; RM 3 needs it too. | BK-02, BK-03, NR-05 |
+
+### New requirements (NR)
+| ID | Requirement | Notes |
+|---|---|---|
+| NR-01 | Club sign-up with **email verification**: a person creates a club, verifies their email by link, and only then gets the club's key. | Replaces AD-03 as the normal path; Chris can still create a club by hand. |
+| NR-02 | **No duplicate clubs**: on sign-up, match the new club against existing ones (name and short name, ignoring case and punctuation, and the website domain) and stop with "this club already exists, ask its admin to invite you" rather than creating a second one. | Suggestion: an admin queue for near matches instead of auto-approval. |
+| NR-03 | **No takeovers**: a club's admins are only added by invitation from an existing admin of that club (or by Chris). Signing up with the same club name never grants access. Changing the club's key, its admins or its email needs a verified admin, and every such change is emailed to all of the club's admins and logged. | |
+| NR-04 | **Club key handling**: keys are random, shown once, stored hashed, and can be rotated by a club admin (which emails all admins). RM 2.3 keeps sending its existing key, so rotation must be paired with updating RM. | Replaces AU-09 and SEC-04 issues. |
+| NR-05 | **Cloud backup and restore for RM 3**: an API RM 3 can call to upload a data backup, list backups and download one to restore. RM's own plan currently drops cloud backup (`SeeTrai/axtimerm` `conversion/feature-inventory.md`, `phase-08-packaging-backup.md`), so that plan needs updating to match D-05/D-06. | Cross-repo follow-up. |
+
 ## Open questions for Chris
-1. **Is the old site still running, and is there any data?** mLab closed in 2020. Do you have a Mongo dump, or the two S3 buckets? This decides whether old posted results and old links can be kept.
-2. **Old RM clients.** Must the new server accept uploads from RM 2.3 (`/api/olr`, `/api/results`, `/api/backup`, `/api/version/latest`, `/api/upgrade`, `/build/:id?cloudKey=`) while clubs move to RM 3, or only the new RM 3 sync protocol? Are any clubs still using live results with 2.3?
-3. **Software downloads.** Now that RM is open source, do builds, downloads, download history and "new build" emails move to GitHub Releases? RM 3 plans notify-only upgrades: should live.axti.me just answer "what's the latest version", or nothing at all?
-4. **Cloud backups.** RM 3 drops them. Drop the server side too? If you have the old bucket, should its club backups be deleted?
-5. **Licenses.** Drop purchase and expiry dates? Do clubs still need your approval to publish (to keep spammers out), or can any club sign up for a key?
-6. **Accounts.** Who logs in to the new site? Only club admins and you? Or driver accounts too (alerts when results post, "your rank changed")? Social login, SMS and profiles are all candidates to drop.
-7. **Check-in telemetry.** Keep logging version, IP, computer name and club names on each RM start? Something lighter, or nothing?
-8. **Trash Talk chat.** Drop, or build with moderation?
-9. **Posted HTML reports.** Keep accepting RM's HTML results sheet (and serving it safely), or render final results from the synced data only?
-10. **URLs.** Old links are `/live/<24-hex club id>/<RM event id>` and `/results/<id>`. Redirect them? Move to readable addresses like `/<club>/<event>`?
-11. **Retention and privacy.** Keep results forever? Who can hide or delete an event? Should drivers be able to opt out of public results? Which participant fields may be published?
-12. **Customer email.** Keep a "send email to all clubs" tool? With which email provider?
-13. **Time zones.** Some clubs aren't on Pacific time. Should "today" and times follow each club's (or event's) time zone?
-14. **Credentials.** Please confirm the AWS, SES, Facebook, Twitter and Clickatell credentials in the old code are revoked.
-15. **Repo name.** RM's Phase 10 plan names the live server repo `SeeTrai/axtime-live`; this work is in `AXtime/rm-live`. Which is canonical, so the RM docs can point at it?
+Answered: Q-01 (old data, D-01), Q-02 (old RM clients, D-02), Q-03 (downloads, D-04), Q-04 (backups, D-05), Q-05 (licenses, D-03). Still open, each with the reading the rebuild will use unless Chris says otherwise:
+
+1. **Q-16 RM 2.3 version check.** With downloads gone, RM 2.3 still calls `POST /api/version/latest` and `GET /api/upgrade` on start. *Default reading:* answer the version check with 2.3's own latest version (so it never nags) and the upgrade call with an empty list, and log nothing beyond a count.
+2. **Q-06 Accounts.** *Default reading:* only club admins and Chris log in. Drop public registration, social login, SMS and user profiles beyond name, email and password. Driver accounts and alerts are a later idea.
+3. **Q-07 Check-in telemetry.** *Default reading:* stop storing IP, computer name and club names; keep only the club's last RM version and check-in time.
+4. **Q-08 Trash Talk chat.** *Default reading:* drop.
+5. **Q-09 Posted HTML reports.** *Default reading:* keep accepting RM 2.3's HTML report (D-02 needs it), serve it from a separate, cookie-less origin or sandboxed frame; RM 3 events show final results rendered from synced data.
+6. **Q-10 URLs.** *Default reading:* readable addresses like `/<club>/<season>/<event>`. No redirects needed for now since there's no old data (D-01).
+7. **Q-11 Retention and privacy.** *Default reading:* keep results until a club admin hides or deletes them; publish only what's on a results sheet (name, car, number, class, times); never store member ids or contact details.
+8. **Q-12 Customer email.** *Default reading:* keep a simple "email all club admins" tool for Chris, with an unsubscribe link.
+9. **Q-13 Time zones.** *Default reading:* each club has a time zone, used for "today" and displayed times.
+10. **Q-14 Credentials.** Please confirm the AWS, SES, Facebook, Twitter and Clickatell credentials in the old code are revoked.
+11. **Q-15 Repo name.** RM's Phase 10 plan names the live server repo `SeeTrai/axtime-live`; this work is in `AXtime/rm-live`. *Default reading:* `AXtime/rm-live` is canonical and RM's docs should point here.

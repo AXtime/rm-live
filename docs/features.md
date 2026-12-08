@@ -4,6 +4,16 @@ RM Live is the online companion to AXti.me RM. RM runs an autocross event on a l
 
 This page lists what the current RM Live (version 0.4.2, last changed July 2015) does, screen by screen, organized by who uses it. It describes the old app as it is, including the parts that are hidden, half-built or broken, so that nothing is lost by accident in the rebuild. The technical inventory with feature IDs, routes, data and open questions is [conversion/feature-parity.md](../conversion/feature-parity.md); keep the two in step.
 
+## Decided for the rebuild (2026-12-08)
+
+- **Both RM 3 and RM 2.3 keep working.** RM 2.3 clubs can keep streaming live results, posting results and using cloud backups without updating RM.
+- **Licenses go.** Instead, a club admin signs up and verifies their email. The site stops duplicate clubs and stops anyone taking over an existing club: new admins join a club only by invitation from one of its admins, and every change to a club's admins or key is emailed to all of them.
+- **Software downloads go.** RM releases are published elsewhere now that RM is open source.
+- **Cloud backups stay**, holding the club's RM data only, and RM can **restore from a cloud backup** from inside RM.
+- No data from the old site has been found, so the new site starts empty.
+
+The details, and the questions still open, are in [conversion/feature-parity.md](../conversion/feature-parity.md#decisions-2026-12-08).
+
 - [Who uses RM Live](#who-uses-rm-live)
 - [Spectators and drivers (no login)](#spectators-and-drivers-no-login)
 - [What RM (the timing laptop) does with RM Live](#what-rm-the-timing-laptop-does-with-rm-live)
