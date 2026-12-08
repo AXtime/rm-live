@@ -11,7 +11,7 @@ This page lists what the current RM Live (version 0.4.2, last changed July 2015)
 - **Invitations with roles.** An Admin invites people by email as **Admin** (people, key, club details) or **Manager** (events, results, backups). One account can belong to several clubs.
 - **Software downloads go.** RM releases are published elsewhere now that RM is open source.
 - **Cloud backups stay**, holding the club's RM data only, and RM can **restore from a cloud backup** from inside RM.
-- No data from the old site has been found, so the new site starts empty.
+- **Old cloud backups come along.** RM 2.3's cloud backups are still on AWS. They move to the new site and are matched to each club when it registers, so clubs can still restore them from RM. The old live and posted results are gone. Later, the backups could also fill in each club's past results.
 - **Later:** club members sign up themselves and link their account to their driver records by email, so they can see their past events and seasons; and clubs can import results from other timing software such as Pronto and AXware. The first version is built to leave room for both.
 
 The details, and the questions still open, are in [conversion/feature-parity.md](../conversion/feature-parity.md#decisions-2026-12-08).
