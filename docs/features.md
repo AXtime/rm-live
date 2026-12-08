@@ -1,0 +1,146 @@
+# RM Live (live.axti.me) features
+
+RM Live is the online companion to AXti.me RM. RM runs an autocross event on a laptop at the site with no internet needed. When that laptop does have internet, RM can also push the event to RM Live, so anyone anywhere can watch results as they happen, and clubs get a few cloud services around the software.
+
+This page lists what the current RM Live (version 0.4.2, last changed July 2015) does, screen by screen, organized by who uses it. It describes the old app as it is, including the parts that are hidden, half-built or broken, so that nothing is lost by accident in the rebuild. The technical inventory with feature IDs, routes, data and open questions is [conversion/feature-parity.md](../conversion/feature-parity.md); keep the two in step.
+
+- [Who uses RM Live](#who-uses-rm-live)
+- [Spectators and drivers (no login)](#spectators-and-drivers-no-login)
+- [What RM (the timing laptop) does with RM Live](#what-rm-the-timing-laptop-does-with-rm-live)
+- [Club admins](#club-admins)
+- [Registered users](#registered-users)
+- [Site admin (Chris)](#site-admin-chris)
+- [Emails and text messages](#emails-and-text-messages)
+- [Half-built, hidden or broken](#half-built-hidden-or-broken)
+
+---
+
+## Who uses RM Live
+
+| Who | How they get in | What they do |
+|---|---|---|
+| **Spectators and drivers** | No login | Watch live results, look up a driver, keep a watch list, read posted results |
+| **RM, the timing laptop** | The club's **cloud key**, a secret string entered in RM's club settings | Streams live results, posts the final results report, uploads and restores backups, checks for and downloads new versions |
+| **Club admin** | Email and password, account created by Chris when the club buys RM | Downloads RM, sees the club's cloud backups, manages the club's synced events |
+| **Registered user** | Email and password (registration is switched off in the page, see below) | Edits a profile; nothing else yet |
+| **Site admin** | Email and password with the admin role | Manages clubs, users, software builds, posted results, events and backups; emails customers |
+
+## Spectators and drivers (no login)
+
+### Home page
+- **Today's Live Events**: every event that RM is streaming today, shown as a tile with the event number, the club name and the location. Tapping a tile opens its live results. "Today" is worked out on Pacific time.
+- **Recent Results**: the five most recent results reports that clubs posted in the last 7 days, with event number, club and date, plus a **View All** link.
+- A **Features** section that advertises Online Live Results, Cloud Sync, Cloud Backups and Software Download.
+- Top menu: Today's Events, Recent Results, Log In, Register. Footer shows the copyright and the site version.
+
+### Live results (`/live/<club>/<event>`)
+This is the heart of RM Live: a phone-friendly page that updates by itself within a second or two of each run, without reloading.
+
+- **Title and freshness**: season, event number and location, and "Updated: 2 minutes ago", which keeps ticking.
+- **Connection spinner** in the top bar. It spins while the page has lost its connection; the tooltip says to refresh.
+- **Ticker bar** across the top: the most recent 16 runs as small tiles showing the car number and the time, with "+2" for cones, or DNF, RERUN or OFF. Runs that improved the driver's best are highlighted, and a new run flashes in.
+  - The first tile is **Next up**: the car number and class of the next car in the queue.
+  - Tapping a run tile opens a drop-down: the driver's name and run number, whether the run improved them and by how much, how their overall, class and PAX places changed, and an **Add to Watch List** button.
+- **Overall / Class / PAX** buttons switch the standings.
+  - **Class** shows a row of class buttons, including **ALL**, which lists every class with a heading for each.
+  - PAX classes show PAX time in the class view.
+- **Standings cards**, one per driver: the place in the chosen view, all three places as "overall-class-PAX", car number, class, driver name, best time (or PAX time), and the gap to the leader and to the car ahead. Drivers with no time show **DNS**.
+  - When a run changes the standings, the driver's card fades out and back in at its new place, and every other affected card updates its places and gaps.
+  - Tapping a card opens a small menu: **Add to Watch List** and **Driver Info**.
+- **Watch List**: drivers you chose to follow, kept in a cookie on your phone so it's still there next time. Each shows name, best time, car number and class, counted runs and all three places. A driver is highlighted while their car is in the queue. Tapping one gives **Remove**, **Driver Info** and **Scroll to** (jumps to their card).
+- **Top Times**: Top Time of the Day (raw), TTOD PAX, Top Man, Top Woman (from the class's ladies flag), and three fun awards: **Cone Killer** (most cones), **Got Practice** (most reruns) and **Lost in the woods** (most DNFs).
+- **Search**: type a driver's name (any part) or exact car number; up to 10 matches show with the run group color and label. Choosing one opens Driver Info.
+- **Driver Info**: name, car number, class, car description, the three places, and a table of every run: run number, time, penalty (cones, or cones by station such as "1 @ Station 4", or DNF/RERUN/OFF), how much the run improved their best, and their overall, class and PAX place after that run.
+- Built for phones: big touch targets with fast taps, add-to-home-screen icons.
+
+### Posted results
+- **Recent Results** (`/results`): a table of the 20 most recently posted results reports: club, season and event number, name, when it was uploaded, event date, and a **View Results** link.
+- **A results report** (`/results/<id>`): the full HTML results sheet that RM generated at the end of the event, exactly as RM made it. This is a permanent link clubs can share or embed. If a club posts the same event again, the link stays the same and the content is replaced.
+
+### Club events (`/club/<club>`)
+- Every event the club has streamed, newest first, as season and event number, date and location, with a **View results** button that opens the live results page (it keeps working after the event as a final results page).
+- A **Delete** button also shows here, to everyone, but only a signed-in club admin or the site admin can actually delete.
+
+### Today's Events page (`/today`)
+- A "coming soon" page explaining live results. It doesn't list any events (the home page does that).
+
+## What RM (the timing laptop) does with RM Live
+
+All of these use the club's cloud key, which RM sends with each request.
+
+- **Online live results**: while an event runs, RM sends:
+  - the **whole event** (event details, every driver and their standings, every run, the car queue) when it starts streaming, and whenever it wants to resync;
+  - each **new or edited run**, together with the driver's new standings and every other driver whose places changed;
+  - each **deleted run**, with the same standings changes;
+  - **queue changes**: the whole queue, a car added, or a car removed;
+  - each **new or changed registration**.
+  RM Live saves each change and pushes it to everyone watching that event. Data is compressed to save mobile data at the site. RM Live records how long each upload took and how big it was.
+- **Post results**: at the end of the event, RM uploads its HTML results report, and RM Live answers with the permanent link to it.
+- **Cloud backup**: RM uploads a backup file (a zip named with a label and the date and time), lists the club's cloud backups, downloads one to restore it, and deletes old ones.
+- **Version check**: when RM starts, it tells RM Live its version, the computer's name and details, and the names of the clubs on that laptop, and gets back the latest released version number. RM Live keeps a log of these check-ins and the club's last version and check-in date.
+- **One-click upgrade**: RM asks for builds newer than its own for its operating system (Windows or Mac) and 32 or 64 bit, then downloads the build file.
+
+## Club admins
+
+Menu: Downloads, Backups, Synced Events, profile, Log Out.
+
+- **Downloads**: the list of public RM releases: version, build type (Complete installer, or Full Web App for manual upgrades), Windows or Mac, 32 or 64 bit, size, date, and a **Download** link (older builds show "Deprecated"). The page has OS / bits / build type pickers and a "Latest Release" box, but they don't do anything (see below).
+- **Backups** (Your Cloud Backups): every backup RM uploaded for the club, newest first, with file name, label, date and size; click a name to download it.
+- **Synced Events**: the club events page above, where a club admin can delete an event (after a confirm dialog that notes RM can sync it again).
+- **Profile**: see below.
+
+## Registered users
+
+- **Profile**: name, mobile, email, club (read only), new password, and two check boxes: send me alert emails and send me alert text messages (new results, new releases). Changing the mobile number sends a 4-digit code by text message and asks for it on a **Verify your mobile** page. Changing the email is meant to send a verification link.
+- "Clubs" and "Events" sections on the profile say "soon".
+- **Log in** with email and password. The page also shows **Log in with Twitter** and **Log in with Facebook** buttons, greyed out, and a **Forgot Password?** link that goes nowhere.
+- **Register** page: says RM Live is in beta and open registration isn't available yet; the Register button is greyed out.
+
+## Site admin (Chris)
+
+An **Admin** menu with: Admin Home, Tools, Synced Events, Users, New User, Builds, Clubs, Download History, Checkins, Posted Results, Backups, Send Email.
+
+- **Admin Home**: big buttons to each admin page, and every club sorted by when its license expires ("in 3 months").
+- **Clubs**: count of clubs and a table of each club's name, short name, cloud key, last RM version that checked in and when, purchase date and expiry date.
+  - **New club** form: name, short name, cloud key, purchase and expiry dates, website, national body (PCA, SCCA, NASA…), plus an optional **primary contact** (name, email, a pre-generated password). Creating it also creates that person as the club admin and can send them the welcome email.
+  - **Edit club**: the same fields plus an Active check box.
+- **Users**: everyone with login type (Facebook, Twitter or email), ID, name, club, email, mobile, role and last login, with Edit links.
+  - **New / edit user**: name, email, mobile, password (pre-generated for new users), club, role (User, Club Admin, Admin), enabled, and email/SMS alert flags.
+- **Builds**: upload a new RM release (a zip) with version, build type (Complete, Full Web Site, Web Site), OS (Windows, OSX, All), bits (64, 32, All), Node version, release notes link, notes, public and beta flags, and **email all club admins** about it. The list shows enabled and public status, version, type, OS, bits, date, download count and size, with download, release notes, notes and delete buttons.
+  - **Edit build**: change any field, enable or disable it (disabled shows as "Deprecated" to clubs).
+- **Download History**: the last 50 downloads: whether from the site or from RM's upgrade, who, which build, version, type, OS, bits, size and date.
+- **Checkins**: the last 500 RM version checks: club (or Unknown), IP address, date, version, club names on that laptop, computer name and computer details.
+- **Posted Results**: every posted results report, with View and Delete.
+- **Backups** (all clubs): a count and last backup date per club, and every backup file with club, label, size and date and a download link.
+- **Synced Events** (all clubs): club, date, season, event number, location, with Results and Delete links.
+- **Tools**: **Resend Club Welcome Email** to a chosen club's admins.
+- **Send Email**: send an email to all club admins, all users or everyone, with `#name` and `#email` filled in for each person.
+
+## Emails and text messages
+
+- **Club welcome email** (HTML, from AXti.me Support): welcome note from Chris, link to the community forum, what RM Live offers, the login password, the club's **cloud key**, and installation steps.
+- **New build email** to every club admin when Chris uploads a build and ticks the box: version, OS, bits, size, release notes link.
+- **Bulk email** from the Send Email page.
+- **Mobile verification** text message with a 4-digit code.
+- **Email verification** link (broken, see below).
+
+## Half-built, hidden or broken
+
+These exist in the old app but don't work, or are switched off. They're listed so the rebuild can decide on each one.
+
+- **Trash Talk chat** on the live results page: a message box that broadcasts to everyone watching the event. It's built but hidden.
+- **Next Up** queue list and **Recent Finishes** list on the live results page: built but hidden (the ticker does the same job).
+- **A stopwatch** on the Next Up ticker tile meant to count up from the car's start; RM Live never receives start signals, so it never runs.
+- **Print** button on the live results page does nothing.
+- **Downloads page** pickers and "Latest Release" box don't work; the page's script has an error.
+- **Alerts** (results posted, new releases, "your ranking changed", "class ranking changed"): users can opt in, but nothing is ever sent.
+- **Email verification** sends nothing and the link it would send leads nowhere.
+- **Forgot password** has no page.
+- **Open registration** and **Twitter / Facebook login**: greyed out in the pages, though the server still accepts them.
+- **Club licenses**: purchase and expiry dates are stored and shown, but an expired or inactive club still works.
+- **Disabled users** can still log in.
+- **An older results page** (`/result/<id>`, with Raw / Class / PAX and a chart of each driver's runs) and its upload method from before Online Live Results; replaced by the live results page and no longer fed.
+- **Driver page** and **All runs page** (`/driver/<id>`, `/runs/<id>`): stubs.
+- **Upgrade download through the API**, a "post one run" API and a "features" page: placeholders that answer "not implemented" or nothing.
+- **Admin Home** links "Backups" and "Checkins" per club go nowhere; the delete icon on the admin Backups page does nothing.
+- Dates on many admin pages are shifted by a fixed 17 hours to look right in Pacific time.
