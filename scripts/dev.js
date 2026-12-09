@@ -25,7 +25,12 @@ function main() {
   );
 
   /** @type {NodeJS.ProcessEnv} */
-  const env = { ...process.env, RMLIVE_DEV: '1' };
+  // Links in emails point at the Vite dev server, where the pages are.
+  const env = {
+    ...process.env,
+    RMLIVE_DEV: '1',
+    RMLIVE_PUBLIC_PORT: process.env.RMLIVE_PUBLIC_PORT ?? '5173',
+  };
   try {
     const target = proxyTarget(loadConfig());
     if (target) env.RMLIVE_DEV_PROXY_TARGET = target;

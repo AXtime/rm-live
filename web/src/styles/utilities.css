@@ -143,3 +143,9 @@
     2
   ); /* tokens-ok: centres the box on one line of text */
 }
+
+/* A small centred card for the log in, sign up and password pages. */
+.auth-card {
+  max-width: 30rem;
+  margin-inline: auto;
+}

@@ -33,7 +33,13 @@ test('the real migrations apply to an empty database, once', (t) => {
     listMigrations().map((m) => m.version),
   );
   assert.ok(first.version >= 1);
-  assert.deepEqual(tables(db), ['schema_migrations', 'settings']);
+  assert.deepEqual(tables(db), [
+    'email_tokens',
+    'schema_migrations',
+    'sessions',
+    'settings',
+    'users',
+  ]);
   const row = db.prepare('SELECT name, applied_at FROM schema_migrations WHERE version = 1').get();
   assert.deepEqual({ ...row }, { name: 'init', applied_at: 42 });
 

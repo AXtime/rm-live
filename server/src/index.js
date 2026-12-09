@@ -3,10 +3,13 @@ import { once } from 'node:events';
 import http from 'node:http';
 import path from 'node:path';
 import { createApp } from './app.js';
+import { sessionStore } from './auth/sessions.js';
 import { ConfigError, loadConfig } from './config.js';
 import { MigrationError, migrate } from './db/migrate.js';
+import { emailTokensRepo } from './db/repos/emailTokens.js';
 import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
+import { createMailer } from './mail/mailer.js';
 import { VERSION } from './version.js';
 
 /**
@@ -14,6 +17,7 @@ import { VERSION } from './version.js';
  * @property {import('./config.js').Config} config
  * @property {import('./log.js').Logger} log
  * @property {import('./db/sqlite.js').Db} db
+ * @property {import('./mail/mailer.js').Mailer} mailer
  * @property {http.Server} server
  * @property {number} port The port actually bound (useful when the config asks for 0).
  * @property {() => Promise<void>} stop Graceful shutdown.
@@ -26,9 +30,11 @@ import { VERSION } from './version.js';
  * @param {Record<string, string | undefined>} [options.env]
  * @param {string} [options.cwd]
  * @param {{ write: (line: string) => unknown } | null} [options.stdout]
+ * @param {import('./mail/mailer.js').Mailer} [options.mailer] Replaces the configured mailer
+ *   (tests pass the memory one).
  * @returns {Promise<RunningServer>}
  */
-export async function startServer({ env = process.env, cwd = process.cwd(), stdout } = {}) {
+export async function startServer({ env = process.env, cwd = process.cwd(), stdout, mailer } = {}) {
   const config = loadConfig({ env, cwd });
   const log = createLogger({
     level: config.logLevel,
@@ -55,11 +61,36 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
   }
   const openDb = db;
 
+  // Expired sessions and old email links are only removed on use; sweep the rest hourly.
+  const sessions = sessionStore(openDb);
+  const emailTokens = emailTokensRepo(openDb);
+  const purge = setInterval(
+    () => {
+      sessions.purgeExpired();
+      emailTokens.purge(openDb.clock());
+    },
+    60 * 60 * 1000,
+  );
+  purge.unref();
+
+  const appMailer =
+    mailer ??
+    createMailer({
+      transport: config.mailTransport,
+      from: config.mailFrom,
+      sesRegion: config.sesRegion,
+      dataDir: config.dataDir,
+      log,
+    });
   const app = createApp({
     log,
     version: VERSION,
     baseDomain: config.baseDomain,
     trustProxy: config.trustProxy,
+    publicScheme: config.publicScheme,
+    publicPort: config.publicPort,
+    db: openDb,
+    mailer: appMailer,
     getDbInfo: () => ({ path: dbPath, schemaVersion }),
   });
   const server = http.createServer(app);
@@ -68,6 +99,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     await once(server, 'listening');
   } catch (err) {
     log.error(`Cannot listen on ${config.host}:${config.port}`, { err });
+    clearInterval(purge);
     openDb.close();
     log.close();
     throw err;
@@ -78,6 +110,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
   async function stop() {
     stopping ??= (async () => {
       log.info('Shutting down');
+      clearInterval(purge);
       const closed = once(server, 'close');
       server.close();
       server.closeIdleConnections();
@@ -93,7 +126,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     return stopping;
   }
 
-  return { config, log, db: openDb, server, port: address.port, stop };
+  return { config, log, db: openDb, mailer: appMailer, server, port: address.port, stop };
 }
 
 /**

@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+/**
+ * A fixed-window rate limiter per key (for example an IP address or an email), in memory. Used
+ * for actions that send email (sign-up, resend, password reset), so nobody can use RM Live to
+ * flood an inbox or run up the mail bill.
+ *
+ * @param {object} options
+ * @param {number} options.limit Actions allowed per window.
+ * @param {number} options.windowMs
+ * @param {() => number} [options.clock]
+ * @param {number} [options.maxEntries] Keys kept at most; the oldest are dropped first.
+ */
+export function createRateLimiter({ limit, windowMs, clock = Date.now, maxEntries = 10_000 }) {
+  /** @type {Map<string, { count: number, resetAt: number }>} */
+  const windows = new Map();
+  return {
+    /**
+     * Count one action for `key`.
+     * @param {string} key
+     * @returns {{ allowed: boolean, retryAfterMs: number }}
+     */
+    hit(key) {
+      const now = clock();
+      let entry = windows.get(key);
+      if (!entry || entry.resetAt <= now) {
+        windows.delete(key);
+        while (windows.size >= maxEntries) {
+          const oldest = windows.keys().next().value;
+          if (oldest === undefined) break;
+          windows.delete(oldest);
+        }
+        entry = { count: 0, resetAt: now + windowMs };
+        windows.set(key, entry);
+      }
+      if (entry.count >= limit) return { allowed: false, retryAfterMs: entry.resetAt - now };
+      entry.count++;
+      return { allowed: true, retryAfterMs: 0 };
+    },
+  };
+}
