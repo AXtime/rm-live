@@ -116,6 +116,19 @@ export function clubsRepo(db) {
         .map(toClub);
     },
 
+    /**
+     * Note which RM version last sent results (Q-07: only the version and when).
+     * @param {number} id
+     * @param {string} rmVersion
+     */
+    seenRm(id, rmVersion) {
+      db.prepare('UPDATE clubs SET rm_version = ?, rm_seen_at = ? WHERE id = ?').run(
+        rmVersion,
+        db.clock(),
+        id,
+      );
+    },
+
     /** @param {number} id @param {ClubStatus} status */
     setStatus(id, status) {
       db.prepare('UPDATE clubs SET status = ?, updated_at = ? WHERE id = ?').run(

@@ -51,7 +51,7 @@ Each chunk is one PR, built on the one before. **IDs** are the feature-parity ID
 | **L9 Site admin** | Clubs (approve, suspend, merge), users, approval queue, unclaimed backups, audit log, email all club Admins with an unsubscribe link, last RM version per club. | AD-*, Q-07, Q-12 | L8 |
 | **L10 Launch** | Deploy scripts (systemd, Caddy with the wildcard certificate), nightly database backup to the bucket, health and certificate-expiry checks, privacy page, load test with several clubs live at once, security review, DNS cutover runbook. | P10.5 in RM's plan | all |
 
-L1 and L2 are the biggest. L2 is split: **L2a** the server, **L2b** the web pages. If a PR grows past what reviews well, it splits into a server PR and a web PR with the same chunk ID (for example `L2a`, `L2b`).
+L1 and L2 are the biggest. L2 is split: **L2a** the server, **L2b** the web pages. L3 is split too: **L3a** ingest (hello, ingest, the results tables), **L3b** the realtime streams and the public read API. If a PR grows past what reviews well, it splits into a server PR and a web PR with the same chunk ID (for example `L2a`, `L2b`).
 
 ### Future: SMS (NR-14)
 Every SMS feature is kept for later (Chris, 2026-12-09), not dropped: mobile number verification by text (US-02), text alerts such as "results posted" or "your class rank changed" (US-04), and texts to club Admins about key or people changes. The first version stores no phone numbers. When SMS is built it goes behind the same kind of interface as email, with a provider chosen then (Amazon SNS, from the same AWS account as SES, is the obvious first look), opt-in per person, and a verified number before any text is sent.
@@ -83,7 +83,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | LV-19, LV-20 | L5 (Next up and recent finishes, now working) |
 | LV-21 | Dropped (chat, Q-08) |
 | LV-22..24 | Dropped |
-| SY-01..09 | L3 (RM 3), L4 (RM 2.3) |
+| SY-01..09 | L3 (RM 3), L4 (RM 2.3). L3a done for RM 3: Bearer key, gzip, validation that keeps only results-sheet fields, per-row and removal marks, epochs, full sends, resync (SY-09), per-key rate limit. The car queue is the runs with status `Q` (no queue kind). Events get a readable address (`/e/<date>-<name>`) kept across renames. SY-08 upload metrics are not kept (RM's version and last-seen time only, Q-07) |
 | SY-10, SY-13 | Dropped |
 | SY-11 | L8 |
 | SY-12 | L3 (public read API, results-sheet fields only) |
