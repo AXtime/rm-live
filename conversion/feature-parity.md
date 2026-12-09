@@ -2,7 +2,7 @@
 
 Every feature, route, socket event, data model and integration of the old live.axti.me server (`rmlive` 0.4.2, last commit July 2015), with an ID for each. The user-facing description of the same features is [docs/features.md](../docs/features.md); keep the two in step.
 
-This is an inventory, not a plan. The **Legacy** column says how the feature behaves in the old code. When the rebuild is planned, add a column mapping each ID to the chunk that rebuilds it (or Dropped / Changed), the way `SeeTrai/axtimerm` does in its `conversion/feature-parity.md`.
+This is an inventory, not a plan. The **Legacy** column says how the feature behaves in the old code. The build plan is [plan.md](plan.md), and its [feature mapping](plan.md#feature-mapping) says which chunk rebuilds each ID (or that it is dropped).
 
 **Legacy status values**
 - **Works**: does what it says.
