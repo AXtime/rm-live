@@ -280,7 +280,7 @@ function scrollTo(id) {
   font-weight: 700;
 }
 .queued-label {
-  color: var(--color-accent-text);
+  color: var(--color-accent);
   font-size: var(--font-size-0);
 }
 </style>

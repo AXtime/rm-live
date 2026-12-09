@@ -53,7 +53,8 @@ const EMBED_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replace(
   "frame-ancestors 'self'",
   'frame-ancestors *',
 );
-const EMBED_PATH = /^\/embed(\/|$)/;
+// Exactly the two embed routes (an event address as in api/schemas/events.js), nothing under them.
+const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
 
 /**
  * Build the Express app. It does not listen; `index.js` (or a test) does that.

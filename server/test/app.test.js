@@ -161,6 +161,9 @@ test('only a club’s embed pages may be framed by other sites', async (t) => {
   for (const [host, p] of [
     ['nwr.axti.me', '/'],
     ['nwr.axti.me', '/embedded'],
+    ['nwr.axti.me', '/embed/anything'],
+    ['nwr.axti.me', '/embed/e/x/y'],
+    ['nwr.axti.me', '/embed/e/Bad_Path'],
     ['nwr.axti.me', '/club/admin'],
     ['live.axti.me', '/embed'],
     ['nobody.axti.me', '/embed'],

@@ -434,6 +434,25 @@ test('a report is kept when its file can’t be removed', async (t) => {
   assert.equal((await raw(url, 'DELETE', `/api/result/${id}?cloudkey=${legacyKey}`)).status, 200);
 });
 
+test('a report posted again while it is being deleted is kept', async (t) => {
+  const { db, postReport, legacyKey, url, running } = await setup(t);
+  const id = (await postReport(REPORT)).body.url.split('/').pop();
+  const storage = running.app.locals.storage;
+  const remove = storage.remove;
+  storage.remove = async (/** @type {string} */ key) => {
+    storage.remove = remove;
+    await remove(key);
+    await postReport({ ...REPORT, htmlData: '<html>newer</html>' });
+  };
+  t.after(() => {
+    storage.remove = remove;
+  });
+  assert.equal((await raw(url, 'DELETE', `/api/result/${id}?cloudkey=${legacyKey}`)).status, 409);
+  const row = db.prepare('SELECT storage_key FROM reports WHERE id = ?').get(id);
+  assert.ok(row, 'the newer report is still there');
+  assert.ok(await storage.get(String(row.storage_key)), 'with its file');
+});
+
 test('an RM 2.3 key never works for RM 3’s calls', async (t) => {
   const { url, legacyKey } = await setup(t);
   assert.equal((await rm(url, legacyKey).hello()).status, 401);

@@ -3,13 +3,20 @@
      link to the full page. `?theme=light` or `?theme=dark` matches the club's site; without it
      the page follows the viewer's system setting. -->
 <script setup>
-import { watchEffect } from 'vue';
+import { onBeforeUnmount, watchEffect } from 'vue';
 import { useRoute } from 'vue-router';
 
 const route = useRoute();
+const root = document.documentElement;
+const saved = root.dataset.theme;
 watchEffect(() => {
   const theme = route.query.theme;
-  if (theme === 'light' || theme === 'dark') document.documentElement.dataset.theme = theme;
+  if (theme === 'light' || theme === 'dark') root.dataset.theme = theme;
+  else delete root.dataset.theme;
+});
+onBeforeUnmount(() => {
+  if (saved) root.dataset.theme = saved;
+  else delete root.dataset.theme;
 });
 </script>
 

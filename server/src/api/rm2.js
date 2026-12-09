@@ -323,7 +323,10 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, backups, urls })
     if (!storage) throw new HttpError('internal', 'Reports are not set up on this server');
     // The file first: if that fails, the row stays so a retry can finish the job.
     await storage.remove(report.storageKey);
-    reports.remove(club.id, report.id);
+    // A post of the same event while the file was being removed replaced it: keep that one.
+    if (!reports.removeIfFile(club.id, report.id, report.storageKey)) {
+      throw new HttpError('conflict', 'The report was posted again while it was being deleted.');
+    }
     res.json({ success: true, message: '' });
   });
 

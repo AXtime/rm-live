@@ -44,7 +44,10 @@ const ACTIONS = {
 
 const auth = useAuthStore();
 const site = useSiteStore();
-const embedCode = `<iframe src="${window.location.origin}/embed" title="${site.club?.name ?? 'Club'} live results" width="100%" height="480" style="border:0" loading="lazy"></iframe>`;
+/** @param {string} text */
+const escapeHtml = (text) =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const embedCode = `<iframe src="${window.location.origin}/embed" title="${escapeHtml(site.club?.name ?? 'Club')} live results" width="100%" height="480" style="border:0" loading="lazy"></iframe>`;
 const router = useRouter();
 /** @type {import('vue').Ref<import('../../api/clubs.js').Role | null>} */
 const role = ref(null);
