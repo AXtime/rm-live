@@ -5,6 +5,7 @@
  * @typedef {object} EventRecord
  * @property {number} id
  * @property {number} clubId
+ * @property {'rm3' | 'rm2'} source Which RM sent it.
  * @property {string} liveId
  * @property {string} pathId
  * @property {string} epoch
@@ -17,14 +18,15 @@
  * @property {number} seq Update number (see ingest/apply.js).
  */
 
-const COLUMNS = `id, club_id, live_id, path_id, epoch, max_mark, event_mark, removed_at, name, date,
-  hidden, seq`;
+const COLUMNS = `id, club_id, source, live_id, path_id, epoch, max_mark, event_mark, removed_at,
+  name, date, hidden, seq`;
 
 /** @param {Record<string, any>} row @returns {EventRecord} */
 function toEvent(row) {
   return {
     id: Number(row.id),
     clubId: Number(row.club_id),
+    source: /** @type {'rm3' | 'rm2'} */ (String(row.source)),
     liveId: String(row.live_id),
     pathId: String(row.path_id),
     epoch: String(row.epoch),
@@ -131,15 +133,15 @@ export function eventsRepo(db) {
     },
 
     /**
-     * @param {{ clubId: number, liveId: string, pathId: string, epoch: string }} e
+     * @param {{ clubId: number, liveId: string, pathId: string, epoch: string, source?: 'rm3' | 'rm2' }} e
      * @returns {EventRecord}
      */
-    insert({ clubId, liveId, pathId, epoch }) {
+    insert({ clubId, liveId, pathId, epoch, source = 'rm3' }) {
       const now = db.clock();
       db.prepare(
-        `INSERT INTO events (club_id, live_id, path_id, epoch, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?)`,
-      ).run(clubId, liveId, pathId, epoch, now, now);
+        `INSERT INTO events (club_id, source, live_id, path_id, epoch, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).run(clubId, source, liveId, pathId, epoch, now, now);
       return /** @type {EventRecord} */ (this.get(clubId, liveId));
     },
 
@@ -246,6 +248,24 @@ export function eventsRepo(db) {
       return row ? toPublicEvent(row) : null;
     },
 
+    /**
+     * The event's run groups.
+     * @param {number} id
+     * @returns {{ id: number, name: string, color: string, label: string }[]}
+     */
+    runGroups(id) {
+      const row = db.prepare('SELECT run_groups FROM events WHERE id = ?').get(id);
+      return row ? JSON.parse(String(row.run_groups)) : [];
+    },
+
+    /**
+     * @param {number} id
+     * @param {{ id: number, name: string, color: string, label: string }[]} groups
+     */
+    setRunGroups(id, groups) {
+      db.prepare('UPDATE events SET run_groups = ? WHERE id = ?').run(JSON.stringify(groups), id);
+    },
+
     /** @param {number} id @param {number} mark */
     raiseMaxMark(id, mark) {
       db.prepare('UPDATE events SET max_mark = MAX(max_mark, ?) WHERE id = ?').run(mark, id);
@@ -317,6 +337,47 @@ export function eventRowsRepo(db) {
           mark: Number(row.mark),
           data: JSON.parse(String(row.data)),
         }));
+    },
+  };
+}
+
+/**
+ * Row ids for RM 2.3's own ids (MongoDB ids), per event.
+ * @param {import('../sqlite.js').Db} db
+ */
+export function legacyIdsRepo(db) {
+  return {
+    /**
+     * The row id for a legacy id, or null when the event hasn't seen it.
+     * @param {number} eventId
+     * @param {string} legacyId
+     * @returns {number | null}
+     */
+    find(eventId, legacyId) {
+      const row = db
+        .prepare('SELECT row_id FROM event_legacy_ids WHERE event_id = ? AND legacy_id = ?')
+        .get(eventId, legacyId);
+      return row ? Number(row.row_id) : null;
+    },
+
+    /**
+     * The row id for a legacy id, given a new one the first time it is seen.
+     * @param {number} eventId
+     * @param {string} legacyId
+     * @returns {number}
+     */
+    rowId(eventId, legacyId) {
+      const found = this.find(eventId, legacyId);
+      if (found !== null) return found;
+      const row = db
+        .prepare(
+          `INSERT INTO event_legacy_ids (event_id, legacy_id, row_id)
+           VALUES (?, ?, (SELECT COALESCE(MAX(row_id), 0) + 1 FROM event_legacy_ids
+                          WHERE event_id = ?))
+           RETURNING row_id`,
+        )
+        .get(eventId, legacyId, eventId);
+      return Number(row?.row_id);
     },
   };
 }

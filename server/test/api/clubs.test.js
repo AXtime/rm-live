@@ -318,6 +318,8 @@ test('Managers see people and the key, but change neither', async (t) => {
   assert.deepEqual(people.body.invitations, [], 'only Admins see invitations');
   assert.equal((await mo.get('/club/key')).status, 200);
   assert.equal((await mo.post('/club/key')).status, 403);
+  assert.equal((await mo.get('/club/rm2-key')).status, 200);
+  assert.equal((await mo.post('/club/rm2-key')).status, 403);
   assert.equal(
     (await mo.post('/club/invitations', { email: 'x@example.com', role: 'admin' })).status,
     403,
@@ -378,6 +380,25 @@ test('rotating the key stops the old one, emails Admins and is in the history', 
   assert.equal(JSON.stringify(history.body).includes(res.body.key), false);
 });
 
+test('the RM 2.3 key is separate from the club key, 32 characters, and rotates on its own', async (t) => {
+  const { admin, key, running } = await withClub(t);
+  const keys = clubKeysRepo(running.db);
+  assert.deepEqual((await admin.get('/club/rm2-key')).body, { key: null });
+  const first = await admin.post('/club/rm2-key');
+  assert.equal(first.status, 201);
+  assert.match(first.body.key, /^rm2_[A-Za-z0-9_-]{28}$/, 'RM 2.3 needs exactly 32 characters');
+  assert.equal(keys.findLive(hashClubKey(first.body.key))?.kind, 'rm2-legacy');
+  assert.ok(keys.findLive(hashClubKey(key)), 'the RM 3 key still works');
+  const second = await admin.post('/club/rm2-key');
+  assert.equal(keys.findLive(hashClubKey(first.body.key)), null);
+  assert.equal((await admin.get('/club/rm2-key')).body.key.prefix, second.body.key.slice(0, 12));
+  const history = await admin.get('/club/audit');
+  assert.deepEqual(
+    history.body.entries.slice(0, 2).map((/** @type {any} */ e) => e.action),
+    ['rm2key.rotated', 'rm2key.created'],
+  );
+});
+
 test('one club’s Admin cannot touch another club', async (t) => {
   const server = await withClub(t);
   const { url, sent, admin } = server;
@@ -402,6 +423,7 @@ test('one club’s Admin cannot touch another club', async (t) => {
   const nwrAdminOnSeax = await onClub(url, server.platform, 'seax');
   assert.equal((await nwrAdminOnSeax.get('/club/people')).status, 403);
   assert.equal((await nwrAdminOnSeax.post('/club/key')).status, 403);
+  assert.equal((await nwrAdminOnSeax.post('/club/rm2-key')).status, 403);
   assert.equal((await nwrAdminOnSeax.del('/club/people/2')).status, 403);
 
   // Another club's invitation, by token or id, doesn't exist here.

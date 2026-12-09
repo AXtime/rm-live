@@ -24,3 +24,17 @@ export function newClubKey() {
 export function hashClubKey(key) {
   return createHash('sha256').update(key).digest('hex');
 }
+
+/** Every RM 2.3 key made here starts with this. */
+export const LEGACY_KEY_PREFIX = 'rm2_';
+
+/**
+ * A new random RM 2.3 cloud key. RM 2.3 only takes keys of exactly 32 characters, so it is
+ * `rm2_` and 28 more (168 bits). It is sent in the query string over plain HTTP by RM 2.3, so it
+ * is kept apart from the RM 3 key: leaking one doesn't leak the other.
+ * @returns {{ key: string, hash: string, prefix: string }}
+ */
+export function newLegacyKey() {
+  const key = LEGACY_KEY_PREFIX + randomBytes(21).toString('base64url');
+  return { key, hash: hashClubKey(key), prefix: key.slice(0, SHOWN_LENGTH) };
+}

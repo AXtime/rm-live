@@ -83,14 +83,14 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | LV-19, LV-20 | L5a done (Next up and recent finishes) |
 | LV-21 | Dropped (chat, Q-08) |
 | LV-22..24 | Dropped |
-| SY-01..09 | L3 (RM 3), L4 (RM 2.3). L3a done for RM 3: Bearer key, gzip, validation that keeps only results-sheet fields, per-row and removal marks, epochs, full sends, resync (SY-09), per-key rate limit. The car queue is the runs with status `Q` (no queue kind). Events get a readable address (`/e/<date>-<name>`) kept across renames. SY-08 upload metrics are not kept (RM's version and last-seen time only, Q-07) |
+| SY-01..09 | L3 (RM 3), L4 (RM 2.3). L3a done for RM 3: Bearer key, gzip, validation that keeps only results-sheet fields, per-row and removal marks, epochs, full sends, resync (SY-09), per-key rate limit. The car queue is the runs with status `Q` (no queue kind). Events get a readable address (`/e/<date>-<name>`) kept across renames. SY-08 upload metrics are not kept (RM's version and last-seen time only, Q-07). L4a done for RM 2.3: `POST /api/olr` (all seven types) into the same tables with source `rm2` (RM 2.3's Mongo ids mapped to row ids per event; times in seconds kept as ms; stats worked out from places and counts; member ids, emails and paid state dropped); a change for an unknown event, or one that can't be read, answers `action: 'full'` so RM 2.3 sends the event whole |
 | SY-10, SY-13 | Dropped |
 | SY-11 | L8 |
 | SY-12 | L3b done: `GET /api/v1/events` and `/events/<pathId>` on the club's address, results-sheet fields only ([docs/public-api.md](../docs/public-api.md)) |
 | PR-01, PR-02 | L4, viewing in L5, managing in L8 |
 | BK-01..04 | L6 |
 | BK-05, BK-06 | Dropped |
-| UP-01, UP-02 | L4 (harmless answers, Q-16) |
+| UP-01, UP-02 | L4a done: the version check answers with the version RM 2.3 says it runs (2.3.7 when it doesn't say), so it never offers an upgrade, and notes the club's RM version when the key is valid; the upgrade list is empty |
 | UP-03..06 | Dropped (D-04) |
 | CA-01, CA-02, CA-05 | Dropped (D-04) |
 | CA-03 | L6 |
@@ -129,7 +129,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | SEC-01 | Never copied (AGENTS.md). **Revoking** the leaked credentials is a launch task for Chris in L10: rotate or delete every AWS key, the SES SMTP user, the Facebook and Twitter app secrets and the Clickatell account before cutover, and check the old repository's history is private |
 | SEC-02 | Replaced: no master token; site admins are users with a flag (L1, L9) |
 | SEC-03 | L1 (scrypt, login throttle, no passwords in email) |
-| SEC-04 | L2 keys hashed and rotatable, L3 Bearer header; L4 keeps `?cloudkey=` for RM 2.3 only, kept out of logs |
+| SEC-04 | L2 keys hashed and rotatable, L3 Bearer header; L4a keeps `?cloudkey=` for RM 2.3 only, kept out of logs, with a **separate RM 2.3 key** (32 characters, as RM 2.3 requires; made on the club admin page) so the RM 3 key never travels in a URL or over plain HTTP. RM 2.3 sends to `http://live.axti.me`: L10 must serve `/api/olr`, `/api/results`, `/api/backup*`, `/api/version/latest` and `/api/upgrade` over plain HTTP without a redirect |
 | SEC-05 | L2 club from the host or the key only; L3 and L4 validate every upload and keep only listed fields |
 | SEC-06 | L0 (no upload middleware on general routes; uploads only on the routes that take them, into the storage interface) |
 | SEC-07 | L0 strict CSP and Vue's escaping; L5 reports from a separate origin in a sandboxed frame (Q-09); no chat (Q-08) |

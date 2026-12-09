@@ -10,8 +10,10 @@ import {
   fetchKey,
   fetchMembership,
   fetchPeople,
+  fetchRm2Key,
   invite,
   makeKey,
+  makeRm2Key,
   removePerson,
   withdrawInvitation,
 } from '../../api/clubs.js';
@@ -28,6 +30,8 @@ const ACTIONS = {
   'club.approved': 'approved the club',
   'key.created': 'made the club key',
   'key.rotated': 'made a new club key',
+  'rm2key.created': 'made the RM 2.3 key',
+  'rm2key.rotated': 'made a new RM 2.3 key',
   'invitation.sent': 'invited',
   'invitation.withdrawn': 'withdrew the invitation for',
   'person.joined': 'joined',
@@ -53,6 +57,9 @@ const invitations = ref([]);
 /** @type {import('vue').Ref<{ prefix: string, createdAt: number, lastUsedAt: number | null } | null>} */
 const keyInfo = ref(null);
 const newKey = ref('');
+/** @type {import('vue').Ref<{ prefix: string, createdAt: number, lastUsedAt: number | null } | null>} */
+const rm2Info = ref(null);
+const newRm2Key = ref('');
 /** @type {import('vue').Ref<import('../../api/clubs.js').AuditEntry[]>} */
 const entries = ref([]);
 
@@ -64,7 +71,8 @@ const invited = ref('');
 
 async function loadAll() {
   await page.run(async () => {
-    const [p, k] = await Promise.all([fetchPeople(), fetchKey()]);
+    const [p, k, k2] = await Promise.all([fetchPeople(), fetchKey(), fetchRm2Key()]);
+    rm2Info.value = k2.key;
     people.value = p.people;
     invitations.value = p.invitations;
     keyInfo.value = k.key;
@@ -128,6 +136,22 @@ async function withdraw(id) {
       await withdrawInvitation(id);
       return true;
     })) await loadAll();
+}
+
+async function rotateRm2Key() {
+  if (
+    rm2Info.value &&
+    !window.confirm(
+      'Make a new RM 2.3 key? The current one stops working at once, so every laptop running RM 2.3 needs the new one.',
+    )
+  ) {
+    return;
+  }
+  const result = await act.run(makeRm2Key);
+  if (result) {
+    newRm2Key.value = result.key;
+    await loadAll();
+  }
 }
 
 async function rotateKey() {
@@ -247,6 +271,22 @@ function describe(e) {
         <p v-else>No key yet.</p>
         <button v-if="isAdmin" class="btn" type="button" :disabled="act.busy.value" @click="rotateKey">
           {{ keyInfo ? 'Make a new key' : 'Make a key' }}
+        </button>
+      </section>
+
+      <section class="card stack" aria-labelledby="rm2-key-h">
+        <h2 id="rm2-key-h">RM 2.3 key</h2>
+        <p class="muted">
+          Only for laptops still running AXti.me RM 2.3: enter it as the Cloud Key in RM 2.3's
+          settings. It is a separate key because RM 2.3 sends it without encryption.
+        </p>
+        <KeyReveal v-if="newRm2Key" :secret="newRm2Key" />
+        <p v-else-if="rm2Info">
+          Current key starts <code class="mono">{{ rm2Info.prefix }}…</code>, made {{ when(rm2Info.createdAt) }}<template v-if="rm2Info.lastUsedAt">, last used {{ when(rm2Info.lastUsedAt) }}</template>.
+        </p>
+        <p v-else>No RM 2.3 key.</p>
+        <button v-if="isAdmin" class="btn" type="button" :disabled="act.busy.value" @click="rotateRm2Key">
+          {{ rm2Info ? 'Make a new RM 2.3 key' : 'Make an RM 2.3 key' }}
         </button>
       </section>
 
