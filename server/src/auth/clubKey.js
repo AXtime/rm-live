@@ -16,7 +16,9 @@ export function clubFromKey(db, req) {
   const match = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '');
   if (!match) throw new HttpError('unauthorized', 'Send the club key as a Bearer token');
   const key = clubKeysRepo(db).findLive(hashClubKey(match[1]));
-  if (!key) throw new HttpError('unauthorized', 'This club key is not valid or was replaced');
+  // Only RM 3 keys: an RM 2.3 key travels over plain HTTP and works only on RM 2.3's calls.
+  if (key?.kind !== 'rm3')
+    throw new HttpError('unauthorized', 'This club key is not valid or was replaced');
   const club = clubsRepo(db).getById(key.clubId);
   if (!club) throw new HttpError('unauthorized', 'This club key is not valid or was replaced');
   if (club.status !== 'active') {

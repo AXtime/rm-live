@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { randomBytes } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
@@ -41,7 +42,7 @@ export function diskStorage(root) {
     async put(key, data) {
       const target = file(key);
       await mkdir(path.dirname(target), { recursive: true });
-      const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
+      const temp = `${target}.${randomBytes(8).toString('hex')}.tmp`;
       await writeFile(temp, data);
       await rename(temp, target);
     },
