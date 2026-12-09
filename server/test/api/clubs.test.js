@@ -421,3 +421,84 @@ test('a site admin can act as any club’s Admin', async (t) => {
   assert.equal((await boss.get('/club/people')).status, 200);
   assert.equal((await boss.get('/club/audit')).status, 200);
 });
+
+test('a site admin who is also a Manager still sees invitations', async (t) => {
+  const server = await withClub(t);
+  const { url, sent, admin, running } = server;
+  await admin.post('/club/invitations', { email: 'mo@example.com', role: 'manager' });
+  await admin.post('/club/invitations', { email: 'later@example.com', role: 'manager' });
+  const mo = apiClient(url, { host: 'nwr.axti.test' });
+  await mo.post('/club/invitations/accept-new', {
+    token: inviteToken(sent, 'mo@example.com'),
+    name: 'Mo',
+    password: PASSWORD,
+  });
+  usersRepo(running.db).setSiteAdmin(2, true);
+  const people = await mo.get('/club/people');
+  assert.deepEqual(
+    people.body.invitations.map((/** @type {any} */ i) => i.email),
+    ['later@example.com'],
+  );
+});
+
+test('a demoted Admin is told, and withdrawing an invitation emails the Admins', async (t) => {
+  const server = await withClub(t);
+  const { url, sent, admin } = server;
+  await admin.post('/club/invitations', { email: 'mo@example.com', role: 'admin' });
+  const mo = apiClient(url, { host: 'nwr.axti.test' });
+  await mo.post('/club/invitations/accept-new', {
+    token: inviteToken(sent, 'mo@example.com'),
+    name: 'Mo',
+    password: PASSWORD,
+  });
+  let before = sent.length;
+  assert.equal((await admin.patch('/club/people/2', { role: 'manager' })).status, 200);
+  const told = sent.slice(before).map((m) => m.to);
+  assert.ok(told.includes('mo@example.com'), 'the demoted Admin hears about it');
+  assert.ok(told.includes('admin@example.com'));
+
+  const invited = await admin.post('/club/invitations', { email: 'x@example.com', role: 'admin' });
+  before = sent.length;
+  assert.equal((await admin.del(`/club/invitations/${invited.body.invitation.id}`)).status, 204);
+  const notice = sent.slice(before);
+  assert.deepEqual(
+    notice.map((m) => m.to),
+    ['admin@example.com'],
+  );
+  assert.match(notice[0]?.text ?? '', /invitation to x@example\.com was withdrawn/);
+});
+
+test('accepting as a new account checks the address before hashing, and is rate limited', async (t) => {
+  const server = await withClub(t);
+  const { url, sent, admin } = server;
+  // An invitation to an address that already has an account.
+  await admin.post('/club/invitations', { email: 'admin2@example.com', role: 'manager' });
+  await verifiedUser(server, 'admin2@example.com', 'Second');
+  const token = inviteToken(sent, 'admin2@example.com');
+  const anon = apiClient(url, { host: 'nwr.axti.test' });
+  const statuses = [];
+  for (let i = 0; i < 21; i++) {
+    statuses.push(
+      (await anon.post('/club/invitations/accept-new', { token, name: 'X', password: PASSWORD }))
+        .status,
+    );
+  }
+  assert.deepEqual(statuses.slice(0, 20), Array(20).fill(409));
+  assert.equal(statuses[20], 429);
+});
+
+test('a password reset cancels login handoffs made before it', async (t) => {
+  const server = await withClub(t);
+  const { url, sent, platform } = server;
+  const res = await platform.post('/auth/handoff', { slug: 'nwr' });
+  const token = new URL(res.body.url).hash.slice(1);
+  await apiClient(url).post('/auth/password-reset', { email: 'admin@example.com' });
+  await apiClient(url).post('/auth/password-reset/confirm', {
+    token: tokenFromMail(sent, 'admin@example.com', '/reset-password'),
+    password: 'a brand new password',
+  });
+  const redeem = await apiClient(url, { host: 'nwr.axti.test' }).post('/auth/handoff/redeem', {
+    token,
+  });
+  assert.equal(redeem.status, 400);
+});

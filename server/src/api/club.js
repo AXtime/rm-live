@@ -43,10 +43,12 @@ const LAST_ADMIN = 'A club needs at least one Admin. Make someone else an Admin 
  * @param {boolean} deps.secure
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.inviteLimit
  *   Per club.
+ * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.acceptLimit
+ *   Accepting an invitation as a new account, per client address (it hashes a password).
  * @param {import('../log.js').Logger} deps.log
  * @returns {import('express').Router}
  */
-export function clubRouter({ db, mailer, urls, secure, inviteLimit, log }) {
+export function clubRouter({ db, mailer, urls, secure, inviteLimit, acceptLimit, log }) {
   const router = Router();
   const users = usersRepo(db);
   const memberships = membershipsRepo(db);
@@ -72,7 +74,7 @@ export function clubRouter({ db, mailer, urls, secure, inviteLimit, log }) {
     const admins = memberships.admins(club.id).map((a) => a.email);
     await notify(
       { mailer, log },
-      [...admins, ...alsoTell],
+      [...new Set([...admins, ...alsoTell])],
       templates.clubChanged({
         clubName: club.name,
         change,
@@ -133,8 +135,9 @@ export function clubRouter({ db, mailer, urls, secure, inviteLimit, log }) {
   // --- People ---
 
   router.get('/club/people', (req, res) => {
-    const { club, role, asSiteAdmin } = requireClubRole(db, req, 'manager');
-    const isAdmin = role === 'admin' || asSiteAdmin;
+    const { club, auth, role } = requireClubRole(db, req, 'manager');
+    // A site admin acts as Admin even where they are also a Manager.
+    const isAdmin = role === 'admin' || auth.user.isSiteAdmin;
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       people: memberships.listForClub(club.id).map((m) => ({
@@ -179,6 +182,8 @@ export function clubRouter({ db, mailer, urls, secure, inviteLimit, log }) {
         'person.role_changed',
         { userId, name: person.name, role },
         `${person.name} is now ${templates.roleName(role)}`,
+        // A demoted Admin is no longer on the Admin list, so tell them directly.
+        [person.email],
       );
     }
     res.json({ ok: true });
@@ -279,7 +284,7 @@ export function clubRouter({ db, mailer, urls, secure, inviteLimit, log }) {
     });
   });
 
-  router.delete('/club/invitations/:id', (req, res) => {
+  router.delete('/club/invitations/:id', async (req, res) => {
     const { club, auth } = requireClubRole(db, req, 'admin');
     const id = parseBody(IdParamSchema, req.params.id);
     const invite = invitations.getById(id);
@@ -287,13 +292,14 @@ export function clubRouter({ db, mailer, urls, secure, inviteLimit, log }) {
     if (!invite || invite.clubId !== club.id || !invitations.revoke(club.id, id)) {
       throw new HttpError('not_found', 'No open invitation with that id');
     }
-    audit.add({
-      clubId: club.id,
-      userId: auth.user.id,
-      action: 'invitation.withdrawn',
-      detail: { email: invite.email, role: invite.role },
-      ip: req.ip,
-    });
+    await recordChange(
+      req,
+      club,
+      auth.user,
+      'invitation.withdrawn',
+      { email: invite.email, role: invite.role },
+      `The invitation to ${invite.email} was withdrawn`,
+    );
     res.status(204).end();
   });
 
@@ -339,7 +345,18 @@ export function clubRouter({ db, mailer, urls, secure, inviteLimit, log }) {
   // and log in on this club's host.
   router.post('/club/invitations/accept-new', async (req, res) => {
     const { token, name, password } = parseBody(AcceptAsNewSchema, req.body);
-    openInvitation(req, token);
+    const gate = acceptLimit.hit(`ip|${req.ip}`);
+    if (!gate.allowed) {
+      res.setHeader('Retry-After', String(Math.ceil(gate.retryAfterMs / 1000)));
+      throw new HttpError('validation', 'Too many tries. Wait a few minutes and try again.', {
+        status: 429,
+      });
+    }
+    // Everything cheap is checked before the slow password hash.
+    const { invite } = openInvitation(req, token);
+    if (users.getByEmail(invite.email)) {
+      throw new HttpError('conflict', 'That address already has an account. Log in to accept.');
+    }
     const hash = await hashPassword(password);
     const { club, user, role } = db.transaction(() => {
       // Checked again after hashing: the link may have been used meanwhile.

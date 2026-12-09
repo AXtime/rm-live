@@ -151,6 +151,7 @@ export function createApp({
         urls,
         secure,
         inviteLimit: createRateLimiter({ limit: 50, windowMs: day, clock }),
+        acceptLimit: createRateLimiter({ limit: 20, windowMs: 60 * 60 * 1000, clock }),
         log,
       }),
     );

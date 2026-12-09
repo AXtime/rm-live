@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash, randomBytes } from 'node:crypto';
+import { loginHandoffsRepo } from '../db/repos/loginHandoffs.js';
 import { sessionsRepo } from '../db/repos/sessions.js';
 
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -44,6 +45,7 @@ export function cookieName(secure) {
  */
 export function sessionStore(db) {
   const repo = sessionsRepo(db);
+  const handoffs = loginHandoffsRepo(db);
   return {
     /**
      * Start a session on a host. Returns the token for the cookie; it isn't stored anywhere.
@@ -92,13 +94,25 @@ export function sessionStore(db) {
       repo.remove(id);
     },
 
-    /** @param {number} userId @returns {number} */
+    /**
+     * End every session of the user, and cancel the login handoffs they made, so a handoff made
+     * just before a password reset can't start a new session after it.
+     * @param {number} userId
+     * @returns {number}
+     */
     destroyForUser(userId) {
+      handoffs.removeForUser(userId);
       return repo.removeForUser(userId);
     },
 
-    /** @param {number} userId @param {string} keepId @returns {number} */
+    /**
+     * End the user's other sessions (and cancel their handoffs), keeping `keepId`.
+     * @param {number} userId
+     * @param {string} keepId
+     * @returns {number}
+     */
     destroyOthersForUser(userId, keepId) {
+      handoffs.removeForUser(userId);
       return repo.removeForUserExcept(userId, keepId);
     },
 

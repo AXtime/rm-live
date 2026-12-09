@@ -28,6 +28,14 @@ export function loginHandoffsRepo(db) {
       return row ? Number(row.user_id) : null;
     },
 
+    /**
+     * Cancel the user's unused handoffs (when their sessions are revoked).
+     * @param {number} userId
+     */
+    removeForUser(userId) {
+      db.prepare('DELETE FROM login_handoffs WHERE user_id = ? AND used_at IS NULL').run(userId);
+    },
+
     /** @param {number} now */
     purge(now) {
       return Number(
