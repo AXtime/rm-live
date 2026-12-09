@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "RM Live (live.axti.me): live and posted autocross results, club accounts and cloud backups for AXti.me RM",
-  "license": "GPL-3.0-only",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "engines": {
     "node": ">=24.11.0"

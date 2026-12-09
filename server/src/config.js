@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as v from 'valibot';
@@ -26,6 +26,9 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  *   `ses` sends through Amazon SES (production).
  * @property {string} mailFrom The From address.
  * @property {string} sesRegion The AWS region of the SES account.
+ * @property {string} sourceUrl Where the source of the running version is published. The
+ *   AGPL asks anyone running a changed copy for others to offer its source, so the site links
+ *   here; point it at your fork if you change the code.
  */
 
 /** Values written to a new config file on first run. The data dir is never stored in the file. */
@@ -40,6 +43,7 @@ export const DEFAULTS = Object.freeze({
   mailTransport: 'log',
   mailFrom: 'RM Live <no-reply@axti.me>',
   sesRegion: 'us-west-2',
+  sourceUrl: 'https://github.com/axtime-old/rm-live',
 });
 
 const PortSchema = v.pipe(
@@ -71,6 +75,9 @@ const FileSchema = v.object({
   sesRegion: v.optional(
     v.pipe(v.string('must be text'), v.regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'must be an AWS region')),
   ),
+  sourceUrl: v.optional(
+    v.pipe(v.string('must be text'), v.regex(/^https:\/\/\S+$/, 'must be an https:// address')),
+  ),
 });
 
 /** Environment variable for each setting. */
@@ -85,6 +92,7 @@ const ENV_NAMES = {
   mailTransport: 'RMLIVE_MAIL_TRANSPORT',
   mailFrom: 'RMLIVE_MAIL_FROM',
   sesRegion: 'RMLIVE_SES_REGION',
+  sourceUrl: 'RMLIVE_SOURCE_URL',
 };
 
 /** Thrown for any config problem; the message is written for the person running the server. */

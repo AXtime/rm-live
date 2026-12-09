@@ -1,6 +1,7 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { createRouter, createWebHistory } from 'vue-router';
 import { useAuthStore } from './stores/auth.js';
+import { useSiteStore } from './stores/site.js';
 
 /**
  * One build serves the platform (live.axti.me) and every club (<slug>.axti.me). The home route
@@ -53,6 +54,30 @@ export const routes = [
     meta: { layout: 'public', auth: 'required', title: 'Your account' },
   },
   {
+    path: '/clubs/new',
+    name: 'register-club',
+    component: () => import('./views/clubs/RegisterClubView.vue'),
+    meta: { layout: 'public', auth: 'required', site: 'platform', title: 'Register a club' },
+  },
+  {
+    path: '/admin',
+    name: 'admin',
+    component: () => import('./views/admin/AdminView.vue'),
+    meta: { layout: 'admin', auth: 'required', title: 'Admin' },
+  },
+  {
+    path: '/handoff',
+    name: 'handoff',
+    component: () => import('./views/club/HandoffView.vue'),
+    meta: { layout: 'public', site: 'club', title: 'Logging in' },
+  },
+  {
+    path: '/invite',
+    name: 'invite',
+    component: () => import('./views/club/InviteView.vue'),
+    meta: { layout: 'public', site: 'club', title: 'Invitation' },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('./views/NotFoundView.vue'),
@@ -74,6 +99,10 @@ export function safeNext(next) {
 export const router = createRouter({ history: createWebHistory(), routes });
 
 router.beforeEach(async (to) => {
+  // Pages for one kind of site show as not found on the other.
+  if (to.meta.site && to.meta.site !== useSiteStore().kind) {
+    return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') }, replace: true };
+  }
   if (!to.meta.auth) return true;
   const auth = useAuthStore();
   await auth.ensureLoaded();

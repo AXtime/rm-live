@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /**
  * A fixed-window rate limiter per key (for example an IP address or an email), in memory. Used

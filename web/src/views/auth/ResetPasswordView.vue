@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Where the link in the password reset email lands. -->
 <script setup>
 import { onMounted, ref } from 'vue';

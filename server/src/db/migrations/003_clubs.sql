@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: GPL-3.0-only
+-- SPDX-License-Identifier: AGPL-3.0-only
 -- Clubs and the people who run them (L2): registration with a duplicate check, memberships with
 -- roles, invitations, club keys, the site admin's approval queue and an audit log.
 

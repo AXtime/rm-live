@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: GPL-3.0-only
+-- SPDX-License-Identifier: AGPL-3.0-only
 -- Accounts (L1): one account per email, separate from club roles (NR-07). Club memberships come
 -- in L2.
 

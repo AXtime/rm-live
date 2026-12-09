@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Where the link in the verification email lands. Confirming takes the account's password,
      so only the person who chose it can confirm the address for it. -->
 <script setup>

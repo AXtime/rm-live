@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { createPinia } from 'pinia';
 import { createApp } from 'vue';
 import App from './App.vue';
@@ -13,10 +13,12 @@ import './styles/utilities.css';
 
 initTheme();
 const pinia = createPinia();
-const app = createApp(App).use(pinia).use(router);
+const app = createApp(App).use(pinia);
 
 // Which site this is (platform or a club) decides what every page shows, so find out first.
 await useSiteStore(pinia).load();
+// Installing the router starts the first navigation, and its guards read the site.
+app.use(router);
 
 // A 401 means the session ended (logged out elsewhere, expired, password reset): forget it, and
 // send the visitor to log in if the page needs an account.

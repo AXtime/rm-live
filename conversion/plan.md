@@ -17,7 +17,7 @@ The stack is the same as RM 3 ([SeeTrai/axtimerm](https://github.com/SeeTrai/axt
 | Web | Vue 3 `<script setup>` in plain JS, Vite, Vue Router with lazy routes, Pinia, plain CSS with design tokens, `@lucide/vue` icons |
 | Tests | `node:test` (domain, repos, API against a server on a random port, sockets), Playwright for smoke paths |
 | Tooling | Biome 2, TypeScript 7 `tsc` over JSDoc, SPDX headers, license check, GitHub Actions CI |
-| License | GPL-3.0-only, the same as RM |
+| License | AGPL-3.0-only, like RM 3 (Chris, 2026-12-09): anyone running a changed copy for others must offer its source, so the site links to its source in the footer. Code shared with the iOS app goes in a separate MPL-2.0 repository |
 | Files | Backups and posted reports go through one storage interface: local disk in development, an S3-compatible bucket in production (Cloudflare R2 or AWS S3, decided at L10) |
 | Email | One mail interface: the development build writes mail to the console and `data/mail/`; production sends through **Amazon SES** (Chris, 2026-12-09) |
 
@@ -106,7 +106,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | EM-03, EM-07 | Dropped |
 | SO-01..05 | L3 (new stream names), L4 maps RM 2.3 updates onto them |
 | SO-06..08 | Dropped |
-| NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails; L2b adds the pages |
+| NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) and L2b (pages) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails |
 | NR-08..11, NR-13, NR-14 | Future |
 | DM-01 | L2 `clubs` (no purchase or expiry dates, D-04; last RM version and time per Q-07, L3) |
 | DM-02..05 | L3 results tables (`events`, rows for participants, runs and stats; the car queue is the runs not yet finished), results-sheet fields only (Q-11) |

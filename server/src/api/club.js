@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express';
 import { requireClubRole, tenantClub } from '../auth/clubAccess.js';
 import { createSessionStarter } from '../auth/login.js';

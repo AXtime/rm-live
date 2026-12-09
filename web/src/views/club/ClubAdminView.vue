@@ -1,0 +1,287 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Running a club, on its own address: people and invitations, the club key, and the history.
+     The fuller club admin (details, events, reports) comes in L8. -->
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRouter } from 'vue-router';
+import {
+  changeRole,
+  fetchAudit,
+  fetchKey,
+  fetchMembership,
+  fetchPeople,
+  invite,
+  makeKey,
+  removePerson,
+  withdrawInvitation,
+} from '../../api/clubs.js';
+import FormField from '../../components/FormField.vue';
+import KeyReveal from '../../components/KeyReveal.vue';
+import PageHeader from '../../components/PageHeader.vue';
+import { useForm } from '../../composables/useForm.js';
+import { useAuthStore } from '../../stores/auth.js';
+import { useSiteStore } from '../../stores/site.js';
+
+const ROLE = { admin: 'Admin', manager: 'Manager', member: 'Member' };
+const ACTIONS = {
+  'club.registered': 'registered the club',
+  'club.approved': 'approved the club',
+  'key.created': 'made the club key',
+  'key.rotated': 'made a new club key',
+  'invitation.sent': 'invited',
+  'invitation.withdrawn': 'withdrew the invitation for',
+  'person.joined': 'joined',
+  'person.left': 'left',
+  'person.removed': 'removed',
+  'person.role_changed': 'changed the role of',
+};
+
+const auth = useAuthStore();
+const site = useSiteStore();
+const router = useRouter();
+/** @type {import('vue').Ref<import('../../api/clubs.js').Role | null>} */
+const role = ref(null);
+const isSiteAdmin = ref(false);
+const loaded = ref(false);
+const isAdmin = computed(() => role.value === 'admin' || isSiteAdmin.value);
+const canSee = computed(() => role.value === 'admin' || role.value === 'manager' || isSiteAdmin.value);
+
+/** @type {import('vue').Ref<import('../../api/clubs.js').Person[]>} */
+const people = ref([]);
+/** @type {import('vue').Ref<import('../../api/clubs.js').Invitation[]>} */
+const invitations = ref([]);
+/** @type {import('vue').Ref<{ prefix: string, createdAt: number, lastUsedAt: number | null } | null>} */
+const keyInfo = ref(null);
+const newKey = ref('');
+/** @type {import('vue').Ref<import('../../api/clubs.js').AuditEntry[]>} */
+const entries = ref([]);
+
+const page = useForm();
+const act = useForm();
+const inviteForm = useForm();
+const newInvite = reactive({ email: '', role: /** @type {'admin' | 'manager'} */ ('manager') });
+const invited = ref('');
+
+async function loadAll() {
+  await page.run(async () => {
+    const [p, k] = await Promise.all([fetchPeople(), fetchKey()]);
+    people.value = p.people;
+    invitations.value = p.invitations;
+    keyInfo.value = k.key;
+    if (isAdmin.value) entries.value = (await fetchAudit()).entries;
+  });
+}
+
+onMounted(async () => {
+  const m = await page.run(fetchMembership);
+  loaded.value = true;
+  if (!m) return;
+  role.value = m.role;
+  isSiteAdmin.value = m.isSiteAdmin;
+  if (canSee.value) await loadAll();
+});
+
+/** @param {number} ms */
+const when = (ms) => new Date(ms).toLocaleString();
+
+/** @param {import('../../api/clubs.js').Person} person @param {'admin' | 'manager'} next */
+async function setRole(person, next) {
+  if (await act.run(async () => {
+      await changeRole(person.userId, next);
+      return true;
+    })) await loadAll();
+}
+
+/** @param {import('../../api/clubs.js').Person} person */
+async function remove(person) {
+  const self = person.userId === auth.user?.id;
+  const question = self
+    ? `Leave ${site.club?.name}? You'll need a new invitation to come back.`
+    : `Remove ${person.name} from ${site.club?.name}?`;
+  if (!window.confirm(question)) return;
+  if (!(await act.run(async () => {
+      await removePerson(person.userId);
+      return true;
+    }))) return;
+  if (self) router.replace('/');
+  else await loadAll();
+}
+
+async function sendInvite() {
+  invited.value = '';
+  const result = await inviteForm.run(() => invite({ ...newInvite }));
+  if (result) {
+    invited.value = result.invitation.email;
+    newInvite.email = '';
+    await loadAll();
+  }
+}
+
+/** @param {number} id */
+async function withdraw(id) {
+  if (await act.run(async () => {
+      await withdrawInvitation(id);
+      return true;
+    })) await loadAll();
+}
+
+async function rotateKey() {
+  if (
+    keyInfo.value &&
+    !window.confirm(
+      'Make a new key? The current key stops working at once, so RM needs the new one before it can send results again.',
+    )
+  ) {
+    return;
+  }
+  const result = await act.run(makeKey);
+  if (result) {
+    newKey.value = result.key;
+    await loadAll();
+  }
+}
+
+/** @param {import('../../api/clubs.js').AuditEntry} e */
+function describe(e) {
+  const what = ACTIONS[/** @type {keyof typeof ACTIONS} */ (e.action)] ?? e.action;
+  const d = e.detail;
+  const whom = d.email ?? d.name ?? '';
+  const asRole = d.role ? ` as ${ROLE[/** @type {keyof typeof ROLE} */ (d.role)] ?? d.role}` : '';
+  return `${e.userName ?? 'Someone'} ${what}${whom && !what.endsWith('club') ? ` ${whom}` : ''}${asRole}`;
+}
+</script>
+
+<template>
+  <section class="stack" data-testid="club-admin">
+    <PageHeader :title="site.club?.name ?? 'Club'" description="People, club key and history" />
+    <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
+
+    <p v-if="loaded && !page.error.value && !canSee" class="alert" role="status">
+      You don't help run this club. Ask one of its Admins to invite you.
+    </p>
+
+    <template v-if="canSee">
+      <p v-if="act.error.value" class="alert" role="alert">{{ act.error.value }}</p>
+
+      <section class="card stack" aria-labelledby="people-h">
+        <h2 id="people-h">People</h2>
+        <ul class="rows">
+          <li v-for="person in people" :key="person.userId" class="row" data-testid="person">
+            <div>
+              <strong>{{ person.name }}</strong>
+              <span v-if="person.userId === auth.user?.id" class="muted"> (you)</span>
+              <div class="muted">{{ person.email }}</div>
+            </div>
+            <div class="row-actions">
+              <select
+                v-if="isAdmin"
+                :value="person.role"
+                :aria-label="`Role of ${person.name}`"
+                :disabled="act.busy.value"
+                @change="setRole(person, /** @type {any} */ ($event.target).value)"
+              >
+                <option value="admin">Admin</option>
+                <option value="manager">Manager</option>
+              </select>
+              <span v-else>{{ ROLE[person.role] }}</span>
+              <button
+                v-if="isAdmin || person.userId === auth.user?.id"
+                class="btn"
+                type="button"
+                :disabled="act.busy.value"
+                @click="remove(person)"
+              >
+                {{ person.userId === auth.user?.id ? 'Leave' : 'Remove' }}
+              </button>
+            </div>
+          </li>
+        </ul>
+        <p class="muted">
+          Admins run everything, including people and the key. Managers run events, results and
+          backups.
+        </p>
+
+        <template v-if="isAdmin">
+          <h3>Invite someone</h3>
+          <p v-if="inviteForm.error.value" class="alert" role="alert">{{ inviteForm.error.value }}</p>
+          <p v-if="invited" class="muted" role="status">Invitation sent to {{ invited }}.</p>
+          <form class="form" novalidate @submit.prevent="sendInvite">
+            <FormField v-model="newInvite.email" label="Email" type="email" :error="inviteForm.fields.value.email" required />
+            <div class="field">
+              <label for="invite-role">Role</label>
+              <select id="invite-role" v-model="newInvite.role">
+                <option value="manager">Manager</option>
+                <option value="admin">Admin</option>
+              </select>
+            </div>
+            <div class="form-actions">
+              <button class="btn btn-primary" type="submit" :disabled="inviteForm.busy.value">Send invitation</button>
+            </div>
+          </form>
+          <template v-if="invitations.length">
+            <h3>Waiting to accept</h3>
+            <ul class="rows">
+              <li v-for="i in invitations" :key="i.id" class="row">
+                <div>
+                  {{ i.email }} <span class="muted">· {{ ROLE[i.role] }} · until {{ when(i.expiresAt) }}</span>
+                </div>
+                <button class="btn" type="button" :disabled="act.busy.value" @click="withdraw(i.id)">Withdraw</button>
+              </li>
+            </ul>
+          </template>
+        </template>
+      </section>
+
+      <section class="card stack" aria-labelledby="key-h">
+        <h2 id="key-h">Club key</h2>
+        <p class="muted">RM uses this key to publish results and keep cloud backups here.</p>
+        <KeyReveal v-if="newKey" :secret="newKey" />
+        <p v-else-if="keyInfo">
+          Current key starts <code class="mono">{{ keyInfo.prefix }}…</code>, made {{ when(keyInfo.createdAt) }}<template v-if="keyInfo.lastUsedAt">, last used {{ when(keyInfo.lastUsedAt) }}</template>.
+        </p>
+        <p v-else>No key yet.</p>
+        <button v-if="isAdmin" class="btn" type="button" :disabled="act.busy.value" @click="rotateKey">
+          {{ keyInfo ? 'Make a new key' : 'Make a key' }}
+        </button>
+      </section>
+
+      <section v-if="isAdmin" class="card stack" aria-labelledby="history-h">
+        <h2 id="history-h">History</h2>
+        <ul class="rows">
+          <li v-for="e in entries" :key="e.id" class="row">
+            <span>{{ describe(e) }}</span>
+            <span class="muted">{{ when(e.createdAt) }}</span>
+          </li>
+        </ul>
+      </section>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.rows {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+.row-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+.field label {
+  font-weight: 600;
+}
+</style>

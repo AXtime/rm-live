@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // The emails RM Live sends, as plain text. Each returns { subject, text }; the caller adds `to`.
 

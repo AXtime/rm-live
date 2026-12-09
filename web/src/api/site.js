@@ -1,8 +1,9 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { get } from './client.js';
 
 /**
  * Which site this page is on: the platform, or one club's subdomain.
- * @returns {Promise<{ kind: 'platform', name: string } | { kind: 'club', club: { name: string, slug: string } }>}
+ * @typedef {{ url: string, version: string }} Source
+ * @returns {Promise<({ kind: 'platform', name: string } | { kind: 'club', club: { name: string, slug: string } }) & { source?: Source }>}
  */
 export const getSite = () => get('/site');

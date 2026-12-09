@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 
 /** @param {import('../sqlite.js').Db} db */
 export function loginHandoffsRepo(db) {

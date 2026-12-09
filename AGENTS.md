@@ -19,8 +19,10 @@ Each club is served on its own subdomain (`<slug>.axti.me`); the platform (sign-
 7. **Every API write route has validation (valibot) and a permission check, with tests for both** (valid request, invalid body → 400, no permission → 401/403).
 8. **State changes go through the HTTP API**, never through socket messages. Sockets only push.
 9. **Secrets are hashed or encrypted at rest**: passwords with scrypt, club keys and email tokens as hashes, backups encrypted. Keys never go in URLs we design (RM 2.3's `?cloudkey=` is the one legacy exception, and `logPath` keeps it out of logs).
-10. **Dependencies:** prefer Node built-ins, then well-maintained libraries. Licenses must be GPL-3.0-compatible (`npm run check:licenses`). Justify each new runtime dependency in the PR.
+10. **Dependencies:** prefer Node built-ins, then well-maintained libraries. Licenses must be compatible with AGPL-3.0-only (`npm run check:licenses`). Justify each new runtime dependency in the PR.
 11. **The RM 3 API is a contract.** Changes to `conversion/sync-protocol.md` must match `SeeTrai/axtimerm` `conversion/sync-protocol.md`.
+
+12. **License is AGPL-3.0-only.** Commits need a DCO `Signed-off-by` from a person ([CONTRIBUTING.md](CONTRIBUTING.md)); agents never sign off on someone's behalf.
 
 ## 3. Where to find things
 | You need | Look in |
@@ -66,7 +68,7 @@ Gotchas: `fetch()` can't set the `Host` header, so tests of host routing use `no
 
 ## 6. Style
 - ES modules, `async`/`await`, JSDoc on exported functions, no default exports except Vue components.
-- Every source file starts with `// SPDX-License-Identifier: GPL-3.0-only` (`<!-- … -->` in `.vue`/HTML, `--` in SQL).
+- Every source file starts with `// SPDX-License-Identifier: AGPL-3.0-only` (`<!-- … -->` in `.vue`/HTML, `--` in SQL).
 - Biome formatting (2 spaces, single quotes, semicolons, width 100).
 - Web: Vue 3 `<script setup>` in plain JS, styles from design tokens only (`npm run check:tokens`), every request through `web/src/api/client.js`.
 - Errors: `{ error: { code, message, fields? } }` with codes `validation`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `internal`.
