@@ -19,7 +19,7 @@ The stack is the same as RM 3 ([SeeTrai/axtimerm](https://github.com/SeeTrai/axt
 | Tooling | Biome 2, TypeScript 7 `tsc` over JSDoc, SPDX headers, license check, GitHub Actions CI |
 | License | GPL-3.0-only, the same as RM |
 | Files | Backups and posted reports go through one storage interface: local disk in development, an S3-compatible bucket in production (Cloudflare R2 or AWS S3, decided at L10) |
-| Email | One mail interface: the development build writes mail to the console and `data/mail/`; the production provider is decided at L1 (open question) |
+| Email | One mail interface: the development build writes mail to the console and `data/mail/`; production sends through **Amazon SES** (Chris, 2026-12-09) |
 
 **Differences from RM 3.** RM Live is on the internet, not a club's LAN, so the security bar is higher than RM's "keep snoopers and cheaters out" on the points that matter there: hashed club keys, login and ingest rate limits, CSRF protection on cookie-authenticated writes, strict input validation, a Content Security Policy, and no stack traces in responses. It is **online by design**, so RM's offline rule (no outside requests) does not apply, but the web app still bundles its own fonts and icons and uses no CDNs or analytics.
 
@@ -52,6 +52,9 @@ Each chunk is one PR, built on the one before. **IDs** are the feature-parity ID
 | **L10 Launch** | Deploy scripts (systemd, Caddy with the wildcard certificate), nightly database backup to the bucket, health and certificate-expiry checks, privacy page, load test with several clubs live at once, security review, DNS cutover runbook. | P10.5 in RM's plan | all |
 
 L1 and L2 are the biggest. If a PR grows past what reviews well, it splits into a server PR and a web PR with the same chunk ID (for example `L2a`, `L2b`).
+
+### Future: SMS (NR-14)
+Every SMS feature is kept for later (Chris, 2026-12-09), not dropped: mobile number verification by text (US-02), text alerts such as "results posted" or "your class rank changed" (US-04), and texts to club Admins about key or people changes. The first version stores no phone numbers. When SMS is built it goes behind the same kind of interface as email, with a provider chosen then (Amazon SNS, from the same AWS account as SES, is the obvious first look), opt-in per person, and a verified number before any text is sent.
 
 ### Order and what can wait
 L0 to L3 are the critical path: after L3, RM 3's Phase 10 sender (P10.3) has a real server to talk to. L4 can then go in parallel with L5. L6 and L7 can come any time after L2. NR-08 to NR-11 and NR-13 are **Future**: nothing is built for them beyond keeping room in the data model.
@@ -93,20 +96,23 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | CA-03 | L6 |
 | CA-04 | L8 |
 | US-01, US-03 | L1 |
-| US-02, US-04, US-05, US-06 | Dropped (no SMS; alerts wait for member accounts) |
+| US-02 | Future (SMS, NR-14) |
+| US-04 | Future (alerts by email or SMS wait for member accounts, NR-14) |
+| US-05, US-06 | Dropped |
 | AD-01..04, AD-08, AD-09, AD-11..17 | L9 (AD-03 also through L2 registration) |
 | AD-05..07, AD-10 | Dropped (D-04) |
 | EM-01, EM-02, EM-04, EM-05 | L1 mail interface, L2 club emails, L9 bulk email |
-| EM-03, EM-06, EM-07 | Dropped |
+| EM-06 | Future (SMS, NR-14) |
+| EM-03, EM-07 | Dropped |
 | SO-01..05 | L3 (new stream names), L4 maps RM 2.3 updates onto them |
 | SO-06..08 | Dropped |
 | NR-01..07, NR-12 | L1, L2, L6, L7 as above |
-| NR-08..11, NR-13 | Future |
+| NR-08..11, NR-13, NR-14 | Future |
 
 ## Defaults used where Chris hasn't decided
 From the [open questions](feature-parity.md#open-questions-for-chris). The build follows these unless Chris says otherwise.
 
-- **Q-06**: no social login and no SMS.
+- **Q-06**: no social login. SMS is kept for later (NR-14).
 - **Q-07**: store only the club's last RM version and check-in time.
 - **Q-08**: no chat.
 - **Q-09**: RM 2.3 HTML reports are kept, served from a separate cookie-less origin in a sandboxed frame.
