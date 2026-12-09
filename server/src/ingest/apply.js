@@ -10,6 +10,7 @@ import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
 //   removed at its id.
 // - A delta (not full) for an unknown event, or from another epoch, is ignored and answered with
 //   resync, so RM sends the event whole.
+// - A delta at or below the last whole send's id is ignored, even for a row the server never saw.
 // - Removing the event keeps a watermark (removed_at); changes at or below it are ignored.
 
 /**
@@ -61,6 +62,7 @@ export function applyIngest(db, clubId, body) {
         continue;
       }
       rows.removeAll(event.id, snapshotId);
+      events.setSnapshotMark(event.id, snapshotId);
       for (const change of sent.changes) applyChange(change, event.id, true);
       events.raiseMaxMark(event.id, snapshotId);
       outcomes.push({
@@ -82,7 +84,10 @@ export function applyIngest(db, clubId, body) {
       continue;
     }
     const current = event;
+    // A whole send covers every row, even ones it didn't hold: older changes are ignored.
+    const snapshotMark = events.snapshotMark(current.id);
     for (const change of sent.changes) {
+      if (change.id <= snapshotMark) continue;
       // Re-read the event's removal mark: an earlier change in this batch may have set it.
       const removedAt = events.removedAt(current.id);
       if (removedAt != null && change.id <= removedAt) continue;

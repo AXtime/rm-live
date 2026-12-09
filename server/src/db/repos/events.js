@@ -104,7 +104,8 @@ export function eventsRepo(db) {
     restart(id, epoch) {
       db.prepare('DELETE FROM event_rows WHERE event_id = ?').run(id);
       db.prepare(
-        `UPDATE events SET epoch = ?, max_mark = 0, event_mark = 0, removed_at = NULL,
+        `UPDATE events SET epoch = ?, max_mark = 0, event_mark = 0, snapshot_mark = 0,
+           removed_at = NULL,
            updated_at = ? WHERE id = ?`,
       ).run(epoch, db.clock(), id);
     },
@@ -141,6 +142,18 @@ export function eventsRepo(db) {
       db.prepare(
         'UPDATE events SET removed_at = ?, event_mark = ?, updated_at = ? WHERE id = ?',
       ).run(removedAt, eventMark, db.clock(), id);
+    },
+
+    /** @param {number} id @returns {number} */
+    snapshotMark(id) {
+      return Number(
+        db.prepare('SELECT snapshot_mark FROM events WHERE id = ?').get(id)?.snapshot_mark ?? 0,
+      );
+    },
+
+    /** @param {number} id @param {number} mark */
+    setSnapshotMark(id, mark) {
+      db.prepare('UPDATE events SET snapshot_mark = ? WHERE id = ?').run(mark, id);
     },
 
     /** @param {number} id @param {number} mark */

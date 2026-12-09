@@ -9,7 +9,8 @@ ALTER TABLE clubs ADD COLUMN rm_seen_at INTEGER;
 -- One published event. `epoch` is the sending install's epoch: change ids only compare within
 -- one. `max_mark` is the highest change id applied to the event, removals included, which a
 -- whole-event send must reach to be applied. `removed_at` is set when RM removes the event:
--- changes with an id at or below it are ignored.
+-- changes with an id at or below it are ignored. `snapshot_mark` is the id of the last whole-event
+-- send: it covers every row, including rows it didn't hold and the server never saw.
 CREATE TABLE events (
   id                   INTEGER PRIMARY KEY,
   club_id              INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE,
@@ -19,6 +20,7 @@ CREATE TABLE events (
   epoch                TEXT NOT NULL,
   max_mark             INTEGER NOT NULL DEFAULT 0,
   event_mark           INTEGER NOT NULL DEFAULT 0,
+  snapshot_mark        INTEGER NOT NULL DEFAULT 0,
   removed_at           INTEGER,
   name                 TEXT NOT NULL DEFAULT '',
   date                 TEXT NOT NULL DEFAULT '',

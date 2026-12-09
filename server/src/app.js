@@ -98,7 +98,8 @@ export function createApp({
   });
 
   const api = express.Router();
-  if (db) api.use(ingestBodyParser());
+  const ingestLimit = createRateLimiter({ limit: 600, windowMs: 60 * 1000, clock });
+  if (db) api.use(ingestBodyParser({ db, ingestLimit }));
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
@@ -158,7 +159,7 @@ export function createApp({
       ingestRouter({
         db,
         urls,
-        ingestLimit: createRateLimiter({ limit: 600, windowMs: 60 * 1000, clock }),
+        ingestLimit,
       }),
     );
   }

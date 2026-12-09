@@ -235,6 +235,13 @@ test('changes apply only over older marks; removals keep their mark', async (t) 
   rows = rowsOf(db, a.club.id, liveId) ?? {};
   assert.equal(rows['run:9'], undefined, 'a late update does not bring a removed row back');
 
+  // A late delta older than the last whole send can't add a row that send left out.
+  await client.full(liveId, 30, [{ kind: 'participant', rowId: 1, data: driver('Ann', 48000) }]);
+  await client.delta(liveId, [
+    { id: 29, kind: 'participant', rowId: 5, deleted: false, data: driver('Late', 1) },
+  ]);
+  assert.equal(rowsOf(db, a.club.id, liveId)?.['participant:5'], undefined);
+
   // A whole send older than what was applied is ignored, without asking for a resync.
   const stale = await client.full(liveId, 9, []);
   assert.equal(stale.body.events[0].resync, false);
@@ -435,6 +442,37 @@ test('RM’s gzip bodies are accepted, and oversized ones get 413', async (t) =>
   assert.ok(bomb.length < 1024 * 1024);
   assert.equal(await send(bomb), 413);
   assert.ok(eventsRepo(db).get(a.club.id, liveId));
+  // A chunked body (no Content-Length) is counted as it arrives.
+  const chunked = await new Promise((resolve) => {
+    const u = new URL(url);
+    const req = httpRequest(
+      {
+        hostname: u.hostname,
+        port: u.port,
+        path: '/api/v1/ingest',
+        method: 'POST',
+        headers: {
+          host: 'live.axti.test',
+          authorization: `Bearer ${a.key}`,
+          'content-type': 'application/json',
+          'transfer-encoding': 'chunked',
+        },
+      },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      },
+    );
+    req.on('error', () => resolve(413));
+    const piece = Buffer.alloc(256 * 1024, 0x20);
+    for (let i = 0; i < 24; i++) req.write(piece);
+    req.end();
+  });
+  assert.equal(chunked, 413);
+  // Without a valid key, the body isn't even read: not-gzip data still gets 401.
+  assert.equal(await send(Buffer.from('not gzip'), { authorization: 'Bearer nope' }), 401);
+  assert.equal(await send(Buffer.from('not gzip')), 400);
+  assert.equal(await send(body, { 'content-encoding': 'br' }), 415);
   const big = await new Promise((resolve, reject) => {
     const u = new URL(url);
     const req = httpRequest(
