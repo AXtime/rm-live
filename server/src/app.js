@@ -8,6 +8,7 @@ import { authRouter } from './api/auth.js';
 import { clubRouter } from './api/club.js';
 import { clubsRouter } from './api/clubs.js';
 import { errorBody, HttpError } from './api/errors.js';
+import { eventsRouter } from './api/events.js';
 import { healthRouter } from './api/health.js';
 import { ingestBodyParser, ingestRouter } from './api/ingest.js';
 import { siteRouter } from './api/site.js';
@@ -17,6 +18,7 @@ import { loadSession, requireSameOrigin } from './auth/middleware.js';
 import { createRateLimiter } from './auth/rateLimit.js';
 import { createLoginThrottle } from './auth/throttle.js';
 import { createClubDirectory } from './clubs/directory.js';
+import { createHub } from './realtime/hub.js';
 import { tenantFromHost } from './tenant/host.js';
 
 /** Where the project's source is published. */
@@ -85,6 +87,11 @@ export function createApp({
   app.set('trust proxy', trustProxy ? 'loopback' : false);
 
   const directory = db ? createClubDirectory(db) : null;
+  // Event updates from ingest to the live pages (attached to the HTTP server in index.js).
+  const hub = createHub();
+  app.locals.hub = hub;
+  app.locals.findClub = directory ? directory.find : findClub;
+  app.locals.directory = directory;
   app.use(securityHeaders);
   app.use(tenantFromHost({ baseDomain, findClub: directory ? directory.find : findClub }));
   app.use(compression());
@@ -156,13 +163,8 @@ export function createApp({
       }),
     );
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, log }));
-    api.use(
-      ingestRouter({
-        db,
-        urls,
-        ingestLimit,
-      }),
-    );
+    api.use(ingestRouter({ db, urls, ingestLimit, hub }));
+    api.use(eventsRouter({ db }));
   }
   mountApi?.(api);
   app.use('/api/v1', api);

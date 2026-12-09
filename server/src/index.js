@@ -11,6 +11,7 @@ import { loginHandoffsRepo } from './db/repos/loginHandoffs.js';
 import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
 import { createMailer } from './mail/mailer.js';
+import { attachSockets } from './realtime/sockets.js';
 import { VERSION } from './version.js';
 
 /**
@@ -21,6 +22,7 @@ import { VERSION } from './version.js';
  * @property {import('./mail/mailer.js').Mailer} mailer
  * @property {http.Server} server
  * @property {number} port The port actually bound (useful when the config asks for 0).
+ * @property {import('express').Express} app
  * @property {() => Promise<void>} stop Graceful shutdown.
  */
 
@@ -98,6 +100,13 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     sourceUrl: config.sourceUrl,
   });
   const server = http.createServer(app);
+  const sockets = attachSockets(server, {
+    db: openDb,
+    hub: app.locals.hub,
+    baseDomain: config.baseDomain,
+    findClub: app.locals.findClub,
+    log,
+  });
   server.listen(config.port, config.host);
   try {
     await once(server, 'listening');
@@ -116,12 +125,14 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
       log.info('Shutting down');
       clearInterval(purge);
       const closed = once(server, 'close');
-      server.close();
+      // Closing socket.io disconnects viewers and closes the HTTP server too.
+      const socketsClosed = sockets.close();
       server.closeIdleConnections();
       // Give in-flight requests a moment, then drop whatever is left.
       const force = setTimeout(() => server.closeAllConnections(), 3000);
       force.unref();
       await closed;
+      await socketsClosed;
       clearTimeout(force);
       openDb.close();
       log.info('Stopped');
@@ -130,7 +141,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     return stopping;
   }
 
-  return { config, log, db: openDb, mailer: appMailer, server, port: address.port, stop };
+  return { config, log, db: openDb, mailer: appMailer, app, server, port: address.port, stop };
 }
 
 /**
