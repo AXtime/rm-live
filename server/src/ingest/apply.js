@@ -205,7 +205,7 @@ export function applyIngest(db, clubId, body) {
  * @param {string} date
  * @param {string} name
  */
-function uniquePathId(events, clubId, date, name) {
+export function uniquePathId(events, clubId, date, name) {
   const words = name
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')

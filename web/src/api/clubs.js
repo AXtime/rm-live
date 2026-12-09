@@ -79,5 +79,11 @@ export const fetchKey = () => get('/club/key');
 /** @returns {Promise<{ key: string, prefix: string, createdAt: number }>} */
 export const makeKey = () => post('/club/key');
 
+/** The club's RM 2.3 key, kept apart from the RM 3 key. @returns {Promise<{ key: { prefix: string, createdAt: number, lastUsedAt: number | null } | null }>} */
+export const fetchRm2Key = () => get('/club/rm2-key');
+
+/** @returns {Promise<{ key: string, prefix: string, createdAt: number }>} */
+export const makeRm2Key = () => post('/club/rm2-key');
+
 /** @returns {Promise<{ entries: AuditEntry[] }>} */
 export const fetchAudit = () => get('/club/audit');
