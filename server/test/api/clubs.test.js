@@ -27,7 +27,10 @@ const CLUB = {
 async function verifiedUser({ url, sent }, email, name = 'Pat') {
   const api = apiClient(url);
   await api.post('/auth/signup', { name, email, password: PASSWORD });
-  const res = await api.post('/auth/verify', { token: tokenFromMail(sent, email, '/verify') });
+  const res = await api.post('/auth/verify', {
+    token: tokenFromMail(sent, email, '/verify'),
+    password: PASSWORD,
+  });
   assert.equal(res.status, 200);
   return api;
 }
