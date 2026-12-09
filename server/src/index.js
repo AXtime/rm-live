@@ -7,6 +7,7 @@ import { sessionStore } from './auth/sessions.js';
 import { ConfigError, loadConfig } from './config.js';
 import { MigrationError, migrate } from './db/migrate.js';
 import { emailTokensRepo } from './db/repos/emailTokens.js';
+import { loginHandoffsRepo } from './db/repos/loginHandoffs.js';
 import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
 import { createMailer } from './mail/mailer.js';
@@ -64,10 +65,12 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
   // Expired sessions and old email links are only removed on use; sweep the rest hourly.
   const sessions = sessionStore(openDb);
   const emailTokens = emailTokensRepo(openDb);
+  const handoffs = loginHandoffsRepo(openDb);
   const purge = setInterval(
     () => {
       sessions.purgeExpired();
       emailTokens.purge(openDb.clock());
+      handoffs.purge(openDb.clock());
     },
     60 * 60 * 1000,
   );

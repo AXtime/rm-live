@@ -28,7 +28,7 @@ The stack is the same as RM 3 ([SeeTrai/axtimerm](https://github.com/SeeTrai/axt
 ## Data model in brief
 - **Accounts**: `users` (email, name, scrypt hash, verified-at), `sessions`, `email_tokens` (verify, reset, invite; single use, hashed, with expiry), `login_attempts`.
 - **Clubs**: `clubs` (name, short name, slug, website, national body, time zone, status `pending` / `active` / `suspended`), `club_slug_history`, `club_keys` (hash, prefix for display, created and revoked times, `kind` `rm3` / `rm2-legacy`), `memberships` (user, club, role `admin` / `manager`, with room for `member`), `invitations`, `club_approvals` (near-duplicate queue), `audit_log`.
-- **Results, source-neutral (NR-11)**: `events`, `event_run_groups`, `participants`, `runs`, `event_queue`, `event_stats`. Each row keeps its source (`rm3`, `rm2`, later `import:<format>`) and the source's own ids (`live_id` and row ids for RM 3, RM 2.3's `clubEventId` / `clubParticipantId` / `clubRunId`), so later imports line up (D-01). Only results-sheet fields are stored (Q-11): no member ids, contact details, notes or payment state.
+- **Results, source-neutral (NR-11)**: `events` (with the sender's `epoch` and a `removed_at` mark), `event_run_groups`, `participants`, `runs`, `event_stats`, and per-row change marks that outlive removals. The "next up" queue is the runs with status `Q`. Each row keeps its source (`rm3`, `rm2`, later `import:<format>`) and the source's own ids (`live_id` and row ids for RM 3, RM 2.3's `clubEventId` / `clubParticipantId` / `clubRunId`), so later imports line up (D-01). Only results-sheet fields are stored (Q-11): no member ids, contact details, notes or payment state.
 - **Posted reports**: `reports` (RM 2.3 HTML reports, stored in file storage, served from a separate origin, Q-09).
 - **Backups**: `backups` (club, label, format `axtbak` / `rm2`, size, sha256, storage key, created at, source), plus `legacy_backup_index` (hash of the old cloud key → backup) for NR-12.
 
@@ -42,7 +42,7 @@ Each chunk is one PR, built on the one before. **IDs** are the feature-parity ID
 | **L0 Foundations** | Repo setup mirroring RM 3: workspaces `server` and `web`, Biome, `tsc`, `node:test`, SPDX and license checks, CI, `AGENTS.md`. Server boot (config, log, SQLite with migrations, Express 5 app, health route, error handler, security headers). `tenantFromHost` middleware with the reserved-name list. Vue shell with Public and Admin layouts, tokens and theme. `npm run dev` on `live.localhost`. | INF-*, SEC-09, SEC-12 | — |
 | **L1 Accounts** | Sign up, email verification by link, log in and out, password reset, login rate limit, CSRF, profile (name, password). Mail interface with the development outbox. | NR-07, AU-02, AU-05, US-01, US-03, SEC-03, SEC-08 | L0 |
 | **L2 Clubs and people** | Register a club (slug picker, duplicate check, approval queue), memberships and roles, invitations (7-day, single use, email must match), change role, remove, always one Admin, audit log, emails to all Admins on changes. Club key: generated, shown once, stored hashed, rotated. | NR-01..04, NR-06, AU-01, AU-09, AU-10, SEC-04, SEC-11 | L1 |
-| **L3 Ingest from RM 3** | `GET /api/v1/hello`, `POST /api/v1/ingest` per [sync-protocol.md](sync-protocol.md): key auth, gzip, validation, idempotent apply, full resync, rate limit, the results tables. Realtime streams for public pages. | SY-01..04, SY-06, SY-07, SY-09, SO-*, SEC-05, SEC-10 | L2 |
+| **L3 Ingest from RM 3** | `GET /api/v1/hello`, `POST /api/v1/ingest` per [sync-protocol.md](sync-protocol.md): key auth, gzip, validation, idempotent apply with per-row and removal marks, epochs (a restored RM starts a new one), full sends and resync, rate limit, the results tables. Realtime streams for public pages. | SY-01..04, SY-06, SY-07, SY-09, SO-*, SEC-05, SEC-10 | L2 |
 | **L4 RM 2.3 compatibility** | `POST /api/olr` (all seven types, deflated payloads) mapped into the same tables; `POST /api/results` and `DELETE /api/result/:id` (reports); `POST /api/version/latest` and `GET /api/upgrade` (harmless answers, Q-16); `?cloudkey=` auth against a hashed legacy key. The **file storage interface** (disk for development, S3-compatible for production), built here because reports are its first use; L5 serves reports through it and L6 and L7 reuse it. Tests replay recorded RM 2.3 payloads. | D-02, SY-01..08, PR-01, PR-02, UP-01, UP-02 | L3 |
 | **L5 Public results** | Club home on its subdomain (recent and today's events), live event page (Overall / Class / PAX, ticker, next up, watch list, top times, driver search and runs), posted reports in a sandboxed frame from a separate origin, `/api/v1/site`, embed widget, platform home on `live.axti.me` (today's events, club directory). | PB-01..08, LV-01..18, Q-09, Q-10 | L3 (L4 for reports) |
 | **L6 Cloud backups** | Backups stored through L4's storage interface, encryption at rest, `/api/v1/backups` for RM 3 and `/api/backup` for RM 2.3, club backups page (list, download, delete) for Admins and Managers. Size and count limits. | D-05, D-06, NR-05, BK-01..04, CA-03 | L4 (storage and the RM 2.3 calls) |
@@ -51,7 +51,7 @@ Each chunk is one PR, built on the one before. **IDs** are the feature-parity ID
 | **L9 Site admin** | Clubs (approve, suspend, merge), users, approval queue, unclaimed backups, audit log, email all club Admins with an unsubscribe link, last RM version per club. | AD-*, Q-07, Q-12 | L8 |
 | **L10 Launch** | Deploy scripts (systemd, Caddy with the wildcard certificate), nightly database backup to the bucket, health and certificate-expiry checks, privacy page, load test with several clubs live at once, security review, DNS cutover runbook. | P10.5 in RM's plan | all |
 
-L1 and L2 are the biggest. If a PR grows past what reviews well, it splits into a server PR and a web PR with the same chunk ID (for example `L2a`, `L2b`).
+L1 and L2 are the biggest. L2 is split: **L2a** the server, **L2b** the web pages. If a PR grows past what reviews well, it splits into a server PR and a web PR with the same chunk ID (for example `L2a`, `L2b`).
 
 ### Future: SMS (NR-14)
 Every SMS feature is kept for later (Chris, 2026-12-09), not dropped: mobile number verification by text (US-02), text alerts such as "results posted" or "your class rank changed" (US-04), and texts to club Admins about key or people changes. The first version stores no phone numbers. When SMS is built it goes behind the same kind of interface as email, with a provider chosen then (Amazon SNS, from the same AWS account as SES, is the obvious first look), opt-in per person, and a verified number before any text is sent.
@@ -72,7 +72,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | IDs | Goes to |
 |---|---|
 | INF-01..10 | L0, done (rebuilt on the new stack; INF-04 hosting, INF-07 analytics dropped, INF-09 replaced by club time zones in L2) |
-| AU-01, AU-09, AU-10, AU-11 | L2 (AU-11 seed replaced by a development seed script) |
+| AU-01, AU-09, AU-10, AU-11 | L2a, server done: roles per club, hashed rotatable keys, disabled users and pending clubs refused (AU-11 seed replaced by a development seed script, still to come) |
 | AU-02, AU-05 | L1, done (scrypt passwords, sessions bound to one host, login throttle) |
 | AU-03 | L1, done (open sign-up, now with email verification) |
 | AU-04 | Dropped (no social login, Q-06) |
@@ -106,7 +106,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | EM-03, EM-07 | Dropped |
 | SO-01..05 | L3 (new stream names), L4 maps RM 2.3 updates onto them |
 | SO-06..08 | Dropped |
-| NR-01..07, NR-12 | L1, L2, L6, L7 as above |
+| NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails; L2b adds the pages |
 | NR-08..11, NR-13, NR-14 | Future |
 | DM-01 | L2 `clubs` (no purchase or expiry dates, D-04; last RM version and time per Q-07, L3) |
 | DM-02..05 | L3 results tables (`events`, rows for participants, runs and stats; the car queue is the runs not yet finished), results-sheet fields only (Q-11) |

@@ -1,15 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { Router } from 'express';
-import { authOf, mustAuth, requestHost, requireAuth } from '../auth/middleware.js';
+import { createSessionStarter } from '../auth/login.js';
+import { authOf, mustAuth, requireAuth } from '../auth/middleware.js';
 import { hashPassword, needsRehash, verifyPassword } from '../auth/password.js';
-import {
-  clearSessionCookie,
-  newToken,
-  SESSION_TTL_MS,
-  sessionCookie,
-  sessionStore,
-  tokenToId,
-} from '../auth/sessions.js';
+import { clearSessionCookie, newToken, sessionStore, tokenToId } from '../auth/sessions.js';
 import { emailTokensRepo } from '../db/repos/emailTokens.js';
 import { usersRepo } from '../db/repos/users.js';
 import * as templates from '../mail/templates.js';
@@ -148,24 +142,7 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
     );
   }
 
-  /**
-   * Log a user in on this host: new session, cookie, `me` body.
-   * @param {import('express').Request} req
-   * @param {import('express').Response} res
-   * @param {number} userId
-   */
-  function startSession(req, res, userId) {
-    const { token, session } = sessions.create({
-      userId,
-      host: requestHost(req),
-      userAgent: req.get('user-agent') ?? null,
-    });
-    users.recordLogin(userId);
-    const user = /** @type {import('../db/repos/users.js').User} */ (users.getById(userId));
-    res.setHeader('Set-Cookie', sessionCookie(token, SESSION_TTL_MS, secure));
-    res.setHeader('Cache-Control', 'no-store');
-    res.json(meFor({ session, user }));
-  }
+  const startSession = createSessionStarter({ db, secure });
 
   /**
    * A token from a link that is unused, unexpired, of the right purpose and still for the

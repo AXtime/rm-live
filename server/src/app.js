@@ -5,13 +5,17 @@ import { fileURLToPath } from 'node:url';
 import compression from 'compression';
 import express from 'express';
 import { authRouter } from './api/auth.js';
+import { clubRouter } from './api/club.js';
+import { clubsRouter } from './api/clubs.js';
 import { errorBody, HttpError } from './api/errors.js';
 import { healthRouter } from './api/health.js';
 import { siteRouter } from './api/site.js';
+import { siteAdminRouter } from './api/siteAdmin.js';
 import { requireJsonWrites } from './api/validate.js';
 import { loadSession, requireSameOrigin } from './auth/middleware.js';
 import { createRateLimiter } from './auth/rateLimit.js';
 import { createLoginThrottle } from './auth/throttle.js';
+import { createClubDirectory } from './clubs/directory.js';
 import { tenantFromHost } from './tenant/host.js';
 
 /** Where `npm run build` puts the web app. */
@@ -47,7 +51,7 @@ const CONTENT_SECURITY_POLICY = [
  * @param {() => number} [deps.clock] Epoch ms.
  * @param {() => import('./api/health.js').DbInfo | null} [deps.getDbInfo]
  * @param {(slug: string) => import('./tenant/host.js').TenantClub | null} [deps.findClub]
- *   Looks a club up by slug (the clubs table arrives in chunk L2).
+ *   Looks a club up by slug. With `db`, the clubs table is used instead.
  * @param {string} [deps.webDist] Folder with the built web app.
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
@@ -74,8 +78,9 @@ export function createApp({
   // Only the proxy on this machine is trusted to say who the client is.
   app.set('trust proxy', trustProxy ? 'loopback' : false);
 
+  const directory = db ? createClubDirectory(db) : null;
   app.use(securityHeaders);
-  app.use(tenantFromHost({ baseDomain, findClub }));
+  app.use(tenantFromHost({ baseDomain, findClub: directory ? directory.find : findClub }));
   app.use(compression());
   app.use((req, res, next) => {
     const start = performance.now();
@@ -97,6 +102,13 @@ export function createApp({
     const port = publicPort ? `:${publicPort}` : '';
     /** @param {string} path */
     const platformUrl = (path) => `${publicScheme}://live.${baseDomain}${port}${path}`;
+    /** @type {import('./api/clubs.js').Urls} */
+    const urls = {
+      platform: platformUrl,
+      club: (slug, path) => `${publicScheme}://${slug}.${baseDomain}${port}${path}`,
+      clubHost: (slug) => `${slug}.${baseDomain}`,
+    };
+    const day = 24 * 60 * 60 * 1000;
     api.use(requireSameOrigin);
     api.use(loadSession(db, { secure }));
     api.use(
@@ -113,6 +125,28 @@ export function createApp({
         log,
       }),
     );
+    const clubDirectory = /** @type {import('./clubs/directory.js').ClubDirectory} */ (directory);
+    api.use(
+      clubsRouter({
+        db,
+        mailer,
+        urls,
+        directory: clubDirectory,
+        registerLimit: createRateLimiter({ limit: 5, windowMs: day, clock }),
+        log,
+      }),
+    );
+    api.use(
+      clubRouter({
+        db,
+        mailer,
+        urls,
+        secure,
+        inviteLimit: createRateLimiter({ limit: 50, windowMs: day, clock }),
+        log,
+      }),
+    );
+    api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, log }));
   }
   mountApi?.(api);
   app.use('/api/v1', api);

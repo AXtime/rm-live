@@ -24,7 +24,11 @@ export function apiClient(baseUrl, { host = 'live.axti.test' } = {}) {
     /** @type {Record<string, string>} */
     const headers = { host, ...extraHeaders };
     const payload = body === undefined ? undefined : JSON.stringify(body);
-    if (payload !== undefined) headers['content-type'] = 'application/json';
+    if (payload !== undefined) {
+      headers['content-type'] = 'application/json';
+      // Node doesn't chunk DELETE bodies, so without a length the server can't read them.
+      headers['content-length'] = String(Buffer.byteLength(payload));
+    }
     if (cookie) headers.cookie = cookie;
     return new Promise((resolve, reject) => {
       const req = httpRequest(
