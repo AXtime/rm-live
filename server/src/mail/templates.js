@@ -50,3 +50,73 @@ export function passwordChanged({ name }) {
     text: `Hi ${name},\n\nThe password for your RM Live account was just changed, and every other device was logged out.\n\nIf you didn't do this, reset your password straight away from the login page.${SIGN_OFF}`,
   };
 }
+
+const ROLE_NAMES = { admin: 'Admin', manager: 'Manager', member: 'Member' };
+
+/** @param {string} role */
+export function roleName(role) {
+  return ROLE_NAMES[/** @type {keyof typeof ROLE_NAMES} */ (role)] ?? role;
+}
+
+/**
+ * @param {{ clubName: string, role: string, invitedBy: string, link: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function invitation({ clubName, role, invitedBy, link }) {
+  return {
+    subject: `${invitedBy} invited you to ${clubName} on RM Live`,
+    text: `Hi,\n\n${invitedBy} invited you to help run ${clubName} on RM Live as ${article(roleName(role))} ${roleName(role)}.\n\nAccept the invitation:\n\n${link}\n\nThe link works once and expires in 7 days. You'll log in or create an account with this email address.${SIGN_OFF}`,
+  };
+}
+
+/** @param {string} word */
+function article(word) {
+  return /^[aeiou]/i.test(word) ? 'an' : 'a';
+}
+
+/**
+ * Sent to every Admin of a club when its people or key change (NR-03), so a takeover can't
+ * happen quietly.
+ * @param {{ clubName: string, change: string, by: string, link: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function clubChanged({ clubName, change, by, link }) {
+  return {
+    subject: `${clubName}: ${change}`,
+    text: `Hi,\n\nA change was made to ${clubName} on RM Live:\n\n  ${change}\n  By: ${by}\n\nSee the club's people and history: ${link}\n\nIf you don't recognise this change, check the club's people and key right away.${SIGN_OFF}`,
+  };
+}
+
+/**
+ * @param {{ name: string, clubName: string, link: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function clubApproved({ name, clubName, link }) {
+  return {
+    subject: `${clubName} is live on RM Live`,
+    text: `Hi ${name},\n\n${clubName} was approved and is now live at:\n\n${link}\n\nLog in there to create the club key for RM and invite the people who help run the club.${SIGN_OFF}`,
+  };
+}
+
+/**
+ * @param {{ name: string, clubName: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function clubRejected({ name, clubName }) {
+  return {
+    subject: `${clubName} was not added to RM Live`,
+    text: `Hi ${name},\n\n${clubName} looked like a club that is already on RM Live, so it wasn't added. If you help run that club, ask one of its Admins to invite you. If it's a different club, reply to this email and say how it differs.${SIGN_OFF}`,
+  };
+}
+
+/**
+ * To site admins: a club is waiting for approval.
+ * @param {{ clubName: string, reason: string, matched: string | null, link: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function approvalNeeded({ clubName, reason, matched, link }) {
+  return {
+    subject: `Club waiting for approval: ${clubName}`,
+    text: `${clubName} was registered and is waiting for approval.\n\nReason: ${reason}${matched ? `\nLooks like: ${matched}` : ''}\n\nReview it: ${link}${SIGN_OFF}`,
+  };
+}

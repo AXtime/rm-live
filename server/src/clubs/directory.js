@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: GPL-3.0-only
+import { clubsRepo } from '../db/repos/clubs.js';
+
+/**
+ * The active clubs by slug, kept in memory because every request looks its host up here.
+ * Call `refresh()` after a club is added, approved, suspended or renamed.
+ * @param {import('../db/sqlite.js').Db} db
+ */
+export function createClubDirectory(db) {
+  const clubs = clubsRepo(db);
+  /** @type {Map<string, import('../tenant/host.js').TenantClub>} */
+  let bySlug = new Map();
+
+  function refresh() {
+    bySlug = new Map(
+      clubs.listActive().map((c) => [c.slug, { id: c.id, slug: c.slug, name: c.name }]),
+    );
+  }
+  refresh();
+
+  return {
+    /** @param {string} slug @returns {import('../tenant/host.js').TenantClub | null} */
+    find: (slug) => bySlug.get(slug) ?? null,
+    refresh,
+  };
+}
+
+/** @typedef {ReturnType<typeof createClubDirectory>} ClubDirectory */

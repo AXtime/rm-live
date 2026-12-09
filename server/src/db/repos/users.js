@@ -125,6 +125,17 @@ export function usersRepo(db) {
       );
     },
 
+    /** @returns {string[]} Addresses of verified, enabled site admins. */
+    siteAdminEmails() {
+      return db
+        .prepare(
+          `SELECT email FROM users WHERE is_site_admin = 1 AND disabled = 0
+             AND email_verified_at IS NOT NULL ORDER BY id`,
+        )
+        .all()
+        .map((row) => String(row.email));
+    },
+
     /** @param {number} id @param {boolean} isSiteAdmin */
     setSiteAdmin(id, isSiteAdmin) {
       db.prepare('UPDATE users SET is_site_admin = ?, updated_at = ? WHERE id = ?').run(
