@@ -1,0 +1,38 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { defineStore } from 'pinia';
+import { ApiError } from '../api/client.js';
+import { getSite, getSource } from '../api/site.js';
+
+/**
+ * The site this page is on, from the host name: the platform (live.axti.me) or a club
+ * (<slug>.axti.me). Loaded once before the router starts, so routes can depend on it.
+ */
+export const useSiteStore = defineStore('site', {
+  state: () => ({
+    /** @type {'loading' | 'platform' | 'club' | 'no-club' | 'error'} */
+    kind: /** @type {'loading' | 'platform' | 'club' | 'no-club' | 'error'} */ ('loading'),
+    /** @type {{ name: string, slug: string } | null} */
+    club: null,
+    /** Where the running version's source is published (AGPL section 13). */
+    /** @type {{ url: string, version: string } | null} */
+    source: null,
+  }),
+  actions: {
+    async load() {
+      try {
+        const site = await getSite();
+        this.source = site.source ?? null;
+        if (site.kind === 'club') {
+          this.club = site.club;
+          this.kind = 'club';
+        } else {
+          this.kind = 'platform';
+        }
+      } catch (err) {
+        this.kind = err instanceof ApiError && err.status === 404 ? 'no-club' : 'error';
+        // The footer's source link must still point at this server's configured source.
+        this.source = await getSource().catch(() => null);
+      }
+    },
+  },
+});

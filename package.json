@@ -1,0 +1,35 @@
+{
+  "name": "rm-live",
+  "version": "0.1.0",
+  "private": true,
+  "description": "RM Live (live.axti.me): live and posted autocross results, club accounts and cloud backups for AXti.me RM",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.js",
+    "build": "npm run build --workspace web",
+    "start": "node server/src/index.js",
+    "test": "node --test \"server/test/**/*.test.js\"",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "tsc -p server/jsconfig.json && tsc -p web/jsconfig.json",
+    "check": "npm run lint && npm run check:spdx && npm run check:tokens && npm run typecheck && npm test && npm run check:licenses",
+    "check:licenses": "node scripts/check-licenses.js",
+    "check:spdx": "node scripts/check-spdx.js",
+    "check:tokens": "node scripts/check-css-tokens.js"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.10",
+    "@types/compression": "1.8.1",
+    "@types/express": "5.0.6",
+    "@types/node": "24.19.4",
+    "typescript": "7.0.2"
+  }
+}

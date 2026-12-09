@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { del, get, patch, post } from './client.js';
+
+/**
+ * @typedef {'admin' | 'manager' | 'member'} Role
+ * @typedef {{ id: number, slug: string, name: string, status: 'pending' | 'active' | 'suspended', role: Role, url: string }} MyClub
+ * @typedef {{ slug: string, available: boolean, reason: string | null, suggestions: string[] }} SlugCheck
+ * @typedef {{ name: string, shortName: string, slug: string, website: string | null, nationalBody: string | null, timeZone: string, confirmDifferent?: boolean }} NewClub
+ * @typedef {{ userId: number, name: string, email: string, role: Role, since: number }} Person
+ * @typedef {{ id: number, email: string, role: 'admin' | 'manager', createdAt: number, expiresAt: number }} Invitation
+ * @typedef {{ id: number, userName: string | null, action: string, detail: Record<string, any>, createdAt: number }} AuditEntry
+ */
+
+// --- Platform ---
+
+/** @returns {Promise<{ clubs: MyClub[] }>} */
+export const fetchMyClubs = () => get('/my/clubs');
+
+/**
+ * @param {{ slug: string, name?: string, shortName?: string }} q
+ * @param {AbortSignal} [signal]
+ * @returns {Promise<SlugCheck>}
+ */
+export function checkSlug({ slug, name = '', shortName = '' }, signal) {
+  const query = new URLSearchParams({ slug, name, shortName });
+  return get(`/clubs/slug-check?${query}`, { signal });
+}
+
+/** @param {NewClub} body @returns {Promise<{ club: MyClub, key: string | null }>} */
+export const registerClub = (body) => post('/clubs', body);
+
+/** @param {string} slug @returns {Promise<{ url: string }>} */
+export const startHandoff = (slug) => post('/auth/handoff', { slug });
+
+/** @returns {Promise<{ approvals: any[] }>} */
+export const fetchApprovals = () => get('/admin/approvals');
+
+/** @param {number} id @param {'approved' | 'rejected'} decision */
+export const decideApproval = (id, decision) => post(`/admin/approvals/${id}`, { decision });
+
+// --- On a club's host ---
+
+/** @param {string} token @returns {Promise<import('./auth.js').Me>} */
+export const redeemHandoff = (token) => post('/auth/handoff/redeem', { token });
+
+/** @returns {Promise<{ club: { id: number, slug: string, name: string }, role: Role | null, isSiteAdmin: boolean }>} */
+export const fetchMembership = () => get('/club/membership');
+
+/** @returns {Promise<{ people: Person[], invitations: Invitation[] }>} */
+export const fetchPeople = () => get('/club/people');
+
+/** @param {number} userId @param {'admin' | 'manager'} role */
+export const changeRole = (userId, role) => patch(`/club/people/${userId}`, { role });
+
+/** @param {number} userId */
+export const removePerson = (userId) => del(`/club/people/${userId}`);
+
+/** @param {{ email: string, role: 'admin' | 'manager' }} body @returns {Promise<{ invitation: Invitation }>} */
+export const invite = (body) => post('/club/invitations', body);
+
+/** @param {number} id */
+export const withdrawInvitation = (id) => del(`/club/invitations/${id}`);
+
+/**
+ * @param {string} token
+ * @returns {Promise<{ clubName: string, email: string, role: Role, expiresAt: number, hasAccount: boolean, loggedInAs: string | null }>}
+ */
+export const previewInvitation = (token) => post('/club/invitations/preview', { token });
+
+/** @param {string} token @returns {Promise<{ role: Role }>} */
+export const acceptInvitation = (token) => post('/club/invitations/accept', { token });
+
+/** @param {{ token: string, name: string, password: string }} body @returns {Promise<import('./auth.js').Me>} */
+export const acceptInvitationAsNew = (body) => post('/club/invitations/accept-new', body);
+
+/** @returns {Promise<{ key: { prefix: string, createdAt: number, lastUsedAt: number | null } | null }>} */
+export const fetchKey = () => get('/club/key');
+
+/** @returns {Promise<{ key: string, prefix: string, createdAt: number }>} */
+export const makeKey = () => post('/club/key');
+
+/** @returns {Promise<{ entries: AuditEntry[] }>} */
+export const fetchAudit = () => get('/club/audit');

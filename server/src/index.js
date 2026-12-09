@@ -1,0 +1,174 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { once } from 'node:events';
+import http from 'node:http';
+import path from 'node:path';
+import { createApp } from './app.js';
+import { sessionStore } from './auth/sessions.js';
+import { ConfigError, loadConfig } from './config.js';
+import { MigrationError, migrate } from './db/migrate.js';
+import { emailTokensRepo } from './db/repos/emailTokens.js';
+import { loginHandoffsRepo } from './db/repos/loginHandoffs.js';
+import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
+import { createLogger } from './log.js';
+import { createMailer } from './mail/mailer.js';
+import { VERSION } from './version.js';
+
+/**
+ * @typedef {object} RunningServer
+ * @property {import('./config.js').Config} config
+ * @property {import('./log.js').Logger} log
+ * @property {import('./db/sqlite.js').Db} db
+ * @property {import('./mail/mailer.js').Mailer} mailer
+ * @property {http.Server} server
+ * @property {number} port The port actually bound (useful when the config asks for 0).
+ * @property {() => Promise<void>} stop Graceful shutdown.
+ */
+
+/**
+ * Boot the server: config → logger → db + migrations → Express app → HTTP server → listen.
+ *
+ * @param {object} [options]
+ * @param {Record<string, string | undefined>} [options.env]
+ * @param {string} [options.cwd]
+ * @param {{ write: (line: string) => unknown } | null} [options.stdout]
+ * @param {import('./mail/mailer.js').Mailer} [options.mailer] Replaces the configured mailer
+ *   (tests pass the memory one).
+ * @returns {Promise<RunningServer>}
+ */
+export async function startServer({ env = process.env, cwd = process.cwd(), stdout, mailer } = {}) {
+  const config = loadConfig({ env, cwd });
+  const log = createLogger({
+    level: config.logLevel,
+    file: path.join(config.dataDir, 'logs', 'rmlive.log'),
+    stdout,
+  });
+  log.info(`RM Live ${VERSION} starting on Node ${process.version}`, {
+    dataDir: config.dataDir,
+    baseDomain: config.baseDomain,
+  });
+
+  const dbPath = path.join(config.dataDir, DB_FILE_NAME);
+  /** @type {import('./db/sqlite.js').Db | undefined} */
+  let db;
+  let schemaVersion;
+  try {
+    db = openDatabase(dbPath);
+    ({ version: schemaVersion } = migrate(db, { log }));
+  } catch (err) {
+    log.error(`Cannot open the database ${dbPath}`, { err });
+    db?.close();
+    log.close();
+    throw err;
+  }
+  const openDb = db;
+
+  // Expired sessions and old email links are only removed on use; sweep the rest hourly.
+  const sessions = sessionStore(openDb);
+  const emailTokens = emailTokensRepo(openDb);
+  const handoffs = loginHandoffsRepo(openDb);
+  const purge = setInterval(
+    () => {
+      sessions.purgeExpired();
+      emailTokens.purge(openDb.clock());
+      handoffs.purge(openDb.clock());
+    },
+    60 * 60 * 1000,
+  );
+  purge.unref();
+
+  const appMailer =
+    mailer ??
+    createMailer({
+      transport: config.mailTransport,
+      from: config.mailFrom,
+      sesRegion: config.sesRegion,
+      dataDir: config.dataDir,
+      log,
+    });
+  const app = createApp({
+    log,
+    version: VERSION,
+    baseDomain: config.baseDomain,
+    trustProxy: config.trustProxy,
+    publicScheme: config.publicScheme,
+    publicPort: config.publicPort,
+    db: openDb,
+    mailer: appMailer,
+    getDbInfo: () => ({ path: dbPath, schemaVersion }),
+    sourceUrl: config.sourceUrl,
+  });
+  const server = http.createServer(app);
+  server.listen(config.port, config.host);
+  try {
+    await once(server, 'listening');
+  } catch (err) {
+    log.error(`Cannot listen on ${config.host}:${config.port}`, { err });
+    clearInterval(purge);
+    openDb.close();
+    log.close();
+    throw err;
+  }
+  const address = /** @type {import('node:net').AddressInfo} */ (server.address());
+
+  let stopping;
+  async function stop() {
+    stopping ??= (async () => {
+      log.info('Shutting down');
+      clearInterval(purge);
+      const closed = once(server, 'close');
+      server.close();
+      server.closeIdleConnections();
+      // Give in-flight requests a moment, then drop whatever is left.
+      const force = setTimeout(() => server.closeAllConnections(), 3000);
+      force.unref();
+      await closed;
+      clearTimeout(force);
+      openDb.close();
+      log.info('Stopped');
+      log.close();
+    })();
+    return stopping;
+  }
+
+  return { config, log, db: openDb, mailer: appMailer, server, port: address.port, stop };
+}
+
+/**
+ * Starts the server for `npm start`, reporting startup problems.
+ * @param {{ env?: Record<string, string | undefined>, cwd?: string }} [options]
+ */
+export async function main({ env = process.env, cwd = process.cwd() } = {}) {
+  let running;
+  try {
+    running = await startServer({ env, cwd });
+  } catch (err) {
+    if (err instanceof ConfigError) {
+      console.error(`Configuration problem: ${err.message}`);
+    } else if (err instanceof MigrationError) {
+      console.error(`Database problem: ${err.message}`);
+    } else {
+      console.error(err);
+    }
+    process.exitCode = 1;
+    return;
+  }
+  const { config, log, port, stop } = running;
+  const base = config.baseDomain;
+  log.info(`RM Live is listening on ${config.host}:${port}`);
+  if (base === 'localhost') {
+    log.info(`  Platform: http://live.localhost:${port}  A club: http://<slug>.localhost:${port}`);
+  }
+
+  const onSignal = () => {
+    stop().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  };
+  process.once('SIGINT', onSignal);
+  process.once('SIGTERM', onSignal);
+}
+
+if (import.meta.main) {
+  await main();
+}

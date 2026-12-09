@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { createRouter, createWebHistory } from 'vue-router';
+import { useAuthStore } from './stores/auth.js';
+import { useSiteStore } from './stores/site.js';
+
+/**
+ * One build serves the platform (live.axti.me) and every club (<slug>.axti.me). The home route
+ * shows the page for whichever site this is; club and platform routes are added by later chunks.
+ * `meta.auth`: 'required' sends a logged-out visitor to the login page; 'guest' sends a logged-in
+ * one to their account.
+ * @type {import('vue-router').RouteRecordRaw[]}
+ */
+export const routes = [
+  {
+    path: '/',
+    name: 'home',
+    component: () => import('./views/HomeView.vue'),
+    meta: { layout: 'public' },
+  },
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('./views/auth/LoginView.vue'),
+    meta: { layout: 'public', auth: 'guest', title: 'Log in' },
+  },
+  {
+    path: '/signup',
+    name: 'signup',
+    component: () => import('./views/auth/SignupView.vue'),
+    meta: { layout: 'public', auth: 'guest', title: 'Create an account' },
+  },
+  {
+    path: '/verify',
+    name: 'verify-email',
+    component: () => import('./views/auth/VerifyView.vue'),
+    meta: { layout: 'public', title: 'Confirm your email' },
+  },
+  {
+    path: '/forgot-password',
+    name: 'forgot-password',
+    component: () => import('./views/auth/ForgotPasswordView.vue'),
+    // Open to logged-in people too: an unconfirmed account may need it (from the confirm page).
+    meta: { layout: 'public', title: 'Reset your password' },
+  },
+  {
+    path: '/reset-password',
+    name: 'reset-password',
+    component: () => import('./views/auth/ResetPasswordView.vue'),
+    meta: { layout: 'public', title: 'Choose a new password' },
+  },
+  {
+    path: '/account',
+    name: 'account',
+    component: () => import('./views/auth/AccountView.vue'),
+    meta: { layout: 'public', auth: 'required', title: 'Your account' },
+  },
+  {
+    path: '/clubs/new',
+    name: 'register-club',
+    component: () => import('./views/clubs/RegisterClubView.vue'),
+    meta: { layout: 'public', auth: 'required', site: 'platform', title: 'Register a club' },
+  },
+  {
+    path: '/admin',
+    name: 'admin',
+    component: () => import('./views/admin/AdminView.vue'),
+    meta: { layout: 'admin', auth: 'required', title: 'Admin' },
+  },
+  // Links in club emails (/admin/people) and approval emails (/admin/approvals) open the
+  // admin page, which shows the club's people or the approval queue by site.
+  { path: '/admin/people', redirect: '/admin' },
+  { path: '/admin/approvals', redirect: '/admin' },
+  {
+    path: '/handoff',
+    name: 'handoff',
+    component: () => import('./views/club/HandoffView.vue'),
+    meta: { layout: 'public', site: 'club', title: 'Logging in' },
+  },
+  {
+    path: '/invite',
+    name: 'invite',
+    component: () => import('./views/club/InviteView.vue'),
+    meta: { layout: 'public', site: 'club', title: 'Invitation' },
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('./views/NotFoundView.vue'),
+    meta: { layout: 'public' },
+  },
+];
+
+/**
+ * Where to go after logging in: only a path on this site, never another origin.
+ * @param {unknown} next The `next` query value.
+ * @returns {string}
+ */
+export function safeNext(next) {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//')) return '/account';
+  if (next.includes('\\')) return '/account';
+  return next;
+}
+
+export const router = createRouter({ history: createWebHistory(), routes });
+
+router.beforeEach(async (to) => {
+  // Pages for one kind of site show as not found on the other.
+  if (to.meta.site && to.meta.site !== useSiteStore().kind) {
+    return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') }, replace: true };
+  }
+  if (!to.meta.auth) return true;
+  const auth = useAuthStore();
+  await auth.ensureLoaded();
+  if (to.meta.auth === 'required' && !auth.loggedIn) {
+    return { name: 'login', query: { next: to.fullPath } };
+  }
+  if (to.meta.auth === 'guest' && auth.loggedIn) return { name: 'account' };
+  return true;
+});
+
+router.afterEach((to) => {
+  const title = typeof to.meta.title === 'string' ? to.meta.title : '';
+  document.title = title ? `${title} · RM Live` : 'RM Live';
+});

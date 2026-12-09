@@ -1,0 +1,74 @@
+# AGENTS.md
+
+Instructions for AI coding agents (Claude Code, Codex, Copilot and others) working in this repository. Human contributors may find it useful too. If something here conflicts with a direct instruction from the human you're working with, follow the human and mention the conflict.
+
+## 1. What this project is
+**RM Live** (live.axti.me) is the online companion to [AXti.me RM](https://github.com/SeeTrai/axtimerm), the autocross registration and timing software. RM runs an event on a laptop with no internet needed. When the laptop is online, it pushes results to RM Live, so anyone can follow along. RM Live also hosts club accounts and cloud backups of RM's data.
+
+Each club is served on its own subdomain (`<slug>.axti.me`); the platform (sign-up, club directory, site admin, and the API RM calls) is `live.axti.me`.
+
+**Current state:** being rebuilt from the 2015 version. All work follows [conversion/plan.md](conversion/plan.md), in chunks `L0` to `L10`. The old app (`legacy/rmlive`, not in this repo) is **reference only**.
+
+## 2. The non-negotiables
+1. **Never copy code from the legacy app**, and **never copy the credentials** found in it (feature-parity SEC-01). Read it to learn behaviour, then write new code.
+2. **No secrets or real personal data** in code, tests, fixtures, logs or screenshots. The `axtime-backup_*` folders in the repo root are real club backups: they're git-ignored; never commit, quote or use them as fixtures.
+3. **Club isolation.** Club pages and APIs take the club from `req.tenant` (set from the host name), never from an id in the URL or body. Club keys authorize exactly one club. Tests prove one club can't read or change another's data.
+4. **Publish only results-sheet data**: names, car, number, class, times, ranks. Never store or serve member ids, contact details, notes or payment state.
+5. **Times are integer milliseconds** and PAX indexes integers in ten-thousandths, as in RM 3.
+6. **SQL lives only in `server/src/db/repos/`**, and **migrations are append-only** (`server/src/db/migrations/NNN_name.sql`; never edit one that's on `main`).
+7. **Every API write route has validation (valibot) and a permission check, with tests for both** (valid request, invalid body → 400, no permission → 401/403).
+8. **State changes go through the HTTP API**, never through socket messages. Sockets only push.
+9. **Secrets are hashed or encrypted at rest**: passwords with scrypt, club keys and email tokens as hashes, backups encrypted. Keys never go in URLs we design (RM 2.3's `?cloudkey=` is the one legacy exception, and `logPath` keeps it out of logs).
+10. **Dependencies:** prefer Node built-ins, then well-maintained libraries. Licenses must be compatible with AGPL-3.0-only (`npm run check:licenses`). Justify each new runtime dependency in the PR.
+11. **The RM 3 API is a contract.** Changes to `conversion/sync-protocol.md` must match `SeeTrai/axtimerm` `conversion/sync-protocol.md`.
+
+12. **License is AGPL-3.0-only.** Commits need a DCO `Signed-off-by` from a person ([CONTRIBUTING.md](CONTRIBUTING.md)); agents never sign off on someone's behalf.
+
+## 3. Where to find things
+| You need | Look in |
+|---|---|
+| The plan, chunks and defaults | [conversion/plan.md](conversion/plan.md) |
+| What the old site did, feature IDs, decisions, open questions | [conversion/feature-parity.md](conversion/feature-parity.md), [docs/features.md](docs/features.md) |
+| The API RM 3 calls | [conversion/sync-protocol.md](conversion/sync-protocol.md) |
+| RM 3's conventions (this repo follows them) | `SeeTrai/axtimerm` `conversion/conventions.md` |
+
+```
+server/src/
+  index.js  config.js  log.js  app.js  version.js
+  tenant/      host.js (host → platform or club), reserved.js (reserved slugs)
+  db/          sqlite.js, migrate.js, migrations/*.sql, repos/*.js   ← only place with SQL
+  api/         routers per resource, errors.js, validate.js
+server/test/   mirrors src/; helpers/
+web/src/       api/ stores/ layouts/ views/ components/ styles/
+```
+
+## 4. Commands
+| Task | Command |
+|---|---|
+| Install | `npm ci` |
+| Dev (server + Vite) | `npm run dev`, then open `http://live.localhost:5173` (a club: `http://<slug>.localhost:5173`) |
+| Tests | `npm test`; one file: `node --test server/test/app.test.js` |
+| Lint / format | `npm run lint` / `npm run format` |
+| Type check | `npm run typecheck` |
+| Everything CI runs | `npm run check` |
+| Build and run | `npm run build && npm start` (`http://live.localhost:3000`) |
+
+Settings come from `data/rmlive.config.json` (created on first run) and `RMLIVE_*` environment variables: `RMLIVE_PORT`, `RMLIVE_HOST`, `RMLIVE_BASE_DOMAIN` (`localhost` in dev, `axti.me` in production), `RMLIVE_TRUST_PROXY`, `RMLIVE_LOG_LEVEL`, `RMLIVE_DATA_DIR`.
+
+Gotchas: `fetch()` can't set the `Host` header, so tests of host routing use `node:http` (see `hostRequest` in `server/test/app.test.js`). `db.transaction(fn)` callbacks must be synchronous. Biome 2 also formats Markdown, so `biome.json` excludes `*.md`.
+
+## 5. How to do a task
+1. Find the chunk in `conversion/plan.md` and the feature IDs it covers.
+2. Read neighbouring code and tests; match their patterns.
+3. Write tests first or alongside.
+4. Keep the change to the chunk; mention other fixes at the end instead of making them.
+5. Update the chunk's rows in the plan's feature mapping, `docs/features.md` if users see a change, and `CHANGELOG.md`.
+6. Run `npm run check`.
+7. One PR per chunk, titled with the chunk ID. Agents don't merge.
+
+## 6. Style
+- ES modules, `async`/`await`, JSDoc on exported functions, no default exports except Vue components.
+- Every source file starts with `// SPDX-License-Identifier: AGPL-3.0-only` (`<!-- … -->` in `.vue`/HTML, `--` in SQL).
+- Biome formatting (2 spaces, single quotes, semicolons, width 100).
+- Web: Vue 3 `<script setup>` in plain JS, styles from design tokens only (`npm run check:tokens`), every request through `web/src/api/client.js`.
+- Errors: `{ error: { code, message, fields? } }` with codes `validation`, `unauthorized`, `forbidden`, `not_found`, `conflict`, `internal`.

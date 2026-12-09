@@ -1,0 +1,56 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Where the link in the password reset email lands. -->
+<script setup>
+import { onMounted, ref } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { confirmPasswordReset } from '../../api/auth.js';
+import FormField from '../../components/FormField.vue';
+import { useForm } from '../../composables/useForm.js';
+import { useAuthStore } from '../../stores/auth.js';
+
+const route = useRoute();
+const router = useRouter();
+const auth = useAuthStore();
+const token = ref('');
+const password = ref('');
+const { busy, error, fields, run } = useForm();
+
+onMounted(() => {
+  token.value = typeof route.query.token === 'string' ? route.query.token : '';
+  // Take the token out of the address bar and history.
+  router.replace({ query: {} });
+});
+
+async function submit() {
+  const me = await run(() => confirmPasswordReset({ token: token.value, password: password.value }));
+  if (me) {
+    auth.set(me);
+    router.replace('/account');
+  }
+}
+</script>
+
+<template>
+  <section class="stack auth-card card">
+    <h1>Choose a new password</h1>
+    <p v-if="error || fields.token" class="alert" role="alert">
+      {{ error || fields.token }} <RouterLink to="/forgot-password">Get a new link</RouterLink>
+    </p>
+    <form class="form" novalidate @submit.prevent="submit">
+      <FormField
+        v-model="password"
+        label="New password"
+        type="password"
+        autocomplete="new-password"
+        hint="At least 10 characters. Every device logged in to your account is logged out."
+        :error="fields.password"
+        required
+      />
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit" :disabled="busy || !token">
+          {{ busy ? 'Saving…' : 'Save password' }}
+        </button>
+      </div>
+    </form>
+  </section>
+</template>

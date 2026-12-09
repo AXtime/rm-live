@@ -1,0 +1,151 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* A few single-purpose classes. Prefer component styles; add here only what repeats. */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px; /* tokens-ok: standard visually-hidden pattern */
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.stack > * + * {
+  margin-top: var(--space-4);
+}
+
+.muted {
+  color: var(--color-text-muted);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.card {
+  padding: var(--space-4);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-2);
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--tap-target);
+  padding: var(--space-2) var(--space-4);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-1);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.btn-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-text);
+}
+
+.btn-danger {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: var(--color-accent-text);
+}
+
+/* A square button with only an icon; always give it an aria-label. */
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-target);
+  min-height: var(--tap-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-1);
+  background: none;
+  color: var(--color-text);
+}
+
+.icon-btn:hover {
+  background: var(--color-bg);
+}
+
+.btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.btn-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  min-height: auto;
+  color: var(--color-accent);
+  text-decoration: underline;
+  font-weight: 400;
+}
+
+/* A comfortable line length for prose and settings pages, now that pages use the whole window. */
+.readable {
+  max-width: 72ch;
+}
+
+.form {
+  display: grid;
+  gap: var(--space-4);
+  max-width: 28rem;
+}
+
+.form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.alert {
+  padding: var(--space-3);
+  border-radius: var(--radius-1);
+  border: var(--border-width) solid var(--color-danger);
+  color: var(--color-danger);
+}
+
+/* A checkbox or radio with its label: the box sits centred on the text and the whole row is a
+   tap target. Use .check-top when the label runs to more than one line. */
+.check {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--tap-target);
+  font-weight: 600;
+}
+
+.check .muted {
+  font-weight: var(--font-weight-body);
+}
+
+.check-top {
+  align-items: flex-start;
+}
+
+/* Lines the box up with the first line of text: (line height - box size) / 2. */
+.check-top > input {
+  margin-top: calc(
+    (var(--line-height) * 1em - var(--check-size)) /
+    2
+  ); /* tokens-ok: centres the box on one line of text */
+}
+
+/* A small centred card for the log in, sign up and password pages. */
+.auth-card {
+  max-width: 30rem;
+  margin-inline: auto;
+}
