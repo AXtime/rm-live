@@ -1,0 +1,16 @@
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- Results and club pages: minimal chrome. -->
+<script setup>
+import AppHeader from '../components/AppHeader.vue';
+import SkipLink from '../components/SkipLink.vue';
+</script>
+
+<template>
+  <div class="layout layout-public">
+    <SkipLink />
+    <AppHeader />
+    <main id="main" class="layout-main" tabindex="-1">
+      <slot />
+    </main>
+  </div>
+</template>

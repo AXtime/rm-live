@@ -1,0 +1,18 @@
+node_modules/
+dist/
+coverage/
+data/
+*.db
+*.db-wal
+*.db-shm
+rmlive.config.json
+.env
+.env.*
+.DS_Store
+Thumbs.db
+playwright-report/
+test-results/
+# Real club backups (member contact details): never commit them.
+axtime-backup_*/
+*.axtbak
+*.zip
