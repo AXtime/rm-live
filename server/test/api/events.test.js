@@ -145,6 +145,15 @@ test('viewers get each change with its update number, and a whole send says relo
   // The HTTP snapshot carries the same number, so a viewer can tell what it has.
   const snap = await apiClient(url, { host: 'nwr.axti.test' }).get(`/events/${pathId}`);
   assert.equal(snap.body.seq, 3);
+
+  // RM retrying the same whole send changes nothing, so viewers aren't told to reload.
+  await client.full(liveId, 20, []);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(v.updates.length, 2);
+  assert.equal(
+    (await apiClient(url, { host: 'nwr.axti.test' }).get(`/events/${pathId}`)).body.seq,
+    3,
+  );
 });
 
 test('joining is limited to the address’s own club and a few events', async (t) => {
