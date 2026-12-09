@@ -163,6 +163,8 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, urls }) {
       if (/** @type {any} */ (err)?.code === 'ERR_BUFFER_TOO_LARGE') {
         throw new HttpError('validation', 'Request body is too large', { status: 413 });
       }
+      // As below: a change that can't be read is replaced by the whole event.
+      if (type !== 'full') return res.json({ success: false, action: 'full' });
       throw new HttpError('validation', 'Uncompress error: the data is not deflated JSON');
     }
     const parsed = v.safeParse(PAYLOADS[type], json);
@@ -174,11 +176,21 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, urls }) {
       throw new HttpError('validation', 'The event data could not be read.');
     }
 
-    const outcome = db.transaction(() => {
-      const result = applyRm2(db, club.id, type, eid, parsed.output);
-      clubKeysRepo(db).touch(keyId);
-      return result;
-    });
+    let outcome;
+    try {
+      outcome = db.transaction(() => {
+        const result = applyRm2(db, club.id, type, eid, parsed.output);
+        clubKeysRepo(db).touch(keyId);
+        return result;
+      });
+    } catch (err) {
+      // A value that passed the payload check but not the results-row check: the transaction
+      // rolled back, and RM 2.3 is answered as for unreadable data.
+      if (!v.isValiError(err)) throw err;
+      log?.warn('RM 2.3 sent data we could not store', { club: club.slug, type });
+      if (type !== 'full') return res.json({ success: false, action: 'full' });
+      throw new HttpError('validation', 'The event data could not be read.');
+    }
     if (outcome.update) hub.publish(outcome.eventId, outcome.update);
     if (outcome.needFull) return res.json({ success: false, action: 'full' });
     if (!outcome.eventId) {
@@ -218,27 +230,43 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, urls }) {
     if (!parsed.success) throw new HttpError('validation', 'The results report could not be read.');
     const r = parsed.output;
     const reports = reportsRepo(db);
-    const existing = reports.forEvent(club.id, r.eventId);
-    const id = existing?.id ?? randomBytes(9).toString('base64url');
-    const storageKey = `reports/${club.id}/${id}.html.gz`;
+    // Each post writes its own file, then the row is pointed at it in one step. Posts of the same
+    // event that overlap all land on one row (the first one's id), and each replaced file is
+    // removed, so no file is left untracked and every answer names the stored report.
+    const storageKey = `reports/${club.id}/${randomBytes(12).toString('base64url')}.html.gz`;
     const html = Buffer.from(r.htmlData, 'utf8');
     await storage.put(storageKey, gzipSync(html), { contentType: 'application/gzip' });
-    db.transaction(() => {
-      reports.save({
-        id,
-        clubId: club.id,
-        rmEventId: r.eventId,
-        name: r.eventName,
-        season: r.season,
-        eventNumber: r.eventNumber,
-        eventDate: r.eventDateInt
-          ? `${r.eventDateInt.slice(0, 4)}-${r.eventDateInt.slice(4, 6)}-${r.eventDateInt.slice(6, 8)}`
-          : '',
-        storageKey,
-        size: html.length,
+    let saved;
+    let replaced;
+    try {
+      ({ saved, replaced } = db.transaction(() => {
+        const before = reports.forEvent(club.id, r.eventId);
+        const row = reports.save({
+          id: before?.id ?? randomBytes(9).toString('base64url'),
+          clubId: club.id,
+          rmEventId: r.eventId,
+          name: r.eventName,
+          season: r.season,
+          eventNumber: r.eventNumber,
+          eventDate: r.eventDateInt
+            ? `${r.eventDateInt.slice(0, 4)}-${r.eventDateInt.slice(4, 6)}-${r.eventDateInt.slice(6, 8)}`
+            : '',
+          storageKey,
+          size: html.length,
+        });
+        clubKeysRepo(db).touch(keyId);
+        return { saved: row, replaced: before?.storageKey };
+      }));
+    } catch (err) {
+      await storage.remove(storageKey).catch(() => {});
+      throw err;
+    }
+    if (replaced && replaced !== storageKey) {
+      await storage.remove(replaced).catch((/** @type {unknown} */ e) => {
+        log?.warn('Could not remove a replaced report file', { key: replaced, error: String(e) });
       });
-      clubKeysRepo(db).touch(keyId);
-    });
+    }
+    const id = saved.id;
     res.json({ success: true, message: '', url: urls.club(club.slug, `/results/${id}`) });
   });
 
@@ -248,8 +276,10 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, urls }) {
     const reports = reportsRepo(db);
     const report = REPORT_ID.test(req.params.id) ? reports.get(club.id, req.params.id) : null;
     if (!report) throw new HttpError('not_found', 'No such results report.');
+    if (!storage) throw new HttpError('internal', 'Reports are not set up on this server');
+    // The file first: if that fails, the row stays so a retry can finish the job.
+    await storage.remove(report.storageKey);
     reports.remove(club.id, report.id);
-    await storage?.remove(report.storageKey);
     res.json({ success: true, message: '' });
   });
 

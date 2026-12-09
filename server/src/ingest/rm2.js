@@ -51,7 +51,10 @@ const str = (/** @type {number} */ max) =>
     v.nullable(v.pipe(v.union([v.string(), v.number()]), v.transform(String), v.maxLength(max))),
     '',
   );
-const bool = v.optional(v.nullable(v.boolean()), false);
+const bool = v.pipe(
+  v.optional(v.nullable(v.boolean()), false),
+  v.transform((b) => b === true),
+);
 const id = v.pipe(v.union([v.string(), v.number()]), v.transform(String), v.regex(LEGACY_ID));
 
 const RunGroup = v.optional(
@@ -266,7 +269,8 @@ export function applyRm2(db, clubId, type, liveId, data) {
   events.raiseMaxMark(eventId, mark);
   /** @type {Map<string, { kind: 'participant' | 'run' | 'stats', id: number, data: Record<string, unknown> | null }>} */
   const changed = new Map();
-  let groups = events.runGroups(eventId);
+  // A whole send brings the whole list of run groups.
+  let groups = type === 'full' ? [] : events.runGroups(eventId);
   let groupsChanged = false;
 
   /** @param {'participant' | 'run' | 'stats'} kind @param {number} rowId @param {Record<string, unknown> | null} row */
@@ -508,32 +512,38 @@ export function applyRm2(db, clubId, type, liveId, data) {
 }
 
 /**
- * Top times and fun awards from participants' places and counts, in RM 3's stats shape
- * (axtimerm server/src/domain/scoring/stats.js).
+ * Top times and fun awards from participants' places and counts, by RM 3's rules (axtimerm
+ * server/src/domain/scoring/stats.js): men's and women's include FUN drivers, PAX is PAX place 1,
+ * and a count goes to the first driver in overall order with the highest count.
  * @param {(Record<string, any> & { id: number })[]} people
  * @returns {v.InferOutput<typeof StatsDataSchema>}
  */
 export function statsOf(people) {
-  /** @param {(p: Record<string, any>) => boolean} who @param {string} field */
-  const fastest = (who, field) => {
-    const best = people
-      .filter((p) => who(p) && p[field] > 0)
-      .sort((a, b) => a[field] - b[field] || a.id - b.id)[0];
-    return best ? { participantId: best.id, ms: best[field] } : { participantId: null, ms: 0 };
-  };
-  /** @param {string} field */
+  // Overall order: placed drivers by place, then the rest, each by row id.
+  const ordered = [...people].sort(
+    (a, b) =>
+      (a.rankOverall || Number.POSITIVE_INFINITY) - (b.rankOverall || Number.POSITIVE_INFINITY) ||
+      a.id - b.id,
+  );
+  const timed = ordered.filter((p) => p.rankOverall > 0);
+  const NO_TIME = { participantId: null, ms: 0 };
+  /** @param {Record<string, any> | undefined} p */
+  const time = (p) => (p ? { participantId: p.id, ms: p.bestMs } : NO_TIME);
+  /** The first driver in overall order with the highest count. @param {string} field */
   const most = (field) => {
-    const top = people
-      .filter((p) => p[field] > 0)
-      .sort((a, b) => b[field] - a[field] || a.id - b.id)[0];
-    return top ? { participantId: top.id, count: top[field] } : { participantId: null, count: 0 };
+    /** @type {{ participantId: number | null, count: number }} */
+    let best = { participantId: null, count: 0 };
+    for (const p of ordered)
+      if (p[field] > best.count) best = { participantId: p.id, count: p[field] };
+    return best;
   };
+  const paxWinner = people.find((p) => p.rankPax === 1);
   return v.parse(StatsDataSchema, {
-    ttod: fastest(() => true, 'bestMs'),
-    pax: fastest((p) => !p.isFun, 'bestPaxMs'),
-    mens: fastest((p) => !p.isFun && !p.isLadies, 'bestMs'),
-    womens: fastest((p) => !p.isFun && p.isLadies, 'bestMs'),
-    fun: fastest((p) => p.isFun, 'bestMs'),
+    ttod: time(timed[0]),
+    pax: paxWinner ? { participantId: paxWinner.id, ms: paxWinner.bestPaxMs } : NO_TIME,
+    mens: time(timed.find((p) => !p.isLadies)),
+    womens: time(timed.find((p) => p.isLadies)),
+    fun: time(timed.find((p) => p.isFun)),
     coneKiller: most('totalCones'),
     mostDnfs: most('totalDnfs'),
     mostReruns: most('totalReruns'),
