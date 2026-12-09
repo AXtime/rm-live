@@ -30,6 +30,20 @@ export function alreadyRegistered({ name, loginLink, resetLink }) {
 }
 
 /**
+ * Sent when someone signs up again with an address whose account was never confirmed. Choosing
+ * the password through this link finishes the account, so whoever started it can't keep it.
+ * It doesn't greet by name: the name was typed by whoever started the account.
+ * @param {{ link: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function finishSignup({ link }) {
+  return {
+    subject: 'Finish setting up your RM Live account',
+    text: `Hi,\n\nAn RM Live account was started with this address but never confirmed. To finish it, choose your password here:\n\n${link}\n\nThe link works once and expires in 1 hour.${SIGN_OFF}`,
+  };
+}
+
+/**
  * @param {{ name: string, link: string }} p
  * @returns {{ subject: string, text: string }}
  */

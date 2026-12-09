@@ -57,3 +57,8 @@ export const ChangePasswordSchema = v.object({
 });
 
 export const UpdateMeSchema = v.object({ name: NameSchema });
+
+export const VerifySchema = v.object({
+  token: TokenSchema,
+  password: v.pipe(v.string('Enter your password'), v.minLength(1, 'Enter your password')),
+});

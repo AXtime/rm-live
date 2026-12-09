@@ -6,7 +6,7 @@ This page lists what the current RM Live (version 0.4.2, last changed July 2015)
 
 ## Built so far in the new app
 
-- **Accounts (L1).** Anyone can create an account with their name, email and a password of at least 10 characters. RM Live emails a link to confirm the address (valid 3 days); people can log in before confirming, but must confirm before they can register or manage a club. Forgot password sends a reset link (valid 1 hour) that also logs out every other device. On the account page people change their name or password and log out. A login on the platform and a login on a club's site are separate.
+- **Accounts (L1).** Anyone can create an account with their name, email and a password of at least 10 characters. RM Live emails a link to confirm the address (valid 3 days), which asks for the account's password so nobody can confirm an account someone else started with their address. Signing up again with an address that was never confirmed sends a "finish setting up" link to choose the password instead. People can log in before confirming, but must confirm before they can register or manage a club. Forgot password sends a reset link (valid 1 hour) that also logs out every other device. On the account page people change their name or password and log out. A login on the platform and a login on a club's site are separate.
 
 ## Decided for the rebuild (2026-12-08)
 
