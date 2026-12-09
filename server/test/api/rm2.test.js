@@ -6,8 +6,9 @@ import { deflateSync } from 'node:zlib';
 import { newLegacyKey } from '../../src/clubs/keys.js';
 import { clubKeysRepo } from '../../src/db/repos/clubKeys.js';
 import { clubsRepo } from '../../src/db/repos/clubs.js';
+import { statsOf } from '../../src/ingest/rm2.js';
 import { apiClient } from '../helpers/client.js';
-import { addClub } from '../helpers/rm.js';
+import { addClub, rm } from '../helpers/rm.js';
 import { startTestServer } from '../helpers/server.js';
 
 // RM 2.3's calls (L4, D-02): live results through /api/olr, the version check and the upgrade
@@ -331,4 +332,66 @@ test('the version check never asks for an upgrade, and the upgrade list is empty
   );
   assert.deepEqual(upgrade.body, { success: true, builds: [] });
   assert.equal((await raw(url, 'GET', '/api/upgrade?os=win32')).status, 401);
+});
+
+test('an RM 2.3 key never works for RM 3’s calls', async (t) => {
+  const { url, legacyKey } = await setup(t);
+  assert.equal((await rm(url, legacyKey).hello()).status, 401);
+});
+
+test('unreadable changes ask for the whole event; a whole send replaces the run groups', async (t) => {
+  const { url, legacyKey, olr, snapshot } = await setup(t);
+  await olr('full', FULL);
+  const corrupt = (/** @type {string} */ type) =>
+    raw(url, 'POST', `/api/olr?cloudkey=${legacyKey}`, {
+      body: new URLSearchParams({ eid: EID, type, data: 'bm90IGRlZmxhdGVk' }).toString(),
+    });
+  assert.deepEqual((await corrupt('addq')).body, { success: false, action: 'full' });
+  assert.equal((await corrupt('full')).status, 400);
+  // Passes the payload check but can't be a results row (a time past any real one).
+  assert.deepEqual((await olr('reg', participant(5, 'Huge', { bestTime: 1e20 }))).body, {
+    success: false,
+    action: 'full',
+  });
+  assert.deepEqual((await olr('reg', participant(6, 'Nully', { isRookie: null }))).body, {
+    success: true,
+  });
+
+  const regrouped = {
+    ...FULL,
+    participants: FULL.participants.map((p) => ({
+      ...p,
+      runGroup: { name: 'Heat A', color: 'green', label: 'A' },
+    })),
+  };
+  await olr('full', regrouped);
+  assert.deepEqual((await snapshot()).event.runGroups, [
+    { id: 1, name: 'Heat A', color: 'green', label: 'A' },
+  ]);
+});
+
+test('stats follow RM 3’s rules: FUN counts for men and women, count ties go by place', () => {
+  const p = (/** @type {Record<string, any> & { id: number }} */ x) => ({
+    bestMs: 0,
+    bestPaxMs: 0,
+    rankOverall: 0,
+    rankPax: 0,
+    isLadies: false,
+    isFun: false,
+    totalCones: 0,
+    totalDnfs: 0,
+    totalReruns: 0,
+    ...x,
+  });
+  const stats = statsOf([
+    p({ id: 1, bestMs: 46000, rankOverall: 2, rankPax: 1, bestPaxMs: 38000, totalCones: 3 }),
+    p({ id: 2, bestMs: 45000, rankOverall: 1, isFun: true, totalCones: 3 }),
+    p({ id: 3, bestMs: 47000, rankOverall: 3, isLadies: true, isFun: true }),
+  ]);
+  assert.equal(stats.ttod.participantId, 2);
+  assert.equal(stats.mens.participantId, 2, 'a FUN driver can be top man');
+  assert.equal(stats.womens.participantId, 3);
+  assert.equal(stats.fun.participantId, 2);
+  assert.deepEqual(stats.pax, { participantId: 1, ms: 38000 });
+  assert.deepEqual(stats.coneKiller, { participantId: 2, count: 3 }, 'the tie goes to 1st overall');
 });

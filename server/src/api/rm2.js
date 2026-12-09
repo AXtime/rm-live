@@ -118,6 +118,8 @@ export function rm2Router({ db, ingestLimit, hub, log }) {
       if (/** @type {any} */ (err)?.code === 'ERR_BUFFER_TOO_LARGE') {
         throw new HttpError('validation', 'Request body is too large', { status: 413 });
       }
+      // As below: a change that can't be read is replaced by the whole event.
+      if (type !== 'full') return res.json({ success: false, action: 'full' });
       throw new HttpError('validation', 'Uncompress error: the data is not deflated JSON');
     }
     const parsed = v.safeParse(PAYLOADS[type], json);
@@ -129,11 +131,21 @@ export function rm2Router({ db, ingestLimit, hub, log }) {
       throw new HttpError('validation', 'The event data could not be read.');
     }
 
-    const outcome = db.transaction(() => {
-      const result = applyRm2(db, club.id, type, eid, parsed.output);
-      clubKeysRepo(db).touch(keyId);
-      return result;
-    });
+    let outcome;
+    try {
+      outcome = db.transaction(() => {
+        const result = applyRm2(db, club.id, type, eid, parsed.output);
+        clubKeysRepo(db).touch(keyId);
+        return result;
+      });
+    } catch (err) {
+      // A value that passed the payload check but not the results-row check: the transaction
+      // rolled back, and RM 2.3 is answered as for unreadable data.
+      if (!v.isValiError(err)) throw err;
+      log?.warn('RM 2.3 sent data we could not store', { club: club.slug, type });
+      if (type !== 'full') return res.json({ success: false, action: 'full' });
+      throw new HttpError('validation', 'The event data could not be read.');
+    }
     if (outcome.update) hub.publish(outcome.eventId, outcome.update);
     if (outcome.needFull) return res.json({ success: false, action: 'full' });
     if (!outcome.eventId) {
