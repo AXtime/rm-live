@@ -1,0 +1,286 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- An event's live results on its club's address, /e/<pathId> (LV-01..20). It loads the event,
+     then follows RM's changes as they arrive, and keeps working as the final results page. -->
+<script setup>
+import { Search, Wifi, WifiOff } from '@lucide/vue';
+import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import DriverDialog from '../../components/live/DriverDialog.vue';
+import RunTicker from '../../components/live/RunTicker.vue';
+import StandingsList from '../../components/live/StandingsList.vue';
+import TopTimes from '../../components/live/TopTimes.vue';
+import { useLiveEvent } from '../../composables/useLiveEvent.js';
+import { useWatchList } from '../../composables/useWatchList.js';
+import {
+  classGroups,
+  driverName,
+  formatTime,
+  queue,
+  searchDrivers,
+  standings,
+} from '../../domain/results.js';
+import { useSiteStore } from '../../stores/site.js';
+
+const props = defineProps({
+  /** The event's address. The route keys this view by it, so another event gets a fresh view. */
+  pathId: { type: String, required: true },
+});
+const site = useSiteStore();
+const pathId = props.pathId;
+const live = useLiveEvent(pathId);
+const watchList = useWatchList(`${site.club?.slug ?? ''}:${pathId}`);
+
+/** @type {import('vue').Ref<import('../../domain/results.js').View>} */
+const view = ref('overall');
+const group = ref('');
+const search = ref('');
+/** @type {import('vue').Ref<number | null>} */
+const selectedId = ref(null);
+
+const drivers = computed(() => new Map(live.participants.value.map((p) => [p.id, p])));
+const groups = computed(() => classGroups(live.participants.value));
+const rows = computed(() => standings(live.participants.value, view.value, group.value));
+const allClasses = computed(() =>
+  groups.value.map((g) => ({ group: g, rows: standings(live.participants.value, 'class', g) })),
+);
+const matches = computed(() => searchDrivers(live.participants.value, search.value));
+const queued = computed(() => new Set(queue(live.runs.value).map((r) => r.participantId)));
+const watched = computed(() =>
+  [...watchList.ids.value].map((id) => drivers.value.get(id)).filter((p) => p !== undefined),
+);
+const selected = computed(() =>
+  selectedId.value === null ? null : (drivers.value.get(selectedId.value) ?? null),
+);
+
+const title = computed(() => {
+  const e = live.event.value;
+  if (!e) return 'Live results';
+  const number = e.eventNumber ? `#${e.eventNumber}` : '';
+  return e.name || [e.seasonName, number].filter(Boolean).join(' ') || 'Live results';
+});
+const subtitle = computed(() => {
+  const e = live.event.value;
+  if (!e) return '';
+  return [e.seasonName && e.eventNumber ? `${e.seasonName} #${e.eventNumber}` : '', e.locationName, e.date]
+    .filter(Boolean)
+    .join(' · ');
+});
+watch(title, (t) => {
+  document.title = `${t} · ${site.club?.name ?? 'RM Live'}`;
+});
+
+// "Updated 2 minutes ago", kept ticking.
+const now = ref(Date.now());
+const tick = setInterval(() => {
+  now.value = Date.now();
+}, 10_000);
+onBeforeUnmount(() => clearInterval(tick));
+const updated = computed(() => {
+  if (!live.updatedAt.value) return '';
+  const minutes = Math.floor((now.value - live.updatedAt.value) / 60_000);
+  if (minutes < 1) return 'Updated just now';
+  if (minutes < 60) return `Updated ${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+  return `Updated ${new Date(live.updatedAt.value).toLocaleString()}`;
+});
+
+/** @param {'overall' | 'class' | 'pax'} next */
+function setView(next) {
+  view.value = next;
+  if (next === 'class' && !group.value) group.value = 'ALL';
+}
+
+/** @param {number} id */
+function open(id) {
+  selectedId.value = id;
+  search.value = '';
+}
+
+/** @param {number} id */
+function scrollTo(id) {
+  selectedId.value = null;
+  if (view.value === 'class' && group.value !== 'ALL') group.value = 'ALL';
+  // FUN drivers have no PAX place, so they're only in Overall and Class.
+  if (view.value === 'pax' && drivers.value.get(id)?.isFun) view.value = 'overall';
+  requestAnimationFrame(() => document.getElementById(`driver-${id}`)?.scrollIntoView({ block: 'center' }));
+}
+</script>
+
+<template>
+  <section class="live stack" data-testid="live-event">
+    <p v-if="live.status.value === 'loading'" class="muted">Loading results…</p>
+    <template v-else-if="live.status.value === 'not-found'">
+      <h1>No such event</h1>
+      <p>This event isn't on {{ site.club?.name ?? 'this club' }}'s live results.</p>
+      <p><RouterLink to="/">See the club's events</RouterLink></p>
+    </template>
+    <template v-else-if="live.status.value === 'error'">
+      <h1>Live results</h1>
+      <p class="alert" role="alert">The results can't be loaded right now.</p>
+      <p><button class="btn" type="button" @click="live.reload()">Try again</button></p>
+    </template>
+    <template v-else>
+      <header class="live-header">
+        <div>
+          <h1>{{ title }}</h1>
+          <p class="muted">{{ subtitle }}</p>
+        </div>
+        <p class="live-status muted" role="status">
+          <component
+            :is="live.connected.value ? Wifi : WifiOff"
+            :size="18"
+            aria-hidden="true"
+            :class="{ offline: !live.connected.value }"
+          />
+          <span>{{ live.connected.value ? updated : 'Reconnecting…' }}</span>
+        </p>
+      </header>
+
+      <RunTicker :runs="live.runs.value" :drivers="drivers" @select="open" />
+
+      <div class="live-search">
+        <label class="visually-hidden" for="driver-search">Find a driver</label>
+        <Search :size="18" aria-hidden="true" />
+        <input
+          id="driver-search"
+          v-model="search"
+          type="search"
+          placeholder="Find a driver or car number"
+          autocomplete="off"
+        />
+        <ul v-if="matches.length" class="search-results card">
+          <li v-for="p in matches" :key="p.id">
+            <button class="btn-link" type="button" @click="open(p.id)">
+              #{{ p.carNumber }} {{ driverName(p) }} <span class="muted">{{ p.className }}</span>
+            </button>
+          </li>
+        </ul>
+      </div>
+
+      <section v-if="watched.length" class="card stack" aria-labelledby="watch-list">
+        <h2 id="watch-list">Watch list</h2>
+        <ul class="watch-list">
+          <li v-for="p in watched" :key="p.id" :class="{ queued: queued.has(p.id) }">
+            <button class="btn-link" type="button" @click="open(p.id)">{{ driverName(p) }}</button>
+            <span class="muted">#{{ p.carNumber }} {{ p.className }}</span>
+            <span class="mono">{{ formatTime(p.bestMs) || 'DNS' }}</span>
+            <span>{{ p.rankOverall || '–' }}-{{ p.rankClass || '–' }}-{{ p.rankPax || '–' }}</span>
+            <span v-if="queued.has(p.id)" class="queued-label">In the queue</span>
+          </li>
+        </ul>
+      </section>
+
+      <div class="view-tabs" role="tablist" aria-label="Standings">
+        <button
+          v-for="v in /** @type {const} */ (['overall', 'class', 'pax'])"
+          :key="v"
+          class="btn"
+          :class="{ 'btn-primary': view === v }"
+          type="button"
+          role="tab"
+          :aria-selected="view === v"
+          @click="setView(v)"
+        >
+          {{ v === 'pax' ? 'PAX' : v === 'class' ? 'Class' : 'Overall' }}
+        </button>
+      </div>
+      <div v-if="view === 'class'" class="class-tabs">
+        <button
+          v-for="g in ['ALL', ...groups]"
+          :key="g"
+          class="btn"
+          :class="{ 'btn-primary': group === g }"
+          type="button"
+          @click="group = g"
+        >
+          {{ g }}
+        </button>
+      </div>
+
+      <template v-if="view === 'class' && group === 'ALL'">
+        <section v-for="c in allClasses" :key="c.group" class="stack" :aria-label="`Class ${c.group}`">
+          <h2>{{ c.group }}</h2>
+          <StandingsList :rows="c.rows" :watched="watchList.ids.value" @select="open" />
+        </section>
+      </template>
+      <StandingsList v-else :rows="rows" :watched="watchList.ids.value" @select="open" />
+      <p v-if="!live.participants.value.length" class="muted">No drivers yet.</p>
+
+      <TopTimes :stats="live.stats.value" :drivers="drivers" @select="open" />
+    </template>
+
+    <DriverDialog
+      :driver="selected"
+      :runs="live.runs.value"
+      :watched="selected ? watchList.ids.value.has(selected.id) : false"
+      @close="selectedId = null"
+      @toggle-watch="watchList.toggle"
+      @scroll-to="scrollTo"
+    />
+  </section>
+</template>
+
+<style scoped>
+.live {
+  max-width: 48rem;
+  margin-inline: auto;
+}
+.live-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  justify-content: space-between;
+  align-items: flex-start;
+}
+.live-status {
+  display: flex;
+  gap: var(--space-1);
+  align-items: center;
+  font-size: var(--font-size-1);
+}
+.offline {
+  color: var(--color-warn);
+}
+.live-search {
+  position: relative;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+.live-search input {
+  flex: 1;
+}
+.search-results {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  z-index: 1;
+  list-style: none;
+  margin: 0;
+  padding: var(--space-2);
+}
+.view-tabs,
+.class-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.watch-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-1);
+}
+.watch-list li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+.queued {
+  font-weight: 700;
+}
+.queued-label {
+  color: var(--color-accent-text);
+  font-size: var(--font-size-0);
+}
+</style>

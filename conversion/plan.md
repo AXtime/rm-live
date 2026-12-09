@@ -77,10 +77,10 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | AU-03 | L1, done (open sign-up, now with email verification) |
 | AU-04 | Dropped (no social login, Q-06) |
 | AU-06, AU-07, AU-08 | Replaced: L3 Bearer keys, L4 legacy `?cloudkey=`, L1 sessions; no master token (SEC-02) |
-| PB-01..08 | L5 |
+| PB-01..08 | L5a: club home with its events and today's (PB-04, PB-05); L5b: platform home, club directory, reports, embed |
 | PB-09..13 | Dropped (broken, dead or stub); PB-13 error page in L0 |
-| LV-01..18 | L5 (LV-11 start stopwatch only if RM sends starts; LV-17 fixed) |
-| LV-19, LV-20 | L5 (Next up and recent finishes, now working) |
+| LV-01..18 | L5a done except LV-11 (start stopwatch, only if RM sends starts); LV-17 fixed. Watch list kept in localStorage per event |
+| LV-19, LV-20 | L5a done (Next up and recent finishes) |
 | LV-21 | Dropped (chat, Q-08) |
 | LV-22..24 | Dropped |
 | SY-01..09 | L3 (RM 3), L4 (RM 2.3). L3a done for RM 3: Bearer key, gzip, validation that keeps only results-sheet fields, per-row and removal marks, epochs, full sends, resync (SY-09), per-key rate limit. The car queue is the runs with status `Q` (no queue kind). Events get a readable address (`/e/<date>-<name>`) kept across renames. SY-08 upload metrics are not kept (RM's version and last-seen time only, Q-07) |
