@@ -9,6 +9,7 @@ import { clubRouter } from './api/club.js';
 import { clubsRouter } from './api/clubs.js';
 import { errorBody, HttpError } from './api/errors.js';
 import { healthRouter } from './api/health.js';
+import { ingestBodyParser, ingestRouter } from './api/ingest.js';
 import { siteRouter } from './api/site.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
 import { requireJsonWrites } from './api/validate.js';
@@ -97,6 +98,7 @@ export function createApp({
   });
 
   const api = express.Router();
+  if (db) api.use(ingestBodyParser());
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
@@ -152,6 +154,13 @@ export function createApp({
       }),
     );
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, log }));
+    api.use(
+      ingestRouter({
+        db,
+        urls,
+        ingestLimit: createRateLimiter({ limit: 600, windowMs: 60 * 1000, clock }),
+      }),
+    );
   }
   mountApi?.(api);
   app.use('/api/v1', api);
