@@ -33,6 +33,10 @@ test('the config file overrides defaults and env vars override the file', (t) =>
     mailFrom: 'RM Live <no-reply@axti.me>',
     sesRegion: 'us-west-2',
     sourceUrl: 'https://github.com/axtime-old/rm-live',
+    storage: 'disk',
+    storageBucket: '',
+    storageRegion: 'us-west-2',
+    storageEndpoint: '',
     dataDir,
   });
   assert.deepEqual(
@@ -63,6 +67,10 @@ test('the config file overrides defaults and env vars override the file', (t) =>
       mailFrom: 'RM Live <no-reply@axti.me>',
       sesRegion: 'us-east-1',
       sourceUrl: 'https://example.org/fork',
+      storage: 'disk',
+      storageBucket: '',
+      storageRegion: 'us-west-2',
+      storageEndpoint: '',
       dataDir,
     },
   );
@@ -101,4 +109,28 @@ test('a config file that is not JSON fails with a readable message', (t) => {
   const dataDir = tempDir(t);
   writeFileSync(path.join(dataDir, CONFIG_FILE_NAME), '{ port: ');
   assert.throws(() => loadConfig({ env: { RMLIVE_DATA_DIR: dataDir } }), /is not valid JSON/);
+});
+
+test('a bucket for file storage comes from the environment, and s3 needs one', (t) => {
+  const dataDir = tempDir(t);
+  const config = loadConfig({
+    env: {
+      RMLIVE_DATA_DIR: dataDir,
+      RMLIVE_STORAGE: 's3',
+      RMLIVE_STORAGE_BUCKET: 'rmlive-files',
+      RMLIVE_STORAGE_REGION: 'auto',
+      RMLIVE_STORAGE_ENDPOINT: 'https://example.r2.cloudflarestorage.com',
+    },
+  });
+  assert.equal(config.storage, 's3');
+  assert.equal(config.storageBucket, 'rmlive-files');
+  assert.equal(config.storageRegion, 'auto');
+  assert.throws(
+    () => loadConfig({ env: { RMLIVE_DATA_DIR: tempDir(t), RMLIVE_STORAGE: 's3' } }),
+    /storageBucket \(RMLIVE_STORAGE_BUCKET\) must be set/,
+  );
+  assert.throws(
+    () => loadConfig({ env: { RMLIVE_DATA_DIR: tempDir(t), RMLIVE_STORAGE: 'ftp' } }),
+    /RMLIVE_STORAGE must be disk or s3/,
+  );
 });

@@ -60,6 +60,8 @@ const CONTENT_SECURITY_POLICY = [
  * @param {(slug: string) => import('./tenant/host.js').TenantClub | null} [deps.findClub]
  *   Looks a club up by slug. With `db`, the clubs table is used instead.
  * @param {string} [deps.sourceUrl] Where the source is published (linked from every page).
+ * @param {import('./storage/storage.js').Storage} [deps.storage] Where files go; needed for RM 2.3's
+ *   posted reports.
  * @param {string} [deps.webDist] Folder with the built web app.
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
@@ -79,6 +81,7 @@ export function createApp({
   findClub = () => null,
   webDist = DEFAULT_WEB_DIST,
   sourceUrl = DEFAULT_SOURCE_URL,
+  storage,
   mountApi,
 }) {
   const startedAt = clock();
@@ -93,6 +96,7 @@ export function createApp({
   app.locals.hub = hub;
   app.locals.findClub = directory ? directory.find : findClub;
   app.locals.directory = directory;
+  app.locals.storage = storage;
   app.use(securityHeaders);
   app.use(tenantFromHost({ baseDomain, findClub: directory ? directory.find : findClub }));
   app.use(compression());
@@ -105,6 +109,15 @@ export function createApp({
     next();
   });
 
+  const port = publicPort ? `:${publicPort}` : '';
+  /** @param {string} path */
+  const platformUrl = (path) => `${publicScheme}://live.${baseDomain}${port}${path}`;
+  /** @type {import('./api/clubs.js').Urls} */
+  const urls = {
+    platform: platformUrl,
+    club: (slug, path) => `${publicScheme}://${slug}.${baseDomain}${port}${path}`,
+    clubHost: (slug) => `${slug}.${baseDomain}`,
+  };
   const api = express.Router();
   const ingestLimit = createRateLimiter({ limit: 600, windowMs: 60 * 1000, clock });
   if (db) api.use(ingestBodyParser({ db, ingestLimit }));
@@ -115,15 +128,6 @@ export function createApp({
   if (db) {
     if (!mailer) throw new Error('createApp needs a mailer with a database');
     const secure = publicScheme === 'https';
-    const port = publicPort ? `:${publicPort}` : '';
-    /** @param {string} path */
-    const platformUrl = (path) => `${publicScheme}://live.${baseDomain}${port}${path}`;
-    /** @type {import('./api/clubs.js').Urls} */
-    const urls = {
-      platform: platformUrl,
-      club: (slug, path) => `${publicScheme}://${slug}.${baseDomain}${port}${path}`,
-      clubHost: (slug) => `${slug}.${baseDomain}`,
-    };
     const day = 24 * 60 * 60 * 1000;
     api.use(requireSameOrigin);
     api.use(loadSession(db, { secure }));
@@ -171,7 +175,7 @@ export function createApp({
   app.use('/api/v1', api);
 
   // RM 2.3's calls, at the paths it uses (L4, D-02).
-  if (db && hub) app.use('/api', rm2Router({ db, ingestLimit, hub, log }));
+  if (db) app.use('/api', rm2Router({ db, ingestLimit, hub, log, storage, urls }));
 
   // Anything else under /api is an unknown endpoint, never the SPA.
   app.use('/api', (_req, _res, next) => {
