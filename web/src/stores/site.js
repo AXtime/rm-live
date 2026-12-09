@@ -11,7 +11,7 @@ export const useSiteStore = defineStore('site', {
   state: () => ({
     /** @type {'loading' | 'platform' | 'club' | 'no-club' | 'error'} */
     kind: /** @type {'loading' | 'platform' | 'club' | 'no-club' | 'error'} */ ('loading'),
-    /** @type {{ name: string, slug: string } | null} */
+    /** @type {{ name: string, slug: string, timeZone?: string } | null} */
     club: null,
     /** Where the running version's source is published (AGPL section 13). */
     /** @type {{ url: string, version: string } | null} */

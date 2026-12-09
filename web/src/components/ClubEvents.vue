@@ -4,6 +4,8 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { listEvents } from '../api/events.js';
+import { clubToday } from '../domain/clubDay.js';
+import { useSiteStore } from '../stores/site.js';
 
 /** @type {import('vue').Ref<import('../api/events.js').EventSummary[]>} */
 const events = ref([]);
@@ -18,11 +20,8 @@ onMounted(async () => {
   }
 });
 
-/** Today on this device, as YYYY-MM-DD. */
-const today = (() => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-})();
+/** Today in the club's own time zone, not the viewer's. */
+const today = clubToday(useSiteStore().club?.timeZone);
 const todays = computed(() => events.value.filter((e) => e.date === today));
 const earlier = computed(() => events.value.filter((e) => e.date !== today));
 
@@ -51,11 +50,11 @@ const longDate = (date) =>
           <span class="muted">{{ e.locationName }}</span>
         </RouterLink>
       </section>
-      <section class="stack" aria-labelledby="events">
+      <p v-if="!events.length" class="muted">
+        No events yet. They appear here when the club publishes them from AXti.me RM.
+      </p>
+      <section v-if="earlier.length" class="stack" aria-labelledby="events">
         <h2 id="events">Events</h2>
-        <p v-if="!earlier.length" class="muted">
-          No events yet. They appear here when the club publishes them from AXti.me RM.
-        </p>
         <ul class="event-list">
           <li v-for="e in earlier" :key="e.pathId">
             <RouterLink class="card event-tile" :to="`/e/${e.pathId}`">

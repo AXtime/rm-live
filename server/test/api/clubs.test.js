@@ -96,7 +96,7 @@ test('a registered club is live on its subdomain at once, with a key shown once'
   const site = await apiClient(url, { host: 'nwr.axti.test' }).get('/site');
   assert.deepEqual(site.body, {
     kind: 'club',
-    club: { name: CLUB.name, slug: 'nwr' },
+    club: { name: CLUB.name, slug: 'nwr', timeZone: CLUB.timeZone },
     source: { url: 'https://github.com/axtime-old/rm-live', version: '0.1.0' },
   });
 
