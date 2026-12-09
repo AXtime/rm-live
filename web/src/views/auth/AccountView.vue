@@ -63,8 +63,8 @@ async function logout() {
     <div v-if="auth.user && !auth.user.emailVerified" class="alert" role="status">
       <p>Confirm your email address to register or manage a club. We sent you a link when you signed up.</p>
       <p v-if="resent">A new link is on its way.</p>
-      <p v-else-if="resend.error.value">{{ resend.error.value }}</p>
-      <button v-else class="btn" type="button" :disabled="resend.busy.value" @click="resendLink">
+      <p v-if="resend.error.value">{{ resend.error.value }}</p>
+      <button v-if="!resent" class="btn" type="button" :disabled="resend.busy.value" @click="resendLink">
         Send the link again
       </button>
     </div>
