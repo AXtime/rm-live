@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { gunzipSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { gunzip } from 'node:zlib';
 import express from 'express';
 import * as v from 'valibot';
 import { tenantClub } from '../auth/clubAccess.js';
@@ -21,6 +22,8 @@ export const REPORT_CSP = [
   'img-src data:',
   "frame-ancestors 'self'",
 ].join('; ');
+
+const gunzipAsync = promisify(gunzip);
 
 const ReportIdSchema = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{6,20}$/, 'not a report id'));
 
@@ -70,8 +73,16 @@ export function reportsRouter({ db, storage }) {
       'Content-Type': 'text/html; charset=utf-8',
       'Content-Security-Policy': REPORT_CSP,
       'Cache-Control': 'no-cache',
+      Vary: 'Accept-Encoding',
     });
-    res.send(gunzipSync(stored));
+    // The stored file is already gzipped: send it as it is to any browser that takes gzip, and
+    // unzip it off the main thread for the rest.
+    if (req.acceptsEncodings('gzip', 'identity') === 'gzip') {
+      res.set('Content-Encoding', 'gzip');
+      res.send(stored);
+      return;
+    }
+    res.send(await gunzipAsync(stored));
   });
 
   return router;

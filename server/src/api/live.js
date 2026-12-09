@@ -68,10 +68,11 @@ export function liveRouter({ db, urls }) {
 
   router.get('/live/results', (req, res) => {
     platformOnly(req);
-    const days = req.query.days === '7' ? 7 : 365;
+    // The latest 20 of any age, or with ?days=7&limit=5 the last week's 5 (the home page).
+    const since = req.query.days === '7' ? db.clock() - 7 * DAY : 0;
     const limit = req.query.limit === '5' ? 5 : 20;
     const reports = reportsRepo(db)
-      .recent(db.clock() - days * DAY, limit)
+      .recent(since, limit)
       .map((r) => ({
         ...reportSummary(r),
         club: { slug: r.clubSlug, name: r.clubName },

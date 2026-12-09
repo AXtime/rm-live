@@ -58,6 +58,8 @@ test('a club’s reports are listed and shown sandboxed, on its own address only
   assert.match(String(html.headers['content-security-policy']), /^sandbox;/);
   assert.match(String(html.headers['content-security-policy']), /default-src 'none'/);
   assert.match(html.body, /NWR results/);
+  const zipped = await nwr.get('/reports/nwrReport1/html', { 'accept-encoding': 'gzip' });
+  assert.equal(zipped.headers['content-encoding'], 'gzip', 'sent as stored');
 
   // Another club's report doesn't exist here; the platform has no club reports.
   assert.equal((await nwr.get('/reports/oregReport1')).status, 404);
@@ -86,6 +88,11 @@ test('the platform lists today’s events, recent reports and active clubs', asy
   const recent = (await platform.get('/live/results?days=7&limit=5')).body.reports;
   assert.deepEqual(recent.map((/** @type {any} */ r) => r.club.slug).sort(), ['nwr', 'oreg']);
   assert.match(recent[0].url, /\/results\/[A-Za-z0-9]+$/);
+
+  // An old report drops out of the week's list but stays in the latest 20.
+  db.prepare("UPDATE reports SET updated_at = 0 WHERE id = 'oregReport1'").run();
+  assert.equal((await platform.get('/live/results?days=7&limit=5')).body.reports.length, 1);
+  assert.equal((await platform.get('/live/results')).body.reports.length, 2);
 
   const clubs = (await platform.get('/live/clubs')).body.clubs;
   assert.deepEqual(

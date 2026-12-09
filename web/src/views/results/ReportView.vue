@@ -3,7 +3,7 @@
      The HTML is RM's, so it is shown in a sandboxed frame and served under a sandbox policy:
      no scripts, no forms, no access to this site (Q-09, SEC-07). -->
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { ApiError } from '../../api/client.js';
 import { getReport, reportHtmlUrl } from '../../api/reports.js';
@@ -11,20 +11,30 @@ import { useSiteStore } from '../../stores/site.js';
 
 const route = useRoute();
 const site = useSiteStore();
-const id = String(route.params.id);
+const id = computed(() => String(route.params.id));
 /** @type {import('vue').Ref<import('../../api/reports.js').ReportSummary | null>} */
 const report = ref(null);
 const status = ref('loading');
 
-onMounted(async () => {
-  try {
-    report.value = (await getReport(id)).report;
-    document.title = `${report.value.name || 'Results'} · ${site.club?.name ?? 'RM Live'}`;
-    status.value = 'ready';
-  } catch (err) {
-    status.value = err instanceof ApiError && err.status === 404 ? 'not-found' : 'error';
-  }
-});
+// The router keeps this view when only the id changes, so load on each id.
+watch(
+  id,
+  async (current) => {
+    status.value = 'loading';
+    report.value = null;
+    try {
+      const loaded = (await getReport(current)).report;
+      if (current !== id.value) return;
+      report.value = loaded;
+      document.title = `${loaded.name || 'Results'} · ${site.club?.name ?? 'RM Live'}`;
+      status.value = 'ready';
+    } catch (err) {
+      if (current !== id.value) return;
+      status.value = err instanceof ApiError && err.status === 404 ? 'not-found' : 'error';
+    }
+  },
+  { immediate: true },
+);
 </script>
 
 <template>
