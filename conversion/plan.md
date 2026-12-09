@@ -73,8 +73,8 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 |---|---|
 | INF-01..10 | L0, done (rebuilt on the new stack; INF-04 hosting, INF-07 analytics dropped, INF-09 replaced by club time zones in L2) |
 | AU-01, AU-09, AU-10, AU-11 | L2 (AU-11 seed replaced by a development seed script) |
-| AU-02, AU-05 | L1 |
-| AU-03 | L1 (open sign-up, now with verification) |
+| AU-02, AU-05 | L1, done (scrypt passwords, sessions bound to one host, login throttle) |
+| AU-03 | L1, done (open sign-up, now with email verification) |
 | AU-04 | Dropped (no social login, Q-06) |
 | AU-06, AU-07, AU-08 | Replaced: L3 Bearer keys, L4 legacy `?cloudkey=`, L1 sessions; no master token (SEC-02) |
 | PB-01..08 | L5 |
@@ -95,13 +95,13 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | CA-01, CA-02, CA-05 | Dropped (D-04) |
 | CA-03 | L6 |
 | CA-04 | L8 |
-| US-01, US-03 | L1 |
+| US-01, US-03 | L1, done (sign-up, profile name, password change and reset) |
 | US-02 | Future (SMS, NR-14) |
 | US-04 | Future (alerts by email or SMS wait for member accounts, NR-14) |
 | US-05, US-06 | Dropped |
 | AD-01..04, AD-08, AD-09, AD-11..17 | L9 (AD-03 also through L2 registration) |
 | AD-05..07, AD-10 | Dropped (D-04) |
-| EM-01, EM-02, EM-04, EM-05 | L1 mail interface, L2 club emails, L9 bulk email |
+| EM-01, EM-02, EM-04, EM-05 | L1 mail interface (done: Amazon SES, a development outbox in `data/mail`), L2 club emails, L9 bulk email |
 | EM-06 | Future (SMS, NR-14) |
 | EM-03, EM-07 | Dropped |
 | SO-01..05 | L3 (new stream names), L4 maps RM 2.3 updates onto them |

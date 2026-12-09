@@ -18,6 +18,14 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  *   `localhost` in development (browsers resolve `*.localhost` to this machine).
  * @property {boolean} trustProxy True behind a reverse proxy on this machine (Caddy), so the
  *   client address and host come from its forwarded headers.
+ * @property {'http'|'https'} publicScheme How browsers reach the site; `https` also makes the
+ *   session cookie Secure.
+ * @property {number} publicPort The port in links sent by email; 0 for the scheme's default
+ *   (production), 5173 under `npm run dev`.
+ * @property {'log'|'ses'} mailTransport `log` writes mail to `<dataDir>/mail/` (development);
+ *   `ses` sends through Amazon SES (production).
+ * @property {string} mailFrom The From address.
+ * @property {string} sesRegion The AWS region of the SES account.
  */
 
 /** Values written to a new config file on first run. The data dir is never stored in the file. */
@@ -27,6 +35,11 @@ export const DEFAULTS = Object.freeze({
   logLevel: 'info',
   baseDomain: 'localhost',
   trustProxy: false,
+  publicScheme: 'http',
+  publicPort: 0,
+  mailTransport: 'log',
+  mailFrom: 'RM Live <no-reply@axti.me>',
+  sesRegion: 'us-west-2',
 });
 
 const PortSchema = v.pipe(
@@ -51,6 +64,13 @@ const FileSchema = v.object({
   logLevel: v.optional(v.picklist(LOG_LEVELS, `must be one of ${LOG_LEVELS.join(', ')}`)),
   baseDomain: v.optional(DomainSchema),
   trustProxy: v.optional(v.boolean('must be true or false')),
+  publicScheme: v.optional(v.picklist(['http', 'https'], 'must be http or https')),
+  publicPort: v.optional(PortSchema),
+  mailTransport: v.optional(v.picklist(['log', 'ses'], 'must be log or ses')),
+  mailFrom: v.optional(v.pipe(v.string('must be text'), v.trim(), v.nonEmpty('must not be empty'))),
+  sesRegion: v.optional(
+    v.pipe(v.string('must be text'), v.regex(/^[a-z]{2}(-[a-z]+)+-\d$/, 'must be an AWS region')),
+  ),
 });
 
 /** Environment variable for each setting. */
@@ -60,6 +80,11 @@ const ENV_NAMES = {
   logLevel: 'RMLIVE_LOG_LEVEL',
   baseDomain: 'RMLIVE_BASE_DOMAIN',
   trustProxy: 'RMLIVE_TRUST_PROXY',
+  publicScheme: 'RMLIVE_PUBLIC_SCHEME',
+  publicPort: 'RMLIVE_PUBLIC_PORT',
+  mailTransport: 'RMLIVE_MAIL_TRANSPORT',
+  mailFrom: 'RMLIVE_MAIL_FROM',
+  sesRegion: 'RMLIVE_SES_REGION',
 };
 
 /** Thrown for any config problem; the message is written for the person running the server. */
@@ -104,8 +129,9 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
   for (const [key, name] of Object.entries(ENV_NAMES)) {
     const value = env[name];
     if (value === undefined || value === '') continue;
-    if (key === 'port') fromEnv.port = /^\d+$/.test(value) ? Number(value) : value;
-    else if (key === 'trustProxy') {
+    if (key === 'port' || key === 'publicPort') {
+      fromEnv[key] = /^\d+$/.test(value) ? Number(value) : value;
+    } else if (key === 'trustProxy') {
       fromEnv.trustProxy =
         value === 'true' || value === '1'
           ? true

@@ -27,6 +27,11 @@ test('the config file overrides defaults and env vars override the file', (t) =>
     logLevel: 'warn',
     baseDomain: 'axti.me',
     trustProxy: true,
+    publicScheme: 'http',
+    publicPort: 0,
+    mailTransport: 'log',
+    mailFrom: 'RM Live <no-reply@axti.me>',
+    sesRegion: 'us-west-2',
     dataDir,
   });
   assert.deepEqual(
@@ -38,6 +43,10 @@ test('the config file overrides defaults and env vars override the file', (t) =>
         RMLIVE_LOG_LEVEL: 'debug',
         RMLIVE_BASE_DOMAIN: 'staging.axti.me',
         RMLIVE_TRUST_PROXY: '0',
+        RMLIVE_PUBLIC_SCHEME: 'https',
+        RMLIVE_PUBLIC_PORT: '8443',
+        RMLIVE_MAIL_TRANSPORT: 'ses',
+        RMLIVE_SES_REGION: 'us-east-1',
       },
     }),
     {
@@ -46,6 +55,11 @@ test('the config file overrides defaults and env vars override the file', (t) =>
       logLevel: 'debug',
       baseDomain: 'staging.axti.me',
       trustProxy: false,
+      publicScheme: 'https',
+      publicPort: 8443,
+      mailTransport: 'ses',
+      mailFrom: 'RM Live <no-reply@axti.me>',
+      sesRegion: 'us-east-1',
       dataDir,
     },
   );

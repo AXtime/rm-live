@@ -4,10 +4,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import compression from 'compression';
 import express from 'express';
+import { authRouter } from './api/auth.js';
 import { errorBody, HttpError } from './api/errors.js';
 import { healthRouter } from './api/health.js';
 import { siteRouter } from './api/site.js';
 import { requireJsonWrites } from './api/validate.js';
+import { loadSession, requireSameOrigin } from './auth/middleware.js';
+import { createRateLimiter } from './auth/rateLimit.js';
+import { createLoginThrottle } from './auth/throttle.js';
 import { tenantFromHost } from './tenant/host.js';
 
 /** Where `npm run build` puts the web app. */
@@ -35,6 +39,11 @@ const CONTENT_SECURITY_POLICY = [
  * @param {string} deps.version
  * @param {string} deps.baseDomain Clubs are served at `<slug>.<baseDomain>`.
  * @param {boolean} [deps.trustProxy] Behind Caddy on the same machine.
+ * @param {'http' | 'https'} [deps.publicScheme] How browsers reach the site.
+ * @param {number} [deps.publicPort] Port in emailed links; 0 for the scheme's default.
+ * @param {import('./db/sqlite.js').Db} [deps.db] Without it, only health, site and static files
+ *   are served (for tests of the HTTP plumbing).
+ * @param {import('./mail/mailer.js').Mailer} [deps.mailer] Needed with `db`.
  * @param {() => number} [deps.clock] Epoch ms.
  * @param {() => import('./api/health.js').DbInfo | null} [deps.getDbInfo]
  * @param {(slug: string) => import('./tenant/host.js').TenantClub | null} [deps.findClub]
@@ -49,6 +58,10 @@ export function createApp({
   version,
   baseDomain,
   trustProxy = false,
+  publicScheme = 'http',
+  publicPort = 0,
+  db,
+  mailer,
   clock = Date.now,
   getDbInfo = () => null,
   findClub = () => null,
@@ -78,6 +91,29 @@ export function createApp({
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
   api.use(siteRouter());
+  if (db) {
+    if (!mailer) throw new Error('createApp needs a mailer with a database');
+    const secure = publicScheme === 'https';
+    const port = publicPort ? `:${publicPort}` : '';
+    /** @param {string} path */
+    const platformUrl = (path) => `${publicScheme}://live.${baseDomain}${port}${path}`;
+    api.use(requireSameOrigin);
+    api.use(loadSession(db, { secure }));
+    api.use(
+      authRouter({
+        db,
+        mailer,
+        platformUrl,
+        secure,
+        loginThrottle: createLoginThrottle({ clock }),
+        mailLimits: {
+          byIp: createRateLimiter({ limit: 20, windowMs: 60 * 60 * 1000, clock }),
+          byEmail: createRateLimiter({ limit: 5, windowMs: 60 * 60 * 1000, clock }),
+        },
+        log,
+      }),
+    );
+  }
   mountApi?.(api);
   app.use('/api/v1', api);
 

@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 import { createRouter, createWebHistory } from 'vue-router';
+import { useAuthStore } from './stores/auth.js';
 
 /**
  * One build serves the platform (live.axti.me) and every club (<slug>.axti.me). The home route
  * shows the page for whichever site this is; club and platform routes are added by later chunks.
+ * `meta.auth`: 'required' sends a logged-out visitor to the login page; 'guest' sends a logged-in
+ * one to their account.
  * @type {import('vue-router').RouteRecordRaw[]}
  */
 export const routes = [
@@ -14,6 +17,42 @@ export const routes = [
     meta: { layout: 'public' },
   },
   {
+    path: '/login',
+    name: 'login',
+    component: () => import('./views/auth/LoginView.vue'),
+    meta: { layout: 'public', auth: 'guest', title: 'Log in' },
+  },
+  {
+    path: '/signup',
+    name: 'signup',
+    component: () => import('./views/auth/SignupView.vue'),
+    meta: { layout: 'public', auth: 'guest', title: 'Create an account' },
+  },
+  {
+    path: '/verify',
+    name: 'verify-email',
+    component: () => import('./views/auth/VerifyView.vue'),
+    meta: { layout: 'public', title: 'Confirm your email' },
+  },
+  {
+    path: '/forgot-password',
+    name: 'forgot-password',
+    component: () => import('./views/auth/ForgotPasswordView.vue'),
+    meta: { layout: 'public', auth: 'guest', title: 'Reset your password' },
+  },
+  {
+    path: '/reset-password',
+    name: 'reset-password',
+    component: () => import('./views/auth/ResetPasswordView.vue'),
+    meta: { layout: 'public', title: 'Choose a new password' },
+  },
+  {
+    path: '/account',
+    name: 'account',
+    component: () => import('./views/auth/AccountView.vue'),
+    meta: { layout: 'public', auth: 'required', title: 'Your account' },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('./views/NotFoundView.vue'),
@@ -21,4 +60,31 @@ export const routes = [
   },
 ];
 
+/**
+ * Where to go after logging in: only a path on this site, never another origin.
+ * @param {unknown} next The `next` query value.
+ * @returns {string}
+ */
+export function safeNext(next) {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//')) return '/account';
+  if (next.includes('\\')) return '/account';
+  return next;
+}
+
 export const router = createRouter({ history: createWebHistory(), routes });
+
+router.beforeEach(async (to) => {
+  if (!to.meta.auth) return true;
+  const auth = useAuthStore();
+  await auth.ensureLoaded();
+  if (to.meta.auth === 'required' && !auth.loggedIn) {
+    return { name: 'login', query: { next: to.fullPath } };
+  }
+  if (to.meta.auth === 'guest' && auth.loggedIn) return { name: 'account' };
+  return true;
+});
+
+router.afterEach((to) => {
+  const title = typeof to.meta.title === 'string' ? to.meta.title : '';
+  document.title = title ? `${title} · RM Live` : 'RM Live';
+});

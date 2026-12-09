@@ -1,9 +1,11 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
 <script setup>
+import { useAuthStore } from '../stores/auth.js';
 import { useSiteStore } from '../stores/site.js';
 import ThemeMenu from './ThemeMenu.vue';
 
 const site = useSiteStore();
+const auth = useAuthStore();
 </script>
 
 <template>
@@ -20,6 +22,10 @@ const site = useSiteStore();
     </div>
     <div class="app-header-end">
       <slot />
+      <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link" data-testid="header-account">
+        {{ auth.user?.name || 'Account' }}
+      </RouterLink>
+      <RouterLink v-else to="/login" class="btn btn-link" data-testid="header-login">Log in</RouterLink>
       <ThemeMenu />
     </div>
   </header>
