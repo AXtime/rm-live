@@ -1,17 +1,22 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- A club's events, newest first, with today's on top (PB-04, PB-05). Each opens its live
-     results, which stay as the final results after the event. -->
+<!-- A club's events, newest first, with today's on top (PB-04, PB-05), and its latest posted
+     results sheets. Each event opens its live results, which stay as the final results. -->
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { listEvents } from '../api/events.js';
+import { listReports } from '../api/reports.js';
 
 /** @type {import('vue').Ref<import('../api/events.js').EventSummary[]>} */
 const events = ref([]);
+/** @type {import('vue').Ref<import('../api/reports.js').ReportSummary[]>} */
+const reports = ref([]);
 const status = ref('loading');
 
 onMounted(async () => {
   try {
-    events.value = (await listEvents(100)).events;
+    const [e, r] = await Promise.all([listEvents(100), listReports(5)]);
+    events.value = e.events;
+    reports.value = r.reports;
     status.value = 'ready';
   } catch {
     status.value = 'error';
@@ -50,6 +55,18 @@ const longDate = (date) =>
           <strong>{{ label(e) }}</strong>
           <span class="muted">{{ e.locationName }}</span>
         </RouterLink>
+      </section>
+      <section v-if="reports.length" class="stack" aria-labelledby="posted">
+        <h2 id="posted">Posted results</h2>
+        <ul class="event-list">
+          <li v-for="r in reports" :key="r.id">
+            <RouterLink class="card event-tile" :to="`/results/${r.id}`">
+              <strong>{{ r.name || `${r.season} #${r.eventNumber}` }}</strong>
+              <span v-if="r.eventDate" class="muted">{{ longDate(r.eventDate) }}</span>
+            </RouterLink>
+          </li>
+        </ul>
+        <p><RouterLink to="/results">All posted results</RouterLink></p>
       </section>
       <section class="stack" aria-labelledby="events">
         <h2 id="events">Events</h2>

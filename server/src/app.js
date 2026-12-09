@@ -11,6 +11,8 @@ import { errorBody, HttpError } from './api/errors.js';
 import { eventsRouter } from './api/events.js';
 import { healthRouter } from './api/health.js';
 import { ingestBodyParser, ingestRouter } from './api/ingest.js';
+import { liveRouter } from './api/live.js';
+import { reportsRouter } from './api/reports.js';
 import { rm2Router } from './api/rm2.js';
 import { siteRouter } from './api/site.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
@@ -30,8 +32,8 @@ export const DEFAULT_WEB_DIST = fileURLToPath(new URL('../../web/dist', import.m
 
 // Only our own origin: the web app bundles its own fonts and icons and loads nothing from
 // outside hosts. 'self' covers same-origin WebSocket connections for socket.io, and data: images
-// cover small assets that Vite inlines. Posted RM 2.3 reports are served from a separate origin
-// (chunk L5), never under this policy.
+// cover small assets that Vite inlines. Posted RM 2.3 reports are served under their own
+// sandbox policy instead (api/reports.js), in a sandboxed frame.
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "img-src 'self' data:",
@@ -170,6 +172,8 @@ export function createApp({
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, log }));
     api.use(ingestRouter({ db, urls, ingestLimit, hub }));
     api.use(eventsRouter({ db }));
+    api.use(reportsRouter({ db, storage }));
+    api.use(liveRouter({ db, urls }));
   }
   mountApi?.(api);
   app.use('/api/v1', api);

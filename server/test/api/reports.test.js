@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { gzipSync } from 'node:zlib';
+import { dayIn } from '../../src/api/live.js';
+import { clubsRepo } from '../../src/db/repos/clubs.js';
+import { reportsRepo } from '../../src/db/repos/reports.js';
+import { apiClient } from '../helpers/client.js';
+import { addClub, EVENT, rm } from '../helpers/rm.js';
+import { startTestServer } from '../helpers/server.js';
+
+// Posted reports on a club's address (PB-07, PB-08) and the platform's lists (PB-01, PB-02).
+
+async function setup(/** @type {import('node:test').TestContext} */ t) {
+  const server = await startTestServer(t);
+  const db = server.running.db;
+  const storage = server.running.app.locals.storage;
+  const a = addClub(db, 'nwr');
+  const b = addClub(db, 'oreg');
+  server.running.app.locals.directory.refresh();
+  /** @param {number} clubId @param {string} id @param {string} html */
+  const addReport = async (clubId, id, html) => {
+    const storageKey = `reports/${clubId}/${id}.html.gz`;
+    await storage.put(storageKey, gzipSync(html));
+    reportsRepo(db).save({
+      id,
+      clubId,
+      rmEventId: `ev${id}`,
+      name: `Report ${id}`,
+      season: '2027',
+      eventNumber: 3,
+      eventDate: '2027-04-11',
+      storageKey,
+      size: html.length,
+    });
+  };
+  return { ...server, db, a, b, addReport };
+}
+
+test('a club’s reports are listed and shown sandboxed, on its own address only', async (t) => {
+  const { url, a, b, addReport } = await setup(t);
+  await addReport(a.club.id, 'nwrReport1', '<h1>NWR results</h1><script>alert(1)</script>');
+  await addReport(b.club.id, 'oregReport1', '<h1>OREG results</h1>');
+  const nwr = apiClient(url, { host: 'nwr.axti.test' });
+
+  const list = await nwr.get('/reports');
+  assert.deepEqual(
+    list.body.reports.map((/** @type {any} */ r) => [r.id, r.name, r.eventDate]),
+    [['nwrReport1', 'Report nwrReport1', '2027-04-11']],
+  );
+  assert.equal(JSON.stringify(list.body).includes('storage'), false, 'no storage keys');
+  assert.equal((await nwr.get('/reports/nwrReport1')).body.report.eventNumber, 3);
+
+  const html = await nwr.get('/reports/nwrReport1/html');
+  assert.equal(html.status, 200);
+  assert.match(String(html.headers['content-type']), /^text\/html/);
+  assert.match(String(html.headers['content-security-policy']), /^sandbox;/);
+  assert.match(String(html.headers['content-security-policy']), /default-src 'none'/);
+  assert.match(html.body, /NWR results/);
+
+  // Another club's report doesn't exist here; the platform has no club reports.
+  assert.equal((await nwr.get('/reports/oregReport1')).status, 404);
+  assert.equal((await nwr.get('/reports/oregReport1/html')).status, 404);
+  assert.equal((await nwr.get('/reports/..%2Fx/html')).status, 400);
+  assert.equal((await apiClient(url).get('/reports')).status, 404);
+});
+
+test('the platform lists today’s events, recent reports and active clubs', async (t) => {
+  const { url, db, a, b, addReport } = await setup(t);
+  const today = dayIn(Date.now(), a.club.timeZone);
+  const client = rm(url, a.key);
+  await client.full(randomUUID(), 5, [], { ...EVENT, date: today, name: 'Today Points' });
+  await client.full(randomUUID(), 6, [], { ...EVENT, date: '2020-01-01', name: 'Old one' });
+  await addReport(a.club.id, 'nwrReport1', '<h1>x</h1>');
+  await addReport(b.club.id, 'oregReport1', '<h1>y</h1>');
+  const platform = apiClient(url);
+
+  const todays = (await platform.get('/live/today')).body.events;
+  assert.deepEqual(
+    todays.map((/** @type {any} */ e) => [e.club.slug, e.name]),
+    [['nwr', 'Today Points']],
+  );
+  assert.match(todays[0].url, /^http:\/\/nwr\.axti\.test(:\d+)?\/e\/[a-z0-9-]+$/);
+
+  const recent = (await platform.get('/live/results?days=7&limit=5')).body.reports;
+  assert.deepEqual(recent.map((/** @type {any} */ r) => r.club.slug).sort(), ['nwr', 'oreg']);
+  assert.match(recent[0].url, /\/results\/[A-Za-z0-9]+$/);
+
+  const clubs = (await platform.get('/live/clubs')).body.clubs;
+  assert.deepEqual(
+    clubs.map((/** @type {any} */ c) => c.slug),
+    ['nwr', 'oreg'],
+  );
+
+  // A suspended club drops out of every list.
+  clubsRepo(db).setStatus(b.club.id, 'suspended');
+  assert.deepEqual(
+    (await platform.get('/live/results')).body.reports.map((/** @type {any} */ r) => r.club.slug),
+    ['nwr'],
+  );
+  assert.deepEqual(
+    (await platform.get('/live/clubs')).body.clubs.map((/** @type {any} */ c) => c.slug),
+    ['nwr'],
+  );
+  assert.equal((await apiClient(url, { host: 'nwr.axti.test' }).get('/live/today')).status, 404);
+});
