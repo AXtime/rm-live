@@ -19,7 +19,10 @@ async function verifiedUser(url, sent, email = EMAIL) {
     (await api.post('/auth/signup', { name: 'Pat', email, password: PASSWORD })).status,
     202,
   );
-  const res = await api.post('/auth/verify', { token: tokenFromMail(sent, email, '/verify') });
+  const res = await api.post('/auth/verify', {
+    token: tokenFromMail(sent, email, '/verify'),
+    password: PASSWORD,
+  });
   assert.equal(res.status, 200);
   return api;
 }
@@ -39,7 +42,10 @@ test('sign up sends a verification link; following it verifies and logs in', asy
   assert.equal(sent[0].to, EMAIL);
   assert.match(sent[0].text, /http:\/\/live\.axti\.test\/verify\?token=/);
 
-  const verify = await api.post('/auth/verify', { token: tokenFromMail(sent, EMAIL, '/verify') });
+  const verify = await api.post('/auth/verify', {
+    token: tokenFromMail(sent, EMAIL, '/verify'),
+    password: PASSWORD,
+  });
   assert.equal(verify.status, 200);
   assert.deepEqual(verify.body, {
     user: { id: 1, email: EMAIL, name: 'Pat', emailVerified: true, isSiteAdmin: false },
@@ -53,6 +59,7 @@ test('sign up sends a verification link; following it verifies and logs in', asy
   // The link works once.
   const again = await apiClient(url).post('/auth/verify', {
     token: tokenFromMail(sent, EMAIL, '/verify'),
+    password: PASSWORD,
   });
   assert.equal(again.status, 400);
 });
@@ -91,6 +98,7 @@ test('invalid sign-up and login bodies get 400 with field messages', async (t) =
   assert.ok(login.body.error.fields.password);
   const verify = await api.post('/auth/verify', { token: 'abc' });
   assert.equal(verify.status, 400);
+  assert.deepEqual(Object.keys(verify.body.error.fields).sort(), ['password', 'token']);
 });
 
 test('login: wrong password and unknown email get the same 401; logout ends the session', async (t) => {
@@ -129,8 +137,14 @@ test('an unverified account can log in and ask for the link again', async (t) =>
   const second = tokenFromMail(sent, EMAIL, '/verify');
   assert.notEqual(second, first);
   // A new link replaces the old one.
-  assert.equal((await apiClient(url).post('/auth/verify', { token: first })).status, 400);
-  assert.equal((await apiClient(url).post('/auth/verify', { token: second })).status, 200);
+  assert.equal(
+    (await apiClient(url).post('/auth/verify', { token: first, password: PASSWORD })).status,
+    400,
+  );
+  assert.equal(
+    (await apiClient(url).post('/auth/verify', { token: second, password: PASSWORD })).status,
+    200,
+  );
   assert.equal((await apiClient(url).post('/auth/verify/resend')).status, 401);
 });
 
@@ -208,6 +222,7 @@ test('an expired link is refused', async (t) => {
   running.db.prepare('UPDATE email_tokens SET expires_at = 1').run();
   const res = await apiClient(url).post('/auth/verify', {
     token: tokenFromMail(sent, EMAIL, '/verify'),
+    password: PASSWORD,
   });
   assert.equal(res.status, 400);
   assert.match(res.body.error.message, /expired/);
@@ -282,7 +297,10 @@ test('over https the cookie is Secure and __Host- prefixed', async (t) => {
   const api = apiClient(url);
   await api.post('/auth/signup', { name: 'Pat', email: EMAIL, password: PASSWORD });
   assert.match(sent[0].text, /https:\/\/live\.axti\.test\/verify/);
-  const res = await api.post('/auth/verify', { token: tokenFromMail(sent, EMAIL, '/verify') });
+  const res = await api.post('/auth/verify', {
+    token: tokenFromMail(sent, EMAIL, '/verify'),
+    password: PASSWORD,
+  });
   assert.match(
     String(res.headers['set-cookie']),
     /^__Host-rml_sid=.+; Path=\/; HttpOnly; SameSite=Lax; Secure; Max-Age=\d+$/,
@@ -299,4 +317,76 @@ test('a disabled account is logged out and cannot log in', async (t) => {
     (await apiClient(url).post('/auth/login', { email: EMAIL, password: PASSWORD })).status,
     401,
   );
+});
+
+test('the verification link needs the account password, and stays usable after a wrong one', async (t) => {
+  const { url, sent } = await startTestServer(t);
+  await apiClient(url).post('/auth/signup', { name: 'Pat', email: EMAIL, password: PASSWORD });
+  const token = tokenFromMail(sent, EMAIL, '/verify');
+  const wrong = await apiClient(url).post('/auth/verify', { token, password: 'not the one!' });
+  assert.equal(wrong.status, 400);
+  assert.ok(wrong.body.error.fields.password);
+  assert.equal(
+    (await apiClient(url).post('/auth/verify', { token, password: PASSWORD })).status,
+    200,
+  );
+});
+
+test('someone who signs up with another person’s address cannot keep the account', async (t) => {
+  const { url, sent } = await startTestServer(t);
+  const attacker = apiClient(url);
+  const attackerPassword = 'the attacker password';
+  await attacker.post('/auth/signup', {
+    name: 'Not Pat',
+    email: EMAIL,
+    password: attackerPassword,
+  });
+  const attackersLink = tokenFromMail(sent, EMAIL, '/verify');
+  assert.equal(
+    (await attacker.post('/auth/login', { email: EMAIL, password: attackerPassword })).status,
+    200,
+  );
+
+  // The owner signs up too: their password isn't taken from the form, they get a link instead.
+  const owner = apiClient(url);
+  assert.equal(
+    (await owner.post('/auth/signup', { name: 'Pat', email: EMAIL, password: PASSWORD })).status,
+    202,
+  );
+  assert.match(sent.at(-1)?.subject ?? '', /Finish setting up/);
+  assert.doesNotMatch(sent.at(-1)?.text ?? '', /Not Pat/);
+  const finish = await owner.post('/auth/password-reset/confirm', {
+    token: tokenFromMail(sent, EMAIL, '/reset-password'),
+    password: PASSWORD,
+  });
+  assert.equal(finish.status, 200);
+  assert.equal(finish.body.user.emailVerified, true);
+
+  // The attacker's session, password and verification link are all gone.
+  assert.deepEqual((await attacker.get('/auth/me')).body, { user: null });
+  assert.equal(
+    (await apiClient(url).post('/auth/login', { email: EMAIL, password: attackerPassword })).status,
+    401,
+  );
+  const old = await apiClient(url).post('/auth/verify', {
+    token: attackersLink,
+    password: attackerPassword,
+  });
+  assert.equal(old.status, 400);
+});
+
+test('changing the password cancels reset links sent before', async (t) => {
+  const { url, sent } = await startTestServer(t);
+  const api = await verifiedUser(url, sent);
+  await apiClient(url).post('/auth/password-reset', { email: EMAIL });
+  const token = tokenFromMail(sent, EMAIL, '/reset-password');
+  await api.post('/auth/password', {
+    currentPassword: PASSWORD,
+    newPassword: 'a changed password',
+  });
+  const res = await apiClient(url).post('/auth/password-reset/confirm', {
+    token,
+    password: 'the thief password',
+  });
+  assert.equal(res.status, 400);
 });

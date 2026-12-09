@@ -14,8 +14,8 @@ import {
   ResetConfirmSchema,
   ResetRequestSchema,
   SignupSchema,
-  TokenBodySchema,
   UpdateMeSchema,
+  VerifySchema,
 } from './schemas/auth.js';
 import { parseBody } from './validate.js';
 
@@ -121,6 +121,18 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
     }
   }
 
+  /**
+   * Send without waiting, for answers that must look the same whether or not an account exists:
+   * waiting for the mail service (or its failure) would show which addresses are registered.
+   * @param {string} to
+   * @param {{ subject: string, text: string }} mail
+   */
+  function sendInBackground(to, mail) {
+    mailer.send({ to, ...mail }).catch((err) => {
+      log.error('Sending mail failed', { err, subject: mail.subject });
+    });
+  }
+
   /** @param {import('../db/repos/users.js').User} user */
   async function sendVerification(user) {
     const token = issueToken(user, 'verify');
@@ -158,11 +170,21 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
       const user = db.transaction(
         () => users.getByEmail(email) ?? users.insert({ email, name, passwordHash: hash }),
       );
-      await sendVerification(user);
+      const token = issueToken(user, 'verify');
+      sendInBackground(
+        user.email,
+        templates.verifyEmail({ name: user.name, link: platformUrl(`/verify?token=${token}`) }),
+      );
     } else if (existing.emailVerifiedAt == null && !existing.disabled) {
-      await sendVerification(existing);
+      // Someone already started an account with this address, maybe not its owner. The password
+      // sent now is not used: the owner finishes by choosing one through a link only they get.
+      const token = issueToken(existing, 'reset');
+      sendInBackground(
+        existing.email,
+        templates.finishSignup({ link: platformUrl(`/reset-password?token=${token}`) }),
+      );
     } else if (!existing.disabled) {
-      await sendMail(
+      sendInBackground(
         existing.email,
         templates.alreadyRegistered({
           name: existing.name,
@@ -174,11 +196,29 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
     res.status(202).json({ ok: true });
   });
 
-  router.post('/auth/verify', (req, res) => {
-    const { token } = parseBody(TokenBodySchema, req.body);
+  // Following the link takes the account's password too, so whoever set the password and
+  // whoever reads the mailbox are the same person: someone who signed up with another person's
+  // address can't have that person verify the account for them.
+  router.post('/auth/verify', async (req, res) => {
+    const { token, password } = parseBody(VerifySchema, req.body);
     const found = validToken(token, 'verify');
-    if (!found || !tokens.markUsed(found.row.id)) throw new HttpError('validation', BAD_LINK);
-    users.markEmailVerified(found.user.id);
+    if (!found) throw new HttpError('validation', BAD_LINK);
+    const stored = users.getPasswordHash(found.user.id);
+    if (!stored || !(await verifyPassword(password, stored))) {
+      throw new HttpError('validation', 'Please check the highlighted fields', {
+        fields: {
+          password: 'That isn’t the password for this account. Forgot it? Reset it instead.',
+        },
+      });
+    }
+    db.transaction(() => {
+      // Checked again after the password check: the link may have been used meanwhile.
+      if (users.getPasswordHash(found.user.id) !== stored || !tokens.markUsed(found.row.id)) {
+        throw new HttpError('validation', BAD_LINK);
+      }
+      users.markEmailVerified(found.user.id);
+      sessions.destroyForUser(found.user.id);
+    });
     startSession(req, res, found.user.id);
   });
 
@@ -214,12 +254,23 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
         log.info('Failed login', { ip: req.ip });
         throw new HttpError('unauthorized', BAD_LOGIN);
       }
-      loginThrottle.succeed(key);
+      let current = stored;
       if (needsRehash(stored)) {
         const rehash = await hashPassword(password);
         // Only if nobody changed the password while this one was hashing.
-        if (users.getPasswordHash(user.id) === stored) users.setPasswordHash(user.id, rehash);
+        if (users.getPasswordHash(user.id) === stored) {
+          users.setPasswordHash(user.id, rehash);
+          current = rehash;
+        }
       }
+      // The password may have been reset or changed, or the account disabled, while this login
+      // was checking it: then the old password must not open a new session.
+      const now = users.getById(user.id);
+      if (!now || now.disabled || users.getPasswordHash(user.id) !== current) {
+        loginThrottle.fail(key);
+        throw new HttpError('unauthorized', BAD_LOGIN);
+      }
+      loginThrottle.succeed(key);
       startSession(req, res, user.id);
     } finally {
       loginThrottle.release(key);
@@ -252,7 +303,7 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
     const user = users.getByEmail(email);
     if (user && !user.disabled) {
       const token = issueToken(user, 'reset');
-      await sendMail(
+      sendInBackground(
         user.email,
         templates.resetPassword({
           name: user.name,
@@ -272,8 +323,9 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
       const found = validToken(token, 'reset');
       if (!found || !tokens.markUsed(found.row.id)) throw new HttpError('validation', BAD_LINK);
       users.setPasswordHash(found.user.id, hash);
-      // Following the link proves the address too.
+      // Following the link proves the address too. Older links that could log in go.
       users.markEmailVerified(found.user.id);
+      tokens.removeUnused(found.user.id, 'verify');
       sessions.destroyForUser(found.user.id);
       return found.user.id;
     });
@@ -298,6 +350,9 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
         );
       }
       users.setPasswordHash(auth.user.id, hash);
+      // Links sent before the change can't set or use a password any more.
+      tokens.removeUnused(auth.user.id, 'verify');
+      tokens.removeUnused(auth.user.id, 'reset');
       // Everyone else using the old password is logged out; this browser stays logged in.
       sessions.destroyOthersForUser(auth.user.id, auth.session.id);
     });

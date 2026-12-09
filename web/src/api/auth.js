@@ -10,8 +10,8 @@ import { get, patch, post } from './client.js';
 export const fetchMe = () => get('/auth/me');
 /** @param {{ name: string, email: string, password: string }} body */
 export const signup = (body) => post('/auth/signup', body);
-/** @param {string} token @returns {Promise<Me>} */
-export const verifyEmail = (token) => post('/auth/verify', { token });
+/** @param {{ token: string, password: string }} body @returns {Promise<Me>} */
+export const verifyEmail = (body) => post('/auth/verify', body);
 export const resendVerification = () => post('/auth/verify/resend');
 /** @param {{ email: string, password: string }} body @returns {Promise<Me>} */
 export const login = (body) => post('/auth/login', body);
