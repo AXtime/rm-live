@@ -68,8 +68,9 @@ export function applyIngest(db, clubId, body) {
         });
       } else if (event.epoch !== body.epoch) {
         events.restart(event.id, body.epoch);
-      } else if (snapshotId < event.maxMark) {
-        // An older snapshot that arrived late; newer changes already came.
+      } else if (snapshotId < event.maxMark || snapshotId === events.snapshotMark(event.id)) {
+        // An older snapshot that arrived late (newer changes already came), or a retry of the
+        // snapshot already applied: nothing changes, so viewers aren't told to reload.
         outcomes.push({
           liveId: sent.liveId,
           pathId: event.pathId,
@@ -112,8 +113,9 @@ export function applyIngest(db, clubId, body) {
       continue;
     }
     const current = event;
-    /** @type {Update['rows']} */
-    const changed = [];
+    /** Changed rows, the latest change of each, by `kind:id` (a Map keeps it linear). */
+    /** @type {Map<string, Update['rows'][number]>} */
+    const changed = new Map();
     /** @type {Record<string, unknown> | null} */
     let eventFields = null;
     let removedNow = false;
@@ -130,15 +132,15 @@ export function applyIngest(db, clubId, body) {
         eventFields = change.deleted ? null : change.data;
       } else {
         const id = change.kind === 'stats' ? 0 : change.rowId;
-        // Only the latest change to a row matters to viewers.
-        const at = changed.findIndex((r) => r.kind === change.kind && r.id === id);
-        if (at !== -1) changed.splice(at, 1);
-        changed.push({ kind: change.kind, id, data: change.deleted ? null : change.data });
+        // Only the latest change to a row matters to viewers: it moves to the end.
+        const key = `${change.kind}:${id}`;
+        changed.delete(key);
+        changed.set(key, { kind: change.kind, id, data: change.deleted ? null : change.data });
       }
     }
     const highest = Math.max(0, ...sent.changes.map((c) => c.id));
     events.raiseMaxMark(current.id, highest);
-    const touched = changed.length > 0 || eventFields !== null || removedNow;
+    const touched = changed.size > 0 || eventFields !== null || removedNow;
     const seq = touched ? events.bumpSeq(current.id) : current.seq;
     outcomes.push({
       liveId: sent.liveId,
@@ -154,7 +156,7 @@ export function applyIngest(db, clubId, body) {
             full: false,
             removed: removedNow,
             event: eventFields,
-            rows: changed,
+            rows: [...changed.values()],
           }
         : null,
     });

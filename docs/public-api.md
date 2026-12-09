@@ -28,6 +28,10 @@ Connect on the club's own address; any other host is refused with `not_found`. S
   - `event` holds new event fields when they changed, or null.
   - `rows` is `[{ kind: 'participant' | 'run' | 'stats', id, data }]`, with `data` null when the row was removed. Only the latest change to each row is included.
 
-**How a page stays correct:** load the event over HTTP, which gives `seq`. Then join and apply updates in order. If an update's `seq` isn't the last one plus one, or `full` is true, or the socket reconnected, load the event again. Ignore updates whose `seq` is at or below the one you have.
+**How a page stays correct:**
+1. Load the event over HTTP, which gives `seq`, and join. The join's answer also has `seq`: the event's update number when you joined. If it is higher than the snapshot's, an update was sent before you joined and won't be sent again, so load the event again.
+2. Apply updates in order. Ignore updates whose `seq` is at or below the one you have. If an update's `seq` isn't the last one plus one, or `full` is true, load the event again.
+3. After a reconnect, join again and compare its `seq` the same way.
+4. A snapshot whose `seq` is below the highest `seq` you've seen (from an update or a join) is already out of date: load again. A join answered `not_found` means the event was removed.
 
 The car queue is the runs with `status: 'Q'`, in run order.
