@@ -9,6 +9,9 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 - L2b clubs and people (pages): register a club with a live web-address check and suggestions, your clubs on the account page with a Manage link that carries the login to the club's address, invitation pages (accept with your account or create one), the club's admin page (people and roles, invitations, club key shown once, history) and the site admin's approval queue.
 - L2a clubs and people (server): register a club on the platform with a slug check and suggestions; a duplicate check refuses clear matches and sends near matches (and sanctioning-body names) to the site admin's approval queue. Memberships with Admin and Manager roles, email invitations (7 days, single use, for the invited address only), role changes and removal with at least one Admin always kept, an audit log, and an email to every Admin on each change. Club keys are random, shown once, stored as SHA-256 and replaced on rotation. A one-minute link carries a login from the platform to a club's subdomain.
 
+### Fixed
+- Review fixes for L2a, L2b and L3a: revoking sessions also cancels login handoffs; demoted Admins and withdrawn invitations are emailed; accepting an invitation as a new account is rate limited; ingest checks the key before reading the body, counts the bytes actually received, and treats a whole-event send as covering rows it left out; several club page fixes (key copy state, links in emails, UTC, address suggestions).
+
 ### Changed
 - **License: AGPL-3.0-only** (was GPL-3.0-only), like RM 3. Every page's footer links to the running version's source (`sourceUrl`, `RMLIVE_SOURCE_URL`), and `GET /api/v1/site` returns it. Contributions need a DCO sign-off (CONTRIBUTING.md).
 - `conversion/sync-protocol.md` now matches RM's copy: an `epoch` per install, full sends compared by snapshot id, removal marks, no `queue` kind.
