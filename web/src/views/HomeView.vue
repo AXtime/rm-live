@@ -1,6 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- The home page for whichever site this is. Real content arrives with chunk L5. -->
+<!-- The home page for whichever site this is: a club's events on its address. The platform's
+     home (today's events from every club, the club list) comes in L5b. -->
 <script setup>
+import ClubEvents from '../components/ClubEvents.vue';
 import { useSiteStore } from '../stores/site.js';
 
 const site = useSiteStore();
@@ -10,7 +12,7 @@ const site = useSiteStore();
   <section class="readable stack" data-testid="home">
     <template v-if="site.kind === 'club' && site.club">
       <h1>{{ site.club.name }}</h1>
-      <p class="muted">Live and posted results for {{ site.club.name }} will appear here.</p>
+      <ClubEvents />
     </template>
     <template v-else-if="site.kind === 'no-club'">
       <h1>No club uses this name yet</h1>
