@@ -106,7 +106,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | EM-03, EM-07 | Dropped |
 | SO-01..05 | L3 (new stream names), L4 maps RM 2.3 updates onto them |
 | SO-06..08 | Dropped |
-| NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails; L2b adds the pages |
+| NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) and L2b (pages) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails |
 | NR-08..11, NR-13, NR-14 | Future |
 
 ## Defaults used where Chris hasn't decided

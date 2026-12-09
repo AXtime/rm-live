@@ -4,11 +4,14 @@ import { reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { changePassword, resendVerification, updateMe } from '../../api/auth.js';
 import FormField from '../../components/FormField.vue';
+import MyClubs from '../../components/MyClubs.vue';
 import PageHeader from '../../components/PageHeader.vue';
 import { useForm } from '../../composables/useForm.js';
 import { useAuthStore } from '../../stores/auth.js';
+import { useSiteStore } from '../../stores/site.js';
 
 const auth = useAuthStore();
+const site = useSiteStore();
 const router = useRouter();
 
 const name = ref(auth.user?.name ?? '');
@@ -68,6 +71,11 @@ async function logout() {
         Send the link again
       </button>
     </div>
+
+    <MyClubs v-if="site.kind === 'platform' && auth.user?.emailVerified" />
+    <p v-else-if="site.kind === 'club'">
+      <RouterLink to="/admin">Manage {{ site.club?.name }}</RouterLink>
+    </p>
 
     <form class="form card" novalidate @submit.prevent="saveName">
       <h2>Name</h2>

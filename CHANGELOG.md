@@ -5,6 +5,7 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
+- L2b clubs and people (pages): register a club with a live web-address check and suggestions, your clubs on the account page with a Manage link that carries the login to the club's address, invitation pages (accept with your account or create one), the club's admin page (people and roles, invitations, club key shown once, history) and the site admin's approval queue.
 - L2a clubs and people (server): register a club on the platform with a slug check and suggestions; a duplicate check refuses clear matches and sends near matches (and sanctioning-body names) to the site admin's approval queue. Memberships with Admin and Manager roles, email invitations (7 days, single use, for the invited address only), role changes and removal with at least one Admin always kept, an audit log, and an email to every Admin on each change. Club keys are random, shown once, stored as SHA-256 and replaced on rotation. A one-minute link carries a login from the platform to a club's subdomain.
 
 ### Changed
