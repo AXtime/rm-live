@@ -48,7 +48,7 @@ const tooLarge = () => new HttpError('validation', 'Request body is too large', 
  * @param {number} max
  * @returns {Promise<Buffer>}
  */
-function readBody(req, max) {
+export function readBody(req, max) {
   return new Promise((resolve, reject) => {
     if (Number(req.headers['content-length'] ?? 0) > max) {
       reject(tooLarge());

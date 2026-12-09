@@ -5,7 +5,7 @@ import { createSessionStarter } from '../auth/login.js';
 import { authOf, mustAuth, requestHost, requireAuth } from '../auth/middleware.js';
 import { hashPassword } from '../auth/password.js';
 import { newToken, sessionStore, tokenToId } from '../auth/sessions.js';
-import { newClubKey } from '../clubs/keys.js';
+import { newClubKey, newLegacyKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { invitationsRepo } from '../db/repos/invitations.js';
@@ -383,45 +383,58 @@ export function clubRouter({ db, mailer, urls, secure, inviteLimit, acceptLimit,
     startSession(req, res, user.id);
   });
 
-  // --- Club key ---
+  // --- Club keys: one for RM 3 and, kept apart, one for RM 2.3 (L4) ---
 
-  router.get('/club/key', (req, res) => {
-    const { club } = requireClubRole(db, req, 'manager');
-    const key = keys.current(club.id, 'rm3');
-    res.setHeader('Cache-Control', 'no-store');
-    res.json({
-      key: key && { prefix: key.prefix, createdAt: key.createdAt, lastUsedAt: key.lastUsedAt },
-    });
-  });
-
-  // A new key replaces the old one at once; the key itself is shown only in this response.
-  router.post('/club/key', async (req, res) => {
-    const { club, auth } = requireClubRole(db, req, 'admin');
-    const made = newClubKey();
-    const hadKey = db.transaction(() => {
-      const had = keys.current(club.id, 'rm3') !== null;
-      keys.replace({
-        clubId: club.id,
-        kind: 'rm3',
-        keyHash: made.hash,
-        prefix: made.prefix,
-        createdBy: auth.user.id,
+  /**
+   * GET shows a key's prefix and dates; POST makes a new key, which replaces the old one at once
+   * and is shown only in its response.
+   * @param {string} path
+   * @param {'rm3' | 'rm2-legacy'} kind
+   * @param {() => { key: string, hash: string, prefix: string }} make
+   * @param {string} action Audit action prefix.
+   * @param {string} label How the history names it.
+   */
+  function keyRoutes(path, kind, make, action, label) {
+    router.get(path, (req, res) => {
+      const { club } = requireClubRole(db, req, 'manager');
+      const key = keys.current(club.id, kind);
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        key: key && { prefix: key.prefix, createdAt: key.createdAt, lastUsedAt: key.lastUsedAt },
       });
-      return had;
     });
-    await recordChange(
-      req,
-      club,
-      auth.user,
-      hadKey ? 'key.rotated' : 'key.created',
-      { prefix: made.prefix },
-      hadKey
-        ? `A new club key was made (${made.prefix}…); the old key stopped working`
-        : `A club key was made (${made.prefix}…)`,
-    );
-    res.setHeader('Cache-Control', 'no-store');
-    res.status(201).json({ key: made.key, prefix: made.prefix, createdAt: db.clock() });
-  });
+
+    router.post(path, async (req, res) => {
+      const { club, auth } = requireClubRole(db, req, 'admin');
+      const made = make();
+      const hadKey = db.transaction(() => {
+        const had = keys.current(club.id, kind) !== null;
+        keys.replace({
+          clubId: club.id,
+          kind,
+          keyHash: made.hash,
+          prefix: made.prefix,
+          createdBy: auth.user.id,
+        });
+        return had;
+      });
+      await recordChange(
+        req,
+        club,
+        auth.user,
+        hadKey ? `${action}.rotated` : `${action}.created`,
+        { prefix: made.prefix },
+        hadKey
+          ? `A new ${label} was made (${made.prefix}…); the old key stopped working`
+          : `A ${label} was made (${made.prefix}…)`,
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      res.status(201).json({ key: made.key, prefix: made.prefix, createdAt: db.clock() });
+    });
+  }
+
+  keyRoutes('/club/key', 'rm3', newClubKey, 'key', 'club key');
+  keyRoutes('/club/rm2-key', 'rm2-legacy', newLegacyKey, 'rm2key', 'RM 2.3 key');
 
   // --- History ---
 

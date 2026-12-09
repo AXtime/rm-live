@@ -11,6 +11,7 @@ import { errorBody, HttpError } from './api/errors.js';
 import { eventsRouter } from './api/events.js';
 import { healthRouter } from './api/health.js';
 import { ingestBodyParser, ingestRouter } from './api/ingest.js';
+import { rm2Router } from './api/rm2.js';
 import { siteRouter } from './api/site.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
 import { requireJsonWrites } from './api/validate.js';
@@ -168,6 +169,9 @@ export function createApp({
   }
   mountApi?.(api);
   app.use('/api/v1', api);
+
+  // RM 2.3's calls, at the paths it uses (L4, D-02).
+  if (db && hub) app.use('/api', rm2Router({ db, ingestLimit, hub, log }));
 
   // Anything else under /api is an unknown endpoint, never the SPA.
   app.use('/api', (_req, _res, next) => {
