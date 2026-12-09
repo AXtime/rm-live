@@ -305,6 +305,26 @@ test('only results-sheet fields are stored; a bad change refuses the whole reque
   const stored = rowsOf(db, a.club.id, liveId)?.['participant:1'] ?? {};
   for (const field of ['email', 'memberId', 'notes']) assert.equal(field in stored, false, field);
 
+  // Stats keep only RM's categories, each with a participant and a time or count.
+  await client.delta(liveId, [
+    {
+      id: 2,
+      kind: 'stats',
+      rowId: 0,
+      deleted: false,
+      data: {
+        ttod: { participantId: 1, ms: 45000, email: 'ann@example.org' },
+        coneKiller: { participantId: 1, count: 3 },
+        phoneList: ['555-0100'],
+      },
+    },
+  ]);
+  const stats = rowsOf(db, a.club.id, liveId)?.['stats:0'];
+  assert.deepEqual(stats?.ttod, { participantId: 1, ms: 45000 });
+  assert.deepEqual(stats?.coneKiller, { participantId: 1, count: 3 });
+  assert.deepEqual(stats?.pax, { participantId: null, ms: 0 });
+  assert.equal(stats && 'phoneList' in stats, false);
+
   const other = randomUUID();
   const bad = await client.send([
     {
@@ -410,6 +430,10 @@ test('RM’s gzip bodies are accepted, and oversized ones get 413', async (t) =>
       req.end(payload);
     });
   assert.equal(await send(body), 200);
+  // A small body that inflates past the limit is stopped while inflating.
+  const bomb = gzipSync(Buffer.alloc(60 * 1024 * 1024, 0x20));
+  assert.ok(bomb.length < 1024 * 1024);
+  assert.equal(await send(bomb), 413);
   assert.ok(eventsRepo(db).get(a.club.id, liveId));
   const big = await new Promise((resolve, reject) => {
     const u = new URL(url);

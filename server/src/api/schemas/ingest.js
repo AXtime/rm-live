@@ -10,9 +10,6 @@ export const PROTOCOL = 1;
 /** Most changes in one request: a whole event of a big club, with room to spare. */
 export const MAX_CHANGES = 20_000;
 
-/** Most bytes of one stats object, as JSON. */
-export const MAX_STATS_BYTES = 64 * 1024;
-
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const int = v.pipe(
@@ -112,14 +109,28 @@ export const RunDataSchema = v.object({
   timeOffPaxMs: v.optional(int, 0),
 });
 
-/** RM's stats object is kept as given, after a size check. */
-export const StatsDataSchema = v.pipe(
-  v.record(v.string(), v.unknown()),
-  v.check(
-    (s) => Buffer.byteLength(JSON.stringify(s)) <= MAX_STATS_BYTES,
-    `must be at most ${MAX_STATS_BYTES} bytes`,
-  ),
+// RM's event stats (axtimerm server/src/domain/scoring/stats.js): each category names a
+// participant and a time or a count. Only these categories and fields are kept.
+const participantRef = v.optional(v.nullable(v.union([int, text(40)])), null);
+const TimeStat = v.optional(v.object({ participantId: participantRef, ms: v.optional(int, 0) }), {
+  participantId: null,
+  ms: 0,
+});
+const CountStat = v.optional(
+  v.object({ participantId: participantRef, count: v.optional(int, 0) }),
+  { participantId: null, count: 0 },
 );
+
+export const StatsDataSchema = v.object({
+  ttod: TimeStat,
+  pax: TimeStat,
+  mens: TimeStat,
+  womens: TimeStat,
+  fun: TimeStat,
+  coneKiller: CountStat,
+  mostDnfs: CountStat,
+  mostReruns: CountStat,
+});
 
 const DATA = {
   event: EventDataSchema,
