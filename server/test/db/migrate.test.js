@@ -46,6 +46,7 @@ test('the real migrations apply to an empty database, once', (t) => {
     'invitations',
     'login_handoffs',
     'memberships',
+    'reports',
     'schema_migrations',
     'sessions',
     'settings',
