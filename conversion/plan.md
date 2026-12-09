@@ -77,7 +77,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | AU-03 | L1, done (open sign-up, now with email verification) |
 | AU-04 | Dropped (no social login, Q-06) |
 | AU-06, AU-07, AU-08 | Replaced: L3 Bearer keys, L4 legacy `?cloudkey=`, L1 sessions; no master token (SEC-02) |
-| PB-01..08 | L5a: club home with its events and today's (PB-04, PB-05). L5b done: platform home with today's events in every club (each club's own day, in its time zone), the last week's posted results and the club directory; `/results` lists posted reports (all clubs on the platform, the club's own on its address); `/results/<id>` shows a report in a sandboxed frame. The embed widget is not built yet |
+| PB-01..08 | L5a: club home with its events and today's (PB-04, PB-05). L5b done: platform home with today's events in every club (each club's own day, in its time zone), the last week's posted results and the club directory; `/results` lists posted reports (all clubs on the platform, the club's own on its address); `/results/<id>` shows a report in a sandboxed frame. L5c: the embed widget, `/embed` (the club's current event) and `/embed/e/<event>` on a club's address, the only pages any site may frame |
 | PB-09..13 | Dropped (broken, dead or stub); PB-13 error page in L0 |
 | LV-01..18 | L5a done except LV-11 (start stopwatch, only if RM sends starts); LV-17 fixed. Watch list kept in localStorage per event |
 | LV-19, LV-20 | L5a done (Next up and recent finishes) |

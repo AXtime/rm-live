@@ -71,6 +71,18 @@ export const routes = [
   { path: '/admin/people', redirect: '/admin' },
   { path: '/admin/approvals', redirect: '/admin' },
   {
+    path: '/embed/e/:pathId',
+    name: 'embed-event',
+    component: () => import('./views/embed/EmbedRoute.vue'),
+    meta: { layout: 'embed', site: 'club', title: 'Live results' },
+  },
+  {
+    path: '/embed',
+    name: 'embed',
+    component: () => import('./views/embed/EmbedRoute.vue'),
+    meta: { layout: 'embed', site: 'club', title: 'Live results' },
+  },
+  {
     path: '/results',
     name: 'results',
     component: () => import('./views/results/ResultsListView.vue'),

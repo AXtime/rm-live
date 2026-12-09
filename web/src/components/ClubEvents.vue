@@ -5,6 +5,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { listEvents } from '../api/events.js';
 import { listReports } from '../api/reports.js';
+import { clubToday } from '../domain/clubDay.js';
 import { useSiteStore } from '../stores/site.js';
 
 /** @type {import('vue').Ref<import('../api/events.js').EventSummary[]>} */
@@ -24,15 +25,7 @@ onMounted(async () => {
   }
 });
 
-/** Today in the club's time zone, as YYYY-MM-DD, as on the platform's "Live today". */
-const today = (() => {
-  const timeZone = useSiteStore().club?.timeZone;
-  try {
-    return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  } catch {
-    return new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
-  }
-})();
+const today = clubToday(useSiteStore().club?.timeZone);
 const todays = computed(() => events.value.filter((e) => e.date === today));
 const earlier = computed(() => events.value.filter((e) => e.date !== today));
 

@@ -174,3 +174,11 @@ test('ticker, queue, a driver’s runs and search', () => {
   );
   assert.deepEqual(searchDrivers(people, '  '), []);
 });
+
+test('clubToday uses the club’s time zone and falls back to the device’s', async () => {
+  const { clubToday } = await import('../../src/domain/clubDay.js');
+  const now = new Date('2027-04-11T05:00:00Z');
+  assert.equal(clubToday('America/Los_Angeles', now), '2027-04-10');
+  assert.equal(clubToday('Europe/London', now), '2027-04-11');
+  assert.match(clubToday('Mars/Base', now), /^\d{4}-\d{2}-\d{2}$/);
+});

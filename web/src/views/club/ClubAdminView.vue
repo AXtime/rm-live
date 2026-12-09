@@ -42,6 +42,7 @@ const ACTIONS = {
 
 const auth = useAuthStore();
 const site = useSiteStore();
+const embedCode = `<iframe src="${window.location.origin}/embed" title="${site.club?.name ?? 'Club'} live results" width="100%" height="480" style="border:0" loading="lazy"></iframe>`;
 const router = useRouter();
 /** @type {import('vue').Ref<import('../../api/clubs.js').Role | null>} */
 const role = ref(null);
@@ -290,6 +291,17 @@ function describe(e) {
         </button>
       </section>
 
+      <section class="card stack" aria-labelledby="embed-h">
+        <h2 id="embed-h">Live results on your website</h2>
+        <p class="muted">
+          Paste this into a page of your club's website to show your current event's live
+          standings. Add <code class="mono">?view=pax</code>, <code class="mono">?class=STR</code>
+          or <code class="mono">?limit=25</code> or <code class="mono">?theme=light</code> to the
+          address to change what it shows (join several with <code class="mono">&amp;</code>).
+        </p>
+        <pre class="mono embed-code" data-testid="embed-code">{{ embedCode }}</pre>
+      </section>
+
       <section v-if="isAdmin" class="card stack" aria-labelledby="history-h">
         <h2 id="history-h">History</h2>
         <ul class="rows">
@@ -304,6 +316,11 @@ function describe(e) {
 </template>
 
 <style scoped>
+.embed-code {
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin: 0;
+}
 .rows {
   display: grid;
   gap: var(--space-3);

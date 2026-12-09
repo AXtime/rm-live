@@ -144,6 +144,33 @@ test('the web app is served for platform and club hosts; an unknown club gets it
   assert.equal(byName.headers['x-robots-tag'], 'noindex');
 });
 
+test('only a club’s embed pages may be framed by other sites', async (t) => {
+  const webDist = tempDir(t);
+  writeFileSync(path.join(webDist, 'index.html'), '<!doctype html><title>RM Live</title>');
+  const { base } = await start(t, { webDist });
+  for (const [host, p] of [
+    ['nwr.axti.me', '/embed'],
+    ['nwr.axti.me', '/embed/e/2027-04-11-points-3'],
+  ]) {
+    const res = await hostRequest(base, p, host);
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['x-frame-options'], undefined, p);
+    assert.match(String(res.headers['content-security-policy']), /frame-ancestors \*/);
+    assert.match(String(res.headers['content-security-policy']), /default-src 'self'/);
+  }
+  for (const [host, p] of [
+    ['nwr.axti.me', '/'],
+    ['nwr.axti.me', '/embedded'],
+    ['nwr.axti.me', '/club/admin'],
+    ['live.axti.me', '/embed'],
+    ['nobody.axti.me', '/embed'],
+  ]) {
+    const res = await hostRequest(base, p, host);
+    assert.equal(res.headers['x-frame-options'], 'SAMEORIGIN', `${host}${p}`);
+    assert.match(String(res.headers['content-security-policy']), /frame-ancestors 'self'/);
+  }
+});
+
 test('without a build, pages answer 503 with how to build', async (t) => {
   const { base } = await start(t);
   const res = await fetch(`${base}/`);
