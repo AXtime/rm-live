@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import compression from 'compression';
 import express from 'express';
 import { authRouter } from './api/auth.js';
+import { backupsRouter, clubBackupsRouter } from './api/backups.js';
 import { clubRouter } from './api/club.js';
 import { clubsRouter } from './api/clubs.js';
 import { errorBody, HttpError } from './api/errors.js';
@@ -20,6 +21,7 @@ import { requireJsonWrites } from './api/validate.js';
 import { loadSession, requireSameOrigin } from './auth/middleware.js';
 import { createRateLimiter } from './auth/rateLimit.js';
 import { createLoginThrottle } from './auth/throttle.js';
+import { createBackupStore } from './backups/store.js';
 import { createClubDirectory } from './clubs/directory.js';
 import { createHub } from './realtime/hub.js';
 import { tenantFromHost } from './tenant/host.js';
@@ -73,6 +75,8 @@ const EMBED_PATH = /^\/embed(\/|$)/;
  * @param {string} [deps.sourceUrl] Where the source is published (linked from every page).
  * @param {import('./storage/storage.js').Storage} [deps.storage] Where files go; needed for RM 2.3's
  *   posted reports.
+ * @param {Buffer} [deps.backupKey] The key backups are encrypted with; with storage, turns on
+ *   cloud backups.
  * @param {string} [deps.webDist] Folder with the built web app.
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
@@ -93,6 +97,7 @@ export function createApp({
   webDist = DEFAULT_WEB_DIST,
   sourceUrl = DEFAULT_SOURCE_URL,
   storage,
+  backupKey,
   mountApi,
 }) {
   const startedAt = clock();
@@ -132,7 +137,13 @@ export function createApp({
   };
   const api = express.Router();
   const ingestLimit = createRateLimiter({ limit: 600, windowMs: 60 * 1000, clock });
+  const backups =
+    db && storage && backupKey
+      ? createBackupStore({ db, storage, key: backupKey, log })
+      : undefined;
   if (db) api.use(ingestBodyParser({ db, ingestLimit }));
+  // RM 3's backup calls send the raw file, so they come before the JSON parser.
+  if (db && backups) api.use(backupsRouter({ db, store: backups, ingestLimit }));
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
@@ -184,12 +195,13 @@ export function createApp({
     api.use(eventsRouter({ db }));
     api.use(reportsRouter({ db, storage }));
     api.use(liveRouter({ db, urls }));
+    if (backups) api.use(clubBackupsRouter({ db, store: backups }));
   }
   mountApi?.(api);
   app.use('/api/v1', api);
 
   // RM 2.3's calls, at the paths it uses (L4, D-02).
-  if (db) app.use('/api', rm2Router({ db, ingestLimit, hub, log, storage, urls }));
+  if (db) app.use('/api', rm2Router({ db, ingestLimit, hub, log, storage, backups, urls }));
 
   // Anything else under /api is an unknown endpoint, never the SPA.
   app.use('/api', (_req, _res, next) => {

@@ -17,6 +17,7 @@ import {
   removePerson,
   withdrawInvitation,
 } from '../../api/clubs.js';
+import ClubBackups from '../../components/ClubBackups.vue';
 import FormField from '../../components/FormField.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
 import PageHeader from '../../components/PageHeader.vue';
@@ -32,6 +33,7 @@ const ACTIONS = {
   'key.rotated': 'made a new club key',
   'rm2key.created': 'made the RM 2.3 key',
   'rm2key.rotated': 'made a new RM 2.3 key',
+  'backup.deleted': 'deleted a cloud backup',
   'invitation.sent': 'invited',
   'invitation.withdrawn': 'withdrew the invitation for',
   'person.joined': 'joined',
@@ -175,7 +177,7 @@ async function rotateKey() {
 function describe(e) {
   const what = ACTIONS[/** @type {keyof typeof ACTIONS} */ (e.action)] ?? e.action;
   const d = e.detail;
-  const whom = d.email ?? d.name ?? '';
+  const whom = d.email ?? d.name ?? d.fileName ?? '';
   const asRole = d.role ? ` as ${ROLE[/** @type {keyof typeof ROLE} */ (d.role)] ?? d.role}` : '';
   return `${e.userName ?? 'Someone'} ${what}${whom && !what.endsWith('club') ? ` ${whom}` : ''}${asRole}`;
 }
@@ -183,7 +185,7 @@ function describe(e) {
 
 <template>
   <section class="stack" data-testid="club-admin">
-    <PageHeader :title="site.club?.name ?? 'Club'" description="People, club key and history" />
+    <PageHeader :title="site.club?.name ?? 'Club'" description="People, keys, backups and history" />
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
 
     <p v-if="loaded && !page.error.value && !canSee" class="alert" role="status">
@@ -290,6 +292,8 @@ function describe(e) {
           {{ rm2Info ? 'Make a new RM 2.3 key' : 'Make an RM 2.3 key' }}
         </button>
       </section>
+
+      <ClubBackups />
 
       <section class="card stack" aria-labelledby="embed-h">
         <h2 id="embed-h">Live results on your website</h2>

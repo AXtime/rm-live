@@ -4,6 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createApp } from './app.js';
 import { sessionStore } from './auth/sessions.js';
+import { loadBackupKey } from './backups/crypto.js';
 import { ConfigError, loadConfig } from './config.js';
 import { MigrationError, migrate } from './db/migrate.js';
 import { emailTokensRepo } from './db/repos/emailTokens.js';
@@ -100,6 +101,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     getDbInfo: () => ({ path: dbPath, schemaVersion }),
     sourceUrl: config.sourceUrl,
     storage: createStorage(config),
+    backupKey: loadBackupKey(config),
   });
   const server = http.createServer(app);
   const sockets = attachSockets(server, {

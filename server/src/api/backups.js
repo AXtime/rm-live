@@ -1,0 +1,152 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import express from 'express';
+import * as v from 'valibot';
+import { requireClubRole } from '../auth/clubAccess.js';
+import { backupItem, MAX_BACKUP_BYTES } from '../backups/store.js';
+import { auditRepo } from '../db/repos/audit.js';
+import { backupsRepo } from '../db/repos/backups.js';
+import { clubKeysRepo } from '../db/repos/clubKeys.js';
+import { HttpError } from './errors.js';
+import { authorize, readBody } from './ingest.js';
+import { parseBody } from './validate.js';
+
+// Cloud backups (L6, BK-01..04, CA-03, NR-05): RM 3's calls with its club key
+// (conversion/sync-protocol.md, "Cloud backups"), and the club's backups page. RM 2.3's calls
+// are in rm2.js. A key or a person only ever reaches its own club's backups.
+
+const BackupIdSchema = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{6,20}$/, 'not a backup id'));
+
+const UploadHeadersSchema = v.object({
+  'x-backup-label': v.pipe(
+    v.string('X-Backup-Label is required'),
+    v.trim(),
+    v.minLength(1, 'X-Backup-Label is required'),
+    v.maxLength(100, 'X-Backup-Label is at most 100 characters'),
+    v.regex(/^[^\p{Cc}]*$/u, 'X-Backup-Label has control characters'),
+  ),
+  'x-backup-format': v.literal('axtbak', 'X-Backup-Format must be axtbak'),
+});
+
+/**
+ * A file name for an RM 3 backup, in RM 2.3's pattern so both list alike.
+ * @param {string} label
+ * @param {number} ms
+ */
+function fileNameFor(label, ms) {
+  const safe = label.replace(/[^A-Za-z0-9-]+/g, '_').slice(0, 60) || 'backup';
+  const d = new Date(ms).toISOString();
+  return `axtime-backup_${safe}_${d.slice(0, 10)}-${d.slice(11, 13)}-${d.slice(14, 16)}-${d.slice(17, 19)}.axtbak`;
+}
+
+/**
+ * Send a backup's bytes as a download.
+ * @param {import('express').Response} res
+ * @param {import('../db/repos/backups.js').Backup} backup
+ * @param {Buffer} data
+ */
+export function sendBackup(res, backup, data) {
+  res.set({
+    'Content-Type': backup.format === 'rm2' ? 'application/zip' : 'application/octet-stream',
+    'Content-Disposition': `attachment; filename="${backup.fileName.replace(/["\\]/g, '_')}"`,
+    'Cache-Control': 'no-store',
+  });
+  res.send(data);
+}
+
+/**
+ * RM 3's calls. Mounted before the JSON body parser: uploads are the raw file.
+ * @param {object} deps
+ * @param {import('../db/sqlite.js').Db} deps.db
+ * @param {import('../backups/store.js').BackupStore} deps.store
+ * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.ingestLimit
+ * @returns {import('express').Router}
+ */
+export function backupsRouter({ db, store, ingestLimit }) {
+  const router = express.Router();
+
+  router.post('/backups', async (req, res) => {
+    const { club, keyId } = authorize(db, ingestLimit, req, res);
+    const headers = parseBody(UploadHeadersSchema, {
+      'x-backup-label': req.headers['x-backup-label'],
+      'x-backup-format': req.headers['x-backup-format'],
+    });
+    const data = await readBody(req, MAX_BACKUP_BYTES);
+    if (!data.length) throw new HttpError('validation', 'The backup file is empty');
+    const label = headers['x-backup-label'];
+    const saved = await store.save({
+      clubId: club.id,
+      format: 'axtbak',
+      label,
+      fileName: fileNameFor(label, db.clock()),
+      data,
+    });
+    clubKeysRepo(db).touch(keyId);
+    res.status(201).json({ item: backupItem(saved) });
+  });
+
+  router.get('/backups', (req, res) => {
+    const { club } = authorize(db, ingestLimit, req, res);
+    res.set('Cache-Control', 'no-store');
+    res.json({ items: backupsRepo(db).list(club.id).map(backupItem) });
+  });
+
+  router.get('/backups/:id', async (req, res) => {
+    const { club } = authorize(db, ingestLimit, req, res);
+    const backup = backupsRepo(db).get(club.id, parseBody(BackupIdSchema, req.params.id));
+    if (!backup) throw new HttpError('not_found', 'No such backup');
+    sendBackup(res, backup, await store.open(backup));
+  });
+
+  router.delete('/backups/:id', async (req, res) => {
+    const { club } = authorize(db, ingestLimit, req, res);
+    const backup = backupsRepo(db).get(club.id, parseBody(BackupIdSchema, req.params.id));
+    if (!backup) throw new HttpError('not_found', 'No such backup');
+    await store.remove(backup);
+    res.status(204).end();
+  });
+
+  return router;
+}
+
+/**
+ * The club's backups page (CA-03): Admins and Managers list, download and delete.
+ * @param {object} deps
+ * @param {import('../db/sqlite.js').Db} deps.db
+ * @param {import('../backups/store.js').BackupStore} deps.store
+ * @returns {import('express').Router}
+ */
+export function clubBackupsRouter({ db, store }) {
+  const router = express.Router();
+
+  router.get('/club/backups', (req, res) => {
+    const { club } = requireClubRole(db, req, 'manager');
+    const items = backupsRepo(db).list(club.id);
+    const use = backupsRepo(db).usage(club.id);
+    res.set('Cache-Control', 'no-store');
+    res.json({ items: items.map((b) => ({ ...backupItem(b), fileName: b.fileName })), usage: use });
+  });
+
+  router.get('/club/backups/:id/file', async (req, res) => {
+    const { club } = requireClubRole(db, req, 'manager');
+    const backup = backupsRepo(db).get(club.id, parseBody(BackupIdSchema, req.params.id));
+    if (!backup) throw new HttpError('not_found', 'No such backup');
+    sendBackup(res, backup, await store.open(backup));
+  });
+
+  router.delete('/club/backups/:id', async (req, res) => {
+    const { club, auth } = requireClubRole(db, req, 'manager');
+    const backup = backupsRepo(db).get(club.id, parseBody(BackupIdSchema, req.params.id));
+    if (!backup) throw new HttpError('not_found', 'No such backup');
+    await store.remove(backup);
+    auditRepo(db).add({
+      clubId: club.id,
+      userId: auth.user.id,
+      action: 'backup.deleted',
+      detail: { fileName: backup.fileName },
+      ip: req.ip,
+    });
+    res.status(204).end();
+  });
+
+  return router;
+}

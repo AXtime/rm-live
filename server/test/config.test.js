@@ -6,10 +6,12 @@ import { test } from 'node:test';
 import { CONFIG_FILE_NAME, ConfigError, DEFAULTS, loadConfig } from '../src/config.js';
 import { tempDir } from './helpers/tmp.js';
 
+const KEY = Buffer.alloc(32, 7).toString('base64');
+
 test('first run creates the config file with defaults in ./data', (t) => {
   const cwd = tempDir(t);
   const config = loadConfig({ env: {}, cwd });
-  assert.deepEqual(config, { ...DEFAULTS, dataDir: path.join(cwd, 'data') });
+  assert.deepEqual(config, { ...DEFAULTS, dataDir: path.join(cwd, 'data'), backupKey: '' });
   const written = JSON.parse(readFileSync(path.join(cwd, 'data', CONFIG_FILE_NAME), 'utf8'));
   assert.deepEqual(written, DEFAULTS);
 });
@@ -38,6 +40,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
     storageRegion: 'us-west-2',
     storageEndpoint: '',
     dataDir,
+    backupKey: '',
   });
   assert.deepEqual(
     loadConfig({
@@ -72,6 +75,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
       storageRegion: 'us-west-2',
       storageEndpoint: '',
       dataDir,
+      backupKey: '',
     },
   );
 });
@@ -120,14 +124,27 @@ test('a bucket for file storage comes from the environment, and s3 needs one', (
       RMLIVE_STORAGE_BUCKET: 'rmlive-files',
       RMLIVE_STORAGE_REGION: 'auto',
       RMLIVE_STORAGE_ENDPOINT: 'https://example.r2.cloudflarestorage.com',
+      RMLIVE_BACKUP_KEY: KEY,
     },
   });
   assert.equal(config.storage, 's3');
+  assert.equal(config.backupKey, KEY);
+  const written = JSON.parse(readFileSync(path.join(dataDir, CONFIG_FILE_NAME), 'utf8'));
+  assert.equal('backupKey' in written, false, 'the key never goes in the config file');
   assert.equal(config.storageBucket, 'rmlive-files');
   assert.equal(config.storageRegion, 'auto');
   assert.throws(
     () => loadConfig({ env: { RMLIVE_DATA_DIR: tempDir(t), RMLIVE_STORAGE: 's3' } }),
     /storageBucket \(RMLIVE_STORAGE_BUCKET\) must be set/,
+  );
+  const s3 = { RMLIVE_STORAGE: 's3', RMLIVE_STORAGE_BUCKET: 'rmlive-files' };
+  assert.throws(
+    () => loadConfig({ env: { RMLIVE_DATA_DIR: tempDir(t), ...s3 } }),
+    /RMLIVE_BACKUP_KEY must be set/,
+  );
+  assert.throws(
+    () => loadConfig({ env: { RMLIVE_DATA_DIR: tempDir(t), ...s3, RMLIVE_BACKUP_KEY: 'short' } }),
+    /RMLIVE_BACKUP_KEY must be 32 bytes/,
   );
   assert.throws(
     () => loadConfig({ env: { RMLIVE_DATA_DIR: tempDir(t), RMLIVE_STORAGE: 'ftp' } }),
