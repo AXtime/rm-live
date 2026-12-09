@@ -89,7 +89,12 @@ async function setRole(person, next) {
   if (await act.run(async () => {
       await changeRole(person.userId, next);
       return true;
-    })) await loadAll();
+    })) {
+    // Changing your own role changes what this page may show.
+    if (person.userId === auth.user?.id) role.value = next;
+    if (!isAdmin.value) entries.value = [];
+    await loadAll();
+  }
 }
 
 /** @param {import('../../api/clubs.js').Person} person */

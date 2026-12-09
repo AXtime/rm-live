@@ -15,6 +15,8 @@ onMounted(async () => {
   // Take the token out of the address bar and history before anything else.
   history.replaceState(history.state, '', window.location.pathname);
   try {
+    // Let the page's first "who am I" answer arrive first, so it can't overwrite the new login.
+    await auth.ensureLoaded();
     auth.set(await redeemHandoff(token));
     router.replace('/admin');
   } catch (err) {

@@ -65,6 +65,10 @@ export const routes = [
     component: () => import('./views/admin/AdminView.vue'),
     meta: { layout: 'admin', auth: 'required', title: 'Admin' },
   },
+  // Links in club emails (/admin/people) and approval emails (/admin/approvals) open the
+  // admin page, which shows the club's people or the approval queue by site.
+  { path: '/admin/people', redirect: '/admin' },
+  { path: '/admin/approvals', redirect: '/admin' },
   {
     path: '/handoff',
     name: 'handoff',

@@ -13,7 +13,8 @@ import { useSiteStore } from '../../stores/site.js';
 
 const auth = useAuthStore();
 const site = useSiteStore();
-const timeZones = Intl.supportedValuesOf('timeZone');
+// The browser's list leaves out UTC, which can be its own default (the server accepts it).
+const timeZones = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')];
 const form = reactive({
   name: '',
   shortName: '',
@@ -36,27 +37,44 @@ let pending = null;
 /** @type {ReturnType<typeof setTimeout> | undefined} */
 let timer;
 
-function scheduleCheck() {
+/**
+ * Check the address as the person types. After a name change, and until they type their own
+ * address, ask for fresh suggestions (without the current one, which the server would leave out)
+ * and use the first; setting it then runs an ordinary check of that address.
+ * @param {boolean} suggest
+ */
+function scheduleCheck(suggest) {
   clearTimeout(timer);
   timer = setTimeout(async () => {
     pending?.abort();
     pending = new AbortController();
+    const fresh = suggest && !slugTouched.value;
     try {
       const result = await checkSlug(
-        { slug: form.slug, name: form.name, shortName: form.shortName },
+        { slug: fresh ? '' : form.slug, name: form.name, shortName: form.shortName },
         pending.signal,
       );
-      slugCheck.value = result;
-      if (!slugTouched.value && !form.slug && result.suggestions[0]) {
-        form.slug = result.suggestions[0];
+      if (fresh) {
+        const suggested = result.suggestions[0] ?? form.slug;
+        // A new address is checked by the slug watcher; the same one is checked here.
+        if (suggested !== form.slug) form.slug = suggested;
+        else scheduleCheck(false);
+        return;
       }
+      slugCheck.value = result;
     } catch {
       // Aborted or offline: the server checks again on submit.
     }
   }, 300);
 }
-watch(() => [form.name, form.shortName], scheduleCheck);
-watch(() => form.slug, scheduleCheck);
+watch(
+  () => [form.name, form.shortName],
+  () => scheduleCheck(true),
+);
+watch(
+  () => form.slug,
+  () => scheduleCheck(false),
+);
 onBeforeUnmount(() => {
   clearTimeout(timer);
   pending?.abort();

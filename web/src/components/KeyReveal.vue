@@ -2,10 +2,17 @@
 <!-- A new club key, shown once, with a copy button and where to put it in RM. -->
 <script setup>
 import { Check, Copy } from '@lucide/vue';
-import { ref } from 'vue';
+import { ref, watch } from 'vue';
 
 const props = defineProps({ secret: { type: String, required: true } });
 const copied = ref(false);
+// A new key (after another rotation) has not been copied yet.
+watch(
+  () => props.secret,
+  () => {
+    copied.value = false;
+  },
+);
 
 async function copy() {
   try {

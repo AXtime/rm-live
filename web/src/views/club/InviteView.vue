@@ -76,7 +76,9 @@ async function switchAccount() {
         You're invited as {{ ROLE[invite.role] }} of {{ invite.clubName }} on RM Live, with the
         address <strong>{{ invite.email }}</strong>.
       </p>
-      <p v-if="accept.error.value" class="alert" role="alert">{{ accept.error.value }}</p>
+      <p v-if="accept.error.value || accept.fields.value.token" class="alert" role="alert">
+        {{ accept.fields.value.token || accept.error.value }}
+      </p>
 
       <template v-if="sameAccount">
         <button class="btn btn-primary" type="button" :disabled="accept.busy.value" @click="acceptNow">
