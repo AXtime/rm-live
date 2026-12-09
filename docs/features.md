@@ -54,7 +54,7 @@ The details, and the questions still open, are in [conversion/feature-parity.md]
 ## Spectators and drivers (no login)
 
 ### Home page
-- **Today's Live Events**: every event that RM is streaming today, shown as a tile with the event number, the club name and the location. Tapping a tile opens its live results. "Today" is worked out on Pacific time.
+- **Today's Live Events**: every event that RM is streaming today, shown as a tile with the event number, the club name and the location. Tapping a tile opens its live results. "Today" was worked out on Pacific time; the new site uses each club's own time zone.
 - **Recent Results**: the five most recent results reports that clubs posted in the last 7 days, with event number, club and date, plus a **View All** link.
 - A **Features** section that advertises Online Live Results, Cloud Sync, Cloud Backups and Software Download.
 - Top menu: Today's Events, Recent Results, Log In, Register. Footer shows the copyright and the site version.

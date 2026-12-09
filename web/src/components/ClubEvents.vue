@@ -66,11 +66,11 @@ const longDate = (date) =>
         </ul>
         <p><RouterLink to="/results">All posted results</RouterLink></p>
       </section>
-      <section class="stack" aria-labelledby="events">
+      <p v-if="!events.length" class="muted">
+        No events yet. They appear here when the club publishes them from AXti.me RM.
+      </p>
+      <section v-if="earlier.length" class="stack" aria-labelledby="events">
         <h2 id="events">Events</h2>
-        <p v-if="!earlier.length" class="muted">
-          No events yet. They appear here when the club publishes them from AXti.me RM.
-        </p>
         <ul class="event-list">
           <li v-for="e in earlier" :key="e.pathId">
             <RouterLink class="card event-tile" :to="`/e/${e.pathId}`">
