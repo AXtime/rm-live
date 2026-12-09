@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Running a club, on its own address: people and invitations, the club key, and the history.
      The fuller club admin (details, events, reports) comes in L8. -->
 <script setup>

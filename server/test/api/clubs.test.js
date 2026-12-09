@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { hashClubKey } from '../../src/clubs/keys.js';
@@ -94,7 +94,11 @@ test('a registered club is live on its subdomain at once, with a key shown once'
   assert.match(key, /^rml_[A-Za-z0-9_-]{43}$/);
 
   const site = await apiClient(url, { host: 'nwr.axti.test' }).get('/site');
-  assert.deepEqual(site.body, { kind: 'club', club: { name: CLUB.name, slug: 'nwr' } });
+  assert.deepEqual(site.body, {
+    kind: 'club',
+    club: { name: CLUB.name, slug: 'nwr' },
+    source: { url: 'https://github.com/axtime-old/rm-live', version: '0.1.0' },
+  });
 
   const mine = await platform.get('/my/clubs');
   assert.deepEqual(mine.body.clubs, [

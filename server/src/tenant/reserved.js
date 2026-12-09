@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Names no club can take as its subdomain (see the club subdomain plan). Checked when a club
 // picks or changes its slug, and never served as a club.

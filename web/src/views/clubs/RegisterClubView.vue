@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Register a club on the platform (NR-01). The duplicate check is the server's; this page
      explains its answers. -->
 <script setup>

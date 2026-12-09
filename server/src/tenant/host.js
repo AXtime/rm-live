@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { isIP } from 'node:net';
 import { PLATFORM_LABELS, RESERVED_SLUGS } from './reserved.js';
 

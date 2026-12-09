@@ -1,4 +1,4 @@
--- SPDX-License-Identifier: GPL-3.0-only
+-- SPDX-License-Identifier: AGPL-3.0-only
 -- Foundations (L0): site-wide settings. Tables for accounts, clubs and results come in later
 -- chunks, each in its own migration.
 

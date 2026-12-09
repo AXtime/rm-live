@@ -1,15 +1,18 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 
 // Fails if any production dependency (server or bundled into the web app) has a license that
-// isn't compatible with GPL-3.0-only (AGENTS.md §2.9). Dev-only tools are not distributed and
+// isn't compatible with AGPL-3.0-only (AGENTS.md §2.10). Dev-only tools are not distributed and
 // are not checked. Usage: npm run check:licenses
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-// SPDX ids known to be GPL-3.0-compatible. Add to this list only after checking the license.
+// SPDX ids known to be compatible with AGPL-3.0-only (the GPL-3.0 family can be combined with it
+// under section 13 of both licenses). Add to this list only after checking the license.
 const ALLOWED = new Set([
   '0BSD',
+  'AGPL-3.0-only',
+  'AGPL-3.0-or-later',
   'Apache-2.0',
   'BlueOak-1.0.0',
   'BSD-2-Clause',

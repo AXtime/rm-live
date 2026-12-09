@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -32,6 +32,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
     mailTransport: 'log',
     mailFrom: 'RM Live <no-reply@axti.me>',
     sesRegion: 'us-west-2',
+    sourceUrl: 'https://github.com/axtime-old/rm-live',
     dataDir,
   });
   assert.deepEqual(
@@ -47,6 +48,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
         RMLIVE_PUBLIC_PORT: '8443',
         RMLIVE_MAIL_TRANSPORT: 'ses',
         RMLIVE_SES_REGION: 'us-east-1',
+        RMLIVE_SOURCE_URL: 'https://example.org/fork',
       },
     }),
     {
@@ -60,6 +62,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
       mailTransport: 'ses',
       mailFrom: 'RM Live <no-reply@axti.me>',
       sesRegion: 'us-east-1',
+      sourceUrl: 'https://example.org/fork',
       dataDir,
     },
   );

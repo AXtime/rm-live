@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -94,13 +94,15 @@ test('GET /api/v1/site says which site the host is', async (t) => {
   const { base } = await start(t);
   const platform = await hostRequest(base, '/api/v1/site', 'live.axti.me');
   assert.equal(platform.status, 200);
-  assert.deepEqual(JSON.parse(platform.text), { kind: 'platform', name: 'RM Live' });
+  const source = { url: 'https://github.com/axtime-old/rm-live', version: '9.9.9-test' };
+  assert.deepEqual(JSON.parse(platform.text), { kind: 'platform', name: 'RM Live', source });
 
   const club = await hostRequest(base, '/api/v1/site', 'nwr.axti.me');
   assert.equal(club.status, 200);
   assert.deepEqual(JSON.parse(club.text), {
     kind: 'club',
     club: { name: 'Northwest Region', slug: 'nwr' },
+    source,
   });
 
   const unknown = await hostRequest(base, '/api/v1/site', 'nobody.axti.me');

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { isAvailableShape } from '../tenant/host.js';
 
 // The duplicate-club check (NR-02). A new club is compared with every existing one by its name,

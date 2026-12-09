@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { defineStore } from 'pinia';
 import { ApiError } from '../api/client.js';
 import { getSite } from '../api/site.js';
@@ -13,11 +13,15 @@ export const useSiteStore = defineStore('site', {
     kind: /** @type {'loading' | 'platform' | 'club' | 'no-club' | 'error'} */ ('loading'),
     /** @type {{ name: string, slug: string } | null} */
     club: null,
+    /** Where the running version's source is published (AGPL section 13). */
+    /** @type {{ url: string, version: string } | null} */
+    source: null,
   }),
   actions: {
     async load() {
       try {
         const site = await getSite();
+        this.source = site.source ?? null;
         if (site.kind === 'club') {
           this.club = site.club;
           this.kind = 'club';

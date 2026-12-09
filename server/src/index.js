@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { once } from 'node:events';
 import http from 'node:http';
 import path from 'node:path';
@@ -95,6 +95,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     db: openDb,
     mailer: appMailer,
     getDbInfo: () => ({ path: dbPath, schemaVersion }),
+    sourceUrl: config.sourceUrl,
   });
   const server = http.createServer(app);
   server.listen(config.port, config.host);

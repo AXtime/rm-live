@@ -1,6 +1,7 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Results and club pages: minimal chrome. -->
 <script setup>
+import AppFooter from '../components/AppFooter.vue';
 import AppHeader from '../components/AppHeader.vue';
 import SkipLink from '../components/SkipLink.vue';
 </script>
@@ -12,5 +13,6 @@ import SkipLink from '../components/SkipLink.vue';
     <main id="main" class="layout-main" tabindex="-1">
       <slot />
     </main>
+    <AppFooter />
   </div>
 </template>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,6 +17,9 @@ import { createRateLimiter } from './auth/rateLimit.js';
 import { createLoginThrottle } from './auth/throttle.js';
 import { createClubDirectory } from './clubs/directory.js';
 import { tenantFromHost } from './tenant/host.js';
+
+/** Where the project's source is published. */
+export const DEFAULT_SOURCE_URL = 'https://github.com/axtime-old/rm-live';
 
 /** Where `npm run build` puts the web app. */
 export const DEFAULT_WEB_DIST = fileURLToPath(new URL('../../web/dist', import.meta.url));
@@ -52,6 +55,7 @@ const CONTENT_SECURITY_POLICY = [
  * @param {() => import('./api/health.js').DbInfo | null} [deps.getDbInfo]
  * @param {(slug: string) => import('./tenant/host.js').TenantClub | null} [deps.findClub]
  *   Looks a club up by slug. With `db`, the clubs table is used instead.
+ * @param {string} [deps.sourceUrl] Where the source is published (linked from every page).
  * @param {string} [deps.webDist] Folder with the built web app.
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
@@ -70,6 +74,7 @@ export function createApp({
   getDbInfo = () => null,
   findClub = () => null,
   webDist = DEFAULT_WEB_DIST,
+  sourceUrl = DEFAULT_SOURCE_URL,
   mountApi,
 }) {
   const startedAt = clock();
@@ -95,7 +100,7 @@ export function createApp({
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
-  api.use(siteRouter());
+  api.use(siteRouter({ version, sourceUrl }));
   if (db) {
     if (!mailer) throw new Error('createApp needs a mailer with a database');
     const secure = publicScheme === 'https';

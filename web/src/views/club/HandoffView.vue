@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Lands a login carried over from live.axti.me: the token is in the URL fragment. -->
 <script setup>
 import { onMounted, ref } from 'vue';

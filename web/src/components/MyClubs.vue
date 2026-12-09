@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- The clubs the logged-in person helps run, on the platform's account page. -->
 <script setup>
 import { onMounted, ref } from 'vue';

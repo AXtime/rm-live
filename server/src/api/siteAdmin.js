@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-3.0-only
+// SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express';
 import { mustBePlatform } from '../auth/clubAccess.js';
 import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';

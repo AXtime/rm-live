@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- The site admin's queue of clubs waiting for approval. The rest of site admin is L9. -->
 <script setup>
 import { onMounted, ref } from 'vue';

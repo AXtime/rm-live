@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- The home page for whichever site this is. Real content arrives with chunk L5. -->
 <script setup>
 import { useSiteStore } from '../stores/site.js';

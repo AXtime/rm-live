@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Where an invitation link lands, on the club's own address. The token is in the URL
      fragment; it is kept in this tab's session storage while the person logs in. -->
 <script setup>

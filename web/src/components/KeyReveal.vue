@@ -1,4 +1,4 @@
-<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- A new club key, shown once, with a copy button and where to put it in RM. -->
 <script setup>
 import { Check, Copy } from '@lucide/vue';
