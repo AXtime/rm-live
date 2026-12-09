@@ -108,6 +108,10 @@ test('GET /api/v1/site says which site the host is', async (t) => {
   const unknown = await hostRequest(base, '/api/v1/site', 'nobody.axti.me');
   assert.equal(unknown.status, 404);
   assert.equal(JSON.parse(unknown.text).error.code, 'not_found');
+  // The source link still works there, for the footer.
+  const where = await hostRequest(base, '/api/v1/source', 'nobody.axti.me');
+  assert.equal(where.status, 200);
+  assert.deepEqual(JSON.parse(where.text), source);
 });
 
 test('hosts outside the base domain, deeper names and reserved names get a plain 404', async (t) => {

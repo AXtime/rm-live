@@ -39,7 +39,8 @@ export const routes = [
     path: '/forgot-password',
     name: 'forgot-password',
     component: () => import('./views/auth/ForgotPasswordView.vue'),
-    meta: { layout: 'public', auth: 'guest', title: 'Reset your password' },
+    // Open to logged-in people too: an unconfirmed account may need it (from the confirm page).
+    meta: { layout: 'public', title: 'Reset your password' },
   },
   {
     path: '/reset-password',

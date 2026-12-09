@@ -24,5 +24,11 @@ export function siteRouter({ version, sourceUrl }) {
     }
     res.json({ kind: 'platform', name: 'RM Live', source });
   });
+
+  // Where the source is, on any host, including a club address nobody uses (whose /site is 404).
+  router.get('/source', (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.json({ url: sourceUrl, version });
+  });
   return router;
 }

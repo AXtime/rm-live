@@ -9,18 +9,21 @@ export const useAuthStore = defineStore('auth', () => {
   const me = ref({ user: null });
   /** @type {Promise<void> | null} */
   let loading = null;
+  /** Bumped by every change of who is logged in, so a slower lookup can't undo a newer one. */
+  let generation = 0;
 
   const user = computed(() => me.value.user);
   const loggedIn = computed(() => me.value.user !== null);
 
   /** Load the session once; a failed load is retried on the next call. */
   function ensureLoaded() {
+    const started = generation;
     loading ??= authApi.fetchMe().then(
       (current) => {
-        me.value = current;
+        if (generation === started) me.value = current;
       },
       () => {
-        me.value = { user: null };
+        if (generation === started) me.value = { user: null };
         loading = null;
       },
     );
@@ -29,23 +32,29 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** @param {import('../api/auth.js').Me} next */
   function set(next) {
+    generation++;
     me.value = next;
   }
 
   /** @param {{ email: string, password: string }} credentials */
   async function login(credentials) {
-    me.value = await authApi.login(credentials);
+    set(await authApi.login(credentials));
   }
 
   async function logout() {
     await authApi.logout();
-    me.value = { user: null };
+    set({ user: null });
   }
 
   /** The server said this session is gone. */
   function sessionEnded() {
-    me.value = { user: null };
+    set({ user: null });
   }
 
-  return { me, user, loggedIn, ensureLoaded, set, login, logout, sessionEnded };
+  /** Read the session again (after a change the server made, such as a verified email). */
+  async function refresh() {
+    set(await authApi.fetchMe());
+  }
+
+  return { me, user, loggedIn, ensureLoaded, set, login, logout, sessionEnded, refresh };
 });

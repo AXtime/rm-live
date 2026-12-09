@@ -46,7 +46,11 @@ function finish() {
 }
 
 async function acceptNow() {
-  if (await accept.run(() => acceptInvitation(token.value))) finish();
+  if (await accept.run(() => acceptInvitation(token.value))) {
+    // Accepting proves the address, so the server marked it confirmed.
+    await auth.refresh().catch(() => {});
+    finish();
+  }
 }
 
 async function acceptAsNew() {

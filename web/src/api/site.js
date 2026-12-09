@@ -7,3 +7,6 @@ import { get } from './client.js';
  * @returns {Promise<({ kind: 'platform', name: string } | { kind: 'club', club: { name: string, slug: string } }) & { source?: Source }>}
  */
 export const getSite = () => get('/site');
+
+/** Where the running version's source is published. @returns {Promise<Source>} */
+export const getSource = () => get('/source');

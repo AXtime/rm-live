@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { defineStore } from 'pinia';
 import { ApiError } from '../api/client.js';
-import { getSite } from '../api/site.js';
+import { getSite, getSource } from '../api/site.js';
 
 /**
  * The site this page is on, from the host name: the platform (live.axti.me) or a club
@@ -30,6 +30,8 @@ export const useSiteStore = defineStore('site', {
         }
       } catch (err) {
         this.kind = err instanceof ApiError && err.status === 404 ? 'no-club' : 'error';
+        // The footer's source link must still point at this server's configured source.
+        this.source = await getSource().catch(() => null);
       }
     },
   },
