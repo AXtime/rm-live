@@ -37,6 +37,18 @@ const search = ref('');
 const selectedId = ref(null);
 
 const drivers = computed(() => new Map(live.participants.value.map((p) => [p.id, p])));
+/** Run groups by id; only colours that are a name or a hex value are used. */
+const runGroups = computed(
+  () =>
+    new Map(
+      (live.event.value?.runGroups ?? []).map((g) => [
+        g.id,
+        { ...g, color: /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i.test(g.color) ? g.color : 'transparent' },
+      ]),
+    ),
+);
+/** @param {import('../../domain/results.js').Participant} p */
+const groupOf = (p) => (p.runGroupId === null ? null : (runGroups.value.get(p.runGroupId) ?? null));
 const groups = computed(() => classGroups(live.participants.value));
 const rows = computed(() => standings(live.participants.value, view.value, group.value));
 const allClasses = computed(() =>
@@ -150,6 +162,10 @@ function scrollTo(id) {
           <li v-for="p in matches" :key="p.id">
             <button class="btn-link" type="button" @click="open(p.id)">
               #{{ p.carNumber }} {{ driverName(p) }} <span class="muted">{{ p.className }}</span>
+              <span v-if="groupOf(p)" class="run-group">
+                <span class="run-group-swatch" :style="{ background: groupOf(p)?.color }" aria-hidden="true" />
+                {{ groupOf(p)?.label || groupOf(p)?.name }}
+              </span>
             </button>
           </li>
         </ul>
@@ -163,6 +179,7 @@ function scrollTo(id) {
             <span class="muted">#{{ p.carNumber }} {{ p.className }}</span>
             <span class="mono">{{ formatTime(p.bestMs) || 'DNS' }}</span>
             <span>{{ p.rankOverall || '–' }}-{{ p.rankClass || '–' }}-{{ p.rankPax || '–' }}</span>
+            <span class="muted">{{ p.countedRuns }} {{ p.countedRuns === 1 ? 'run' : 'runs' }}</span>
             <span v-if="queued.has(p.id)" class="queued-label">In the queue</span>
           </li>
         </ul>
@@ -282,5 +299,17 @@ function scrollTo(id) {
 .queued-label {
   color: var(--color-accent);
   font-size: var(--font-size-0);
+}
+.run-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--color-text-muted);
+}
+.run-group-swatch {
+  width: 0.75em;
+  height: 0.75em;
+  border-radius: 50%;
+  border: var(--border-width) solid var(--color-border);
 }
 </style>
