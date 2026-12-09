@@ -20,6 +20,23 @@ import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
  * @property {string} pathId Empty when the event isn't known (resync asked).
  * @property {boolean} resync RM should send the event whole.
  * @property {'applied' | 'stale' | 'ignored'} result
+ * @property {number} eventId 0 when the event isn't known.
+ * @property {number} seq The event's update number after this request (see Update).
+ * @property {Update | null} update What viewers need to hear, or null when nothing changed.
+ */
+
+/**
+ * One push to the event's viewers. `seq` goes up by one for each request that changed the event,
+ * so a viewer that sees a gap reloads the whole event. A whole send says only `full`: viewers
+ * reload. `removed` means RM took the event down.
+ * @typedef {object} Update
+ * @property {string} pathId
+ * @property {number} seq
+ * @property {boolean} full
+ * @property {boolean} removed
+ * @property {Record<string, unknown> | null} event New event fields, when they changed.
+ * @property {{ kind: 'participant' | 'run' | 'stats', id: number, data: Record<string, unknown> | null }[]} rows
+ *   Changed rows; `data` null when removed.
  */
 
 /**
@@ -58,6 +75,9 @@ export function applyIngest(db, clubId, body) {
           pathId: event.pathId,
           resync: false,
           result: 'stale',
+          eventId: event.id,
+          seq: event.seq,
+          update: null,
         });
         continue;
       }
@@ -65,11 +85,16 @@ export function applyIngest(db, clubId, body) {
       events.setSnapshotMark(event.id, snapshotId);
       for (const change of sent.changes) applyChange(change, event.id, true);
       events.raiseMaxMark(event.id, snapshotId);
+      const seq = events.bumpSeq(event.id);
+      const removed = events.removedAt(event.id) != null;
       outcomes.push({
         liveId: sent.liveId,
         pathId: event.pathId,
         resync: false,
         result: 'applied',
+        eventId: event.id,
+        seq,
+        update: { pathId: event.pathId, seq, full: true, removed, event: null, rows: [] },
       });
       continue;
     }
@@ -80,10 +105,18 @@ export function applyIngest(db, clubId, body) {
         pathId: event?.pathId ?? '',
         resync: true,
         result: 'ignored',
+        eventId: event?.id ?? 0,
+        seq: event?.seq ?? 0,
+        update: null,
       });
       continue;
     }
     const current = event;
+    /** @type {Update['rows']} */
+    const changed = [];
+    /** @type {Record<string, unknown> | null} */
+    let eventFields = null;
+    let removedNow = false;
     // A whole send covers every row, even ones it didn't hold: older changes are ignored.
     const snapshotMark = events.snapshotMark(current.id);
     for (const change of sent.changes) {
@@ -91,11 +124,40 @@ export function applyIngest(db, clubId, body) {
       // Re-read the event's removal mark: an earlier change in this batch may have set it.
       const removedAt = events.removedAt(current.id);
       if (removedAt != null && change.id <= removedAt) continue;
-      applyChange(change, current.id, false);
+      if (!applyChange(change, current.id, false)) continue;
+      if (change.kind === 'event') {
+        removedNow = change.deleted;
+        eventFields = change.deleted ? null : change.data;
+      } else {
+        const id = change.kind === 'stats' ? 0 : change.rowId;
+        // Only the latest change to a row matters to viewers.
+        const at = changed.findIndex((r) => r.kind === change.kind && r.id === id);
+        if (at !== -1) changed.splice(at, 1);
+        changed.push({ kind: change.kind, id, data: change.deleted ? null : change.data });
+      }
     }
     const highest = Math.max(0, ...sent.changes.map((c) => c.id));
     events.raiseMaxMark(current.id, highest);
-    outcomes.push({ liveId: sent.liveId, pathId: event.pathId, resync: false, result: 'applied' });
+    const touched = changed.length > 0 || eventFields !== null || removedNow;
+    const seq = touched ? events.bumpSeq(current.id) : current.seq;
+    outcomes.push({
+      liveId: sent.liveId,
+      pathId: current.pathId,
+      resync: false,
+      result: 'applied',
+      eventId: current.id,
+      seq,
+      update: touched
+        ? {
+            pathId: current.pathId,
+            seq,
+            full: false,
+            removed: removedNow,
+            event: eventFields,
+            rows: changed,
+          }
+        : null,
+    });
   }
   return outcomes;
 
@@ -103,13 +165,14 @@ export function applyIngest(db, clubId, body) {
    * @param {import('../api/schemas/ingest.js').IngestChange} change
    * @param {number} eventId
    * @param {boolean} snapshot Part of a whole-event send: marks were already reset to its id.
+   * @returns {boolean} Whether the change was applied.
    */
   function applyChange(change, eventId, snapshot) {
     if (change.kind === 'event') {
-      if (!snapshot && change.id <= events.eventMark(eventId)) return;
+      if (!snapshot && change.id <= events.eventMark(eventId)) return false;
       if (change.deleted) {
         events.setRemoved(eventId, change.id, change.id);
-        return;
+        return true;
       }
       events.setFields(
         eventId,
@@ -119,15 +182,16 @@ export function applyIngest(db, clubId, body) {
         change.id,
       );
       events.setRemoved(eventId, null, change.id);
-      return;
+      return true;
     }
     // Stats are one object per event, so their row id is always 0.
     const rowId = change.kind === 'stats' ? 0 : change.rowId;
     if (!snapshot) {
       const mark = rows.mark(eventId, change.kind, rowId);
-      if (mark != null && change.id <= mark) return;
+      if (mark != null && change.id <= mark) return false;
     }
     rows.put(eventId, change.kind, rowId, change.id, change.deleted ? null : change.data);
+    return true;
   }
 }
 

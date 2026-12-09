@@ -86,7 +86,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | SY-01..09 | L3 (RM 3), L4 (RM 2.3). L3a done for RM 3: Bearer key, gzip, validation that keeps only results-sheet fields, per-row and removal marks, epochs, full sends, resync (SY-09), per-key rate limit. The car queue is the runs with status `Q` (no queue kind). Events get a readable address (`/e/<date>-<name>`) kept across renames. SY-08 upload metrics are not kept (RM's version and last-seen time only, Q-07) |
 | SY-10, SY-13 | Dropped |
 | SY-11 | L8 |
-| SY-12 | L3 (public read API, results-sheet fields only) |
+| SY-12 | L3b done: `GET /api/v1/events` and `/events/<pathId>` on the club's address, results-sheet fields only ([docs/public-api.md](../docs/public-api.md)) |
 | PR-01, PR-02 | L4, viewing in L5, managing in L8 |
 | BK-01..04 | L6 |
 | BK-05, BK-06 | Dropped |
@@ -104,7 +104,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | EM-01, EM-02, EM-04, EM-05 | L1 mail interface (done: Amazon SES, a development outbox in `data/mail`), L2 club emails, L9 bulk email |
 | EM-06 | Future (SMS, NR-14) |
 | EM-03, EM-07 | Dropped |
-| SO-01..05 | L3 (new stream names), L4 maps RM 2.3 updates onto them |
+| SO-01..05 | L3b done: socket.io `join`/`leave` and `update` with a per-event `seq`, a whole send says reload; limits per connection (SEC-10). L4 maps RM 2.3 updates onto them |
 | SO-06..08 | Dropped |
 | NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) and L2b (pages) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails |
 | NR-08..11, NR-13, NR-14 | Future |

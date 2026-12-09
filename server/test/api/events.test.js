@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { io as connect } from 'socket.io-client';
+import { apiClient } from '../helpers/client.js';
+import { addClub, driver, EVENT, rm } from '../helpers/rm.js';
+import { startTestServer } from '../helpers/server.js';
+
+// The public read API (SY-12) and live updates (SO-01..05).
+
+async function setup(/** @type {import('node:test').TestContext} */ t) {
+  const server = await startTestServer(t);
+  const db = server.running.db;
+  const a = addClub(db, 'nwr');
+  const refresh = () => server.running.app.locals.directory.refresh();
+  refresh();
+  return { ...server, db, a, refresh, client: rm(server.url, a.key) };
+}
+
+/**
+ * A viewer's socket on a club's address.
+ * @param {import('node:test').TestContext} t
+ * @param {string} url
+ * @param {string} host
+ */
+function viewer(t, url, host) {
+  const socket = connect(url, {
+    transports: ['websocket'],
+    extraHeaders: { host },
+    reconnection: false,
+    forceNew: true,
+  });
+  t.after(() => socket.close());
+  /** @type {any[]} */
+  const updates = [];
+  socket.on('update', (u) => updates.push(u));
+  return {
+    socket,
+    updates,
+    /** @param {string} pathId @returns {Promise<any>} */
+    join: (pathId) => socket.timeout(2000).emitWithAck('join', pathId),
+    /** Wait until `n` updates have arrived. @param {number} n */
+    async waitFor(n) {
+      for (let i = 0; i < 100 && updates.length < n; i++)
+        await new Promise((r) => setTimeout(r, 20));
+      return updates;
+    },
+  };
+}
+
+test('the club’s events and one event’s results, on the club’s own address', async (t) => {
+  const { url, db, client, refresh } = await setup(t);
+  const liveId = randomUUID();
+  await client.full(liveId, 5, [
+    { kind: 'participant', rowId: 1, data: driver('Ann', 45000) },
+    {
+      kind: 'run',
+      rowId: 7,
+      data: { participantId: 1, runNumber: 1, status: 'F', rawMs: 45000, totalMs: 45000 },
+    },
+    { kind: 'stats', rowId: 0, data: { ttod: { participantId: 1, ms: 45000 } } },
+  ]);
+  await rm(url, addClub(db, 'oreg').key).full(randomUUID(), 1);
+  refresh();
+
+  const club = apiClient(url, { host: 'nwr.axti.test' });
+  const list = await club.get('/events');
+  assert.equal(list.status, 200);
+  assert.deepEqual(
+    list.body.events.map((/** @type {any} */ e) => e.pathId),
+    ['2027-04-11-season-opener'],
+  );
+  assert.deepEqual(Object.keys(list.body.events[0]).sort(), [
+    'date',
+    'eventNumber',
+    'locationName',
+    'name',
+    'pathId',
+    'seasonName',
+    'updatedAt',
+  ]);
+
+  const one = await club.get('/events/2027-04-11-season-opener');
+  assert.equal(one.status, 200);
+  assert.equal(one.body.seq, 1);
+  assert.equal(one.body.event.name, EVENT.name);
+  assert.deepEqual(one.body.event.runGroups, EVENT.runGroups);
+  for (const hidden of ['id', 'liveId', 'epoch', 'maxMark', 'clubId']) {
+    assert.equal(hidden in one.body.event, false, hidden);
+  }
+  assert.equal(one.body.participants[0].id, 1);
+  assert.equal(one.body.participants[0].bestMs, 45000);
+  assert.equal(one.body.runs[0].id, 7);
+  assert.deepEqual(one.body.stats.ttod, { participantId: 1, ms: 45000 });
+
+  // Not on the platform, not on another club's address, and nothing for a bad address.
+  assert.equal((await apiClient(url).get('/events')).status, 404);
+  // The other club has an event at the same address: its own, without Ann.
+  const other = apiClient(url, { host: 'oreg.axti.test' });
+  const theirs = await other.get('/events/2027-04-11-season-opener');
+  assert.deepEqual(theirs.body.participants, []);
+  assert.equal((await other.get('/events/2027-04-12-other')).status, 404);
+  assert.equal((await club.get('/events/NOT_AN_ADDRESS')).status, 400);
+  assert.equal((await club.get('/events?limit=0')).status, 400);
+
+  // An event RM removed is gone from both.
+  await client.delta(liveId, [{ id: 9, kind: 'event', rowId: 0, deleted: true, data: null }]);
+  assert.deepEqual((await club.get('/events')).body.events, []);
+  assert.equal((await club.get('/events/2027-04-11-season-opener')).status, 404);
+});
+
+test('viewers get each change with its update number, and a whole send says reload', async (t) => {
+  const { url, client } = await setup(t);
+  const liveId = randomUUID();
+  await client.full(liveId, 5, [{ kind: 'participant', rowId: 1, data: driver('Ann', 50000) }]);
+  const pathId = '2027-04-11-season-opener';
+
+  const v = viewer(t, url, 'nwr.axti.test');
+  assert.deepEqual(await v.join(pathId), { ok: true, seq: 1 });
+
+  await client.delta(liveId, [
+    { id: 6, kind: 'participant', rowId: 1, deleted: false, data: driver('Ann', 49000) },
+    { id: 7, kind: 'participant', rowId: 1, deleted: false, data: driver('Ann', 48000) },
+    { id: 8, kind: 'run', rowId: 3, deleted: true, data: null },
+  ]);
+  // A retry changes nothing, so nobody hears about it.
+  await client.delta(liveId, [
+    { id: 7, kind: 'participant', rowId: 1, deleted: false, data: driver('Ann', 48000) },
+  ]);
+  await client.full(liveId, 20, []);
+  const updates = await v.waitFor(2);
+  assert.equal(updates.length, 2);
+  assert.equal(updates[0].seq, 2);
+  assert.equal(updates[0].full, false);
+  assert.deepEqual(
+    updates[0].rows.map((/** @type {any} */ r) => [r.kind, r.id, r.data?.bestMs ?? null]),
+    [
+      ['participant', 1, 48000],
+      ['run', 3, null],
+    ],
+  );
+  assert.equal(updates[0].rows[0].data.email, undefined);
+  assert.deepEqual({ seq: updates[1].seq, full: updates[1].full }, { seq: 3, full: true });
+  // The HTTP snapshot carries the same number, so a viewer can tell what it has.
+  const snap = await apiClient(url, { host: 'nwr.axti.test' }).get(`/events/${pathId}`);
+  assert.equal(snap.body.seq, 3);
+});
+
+test('joining is limited to the address’s own club and a few events', async (t) => {
+  const { url, db, client, refresh } = await setup(t);
+  for (let i = 0; i < 4; i++) {
+    await client.send([
+      {
+        liveId: randomUUID(),
+        full: true,
+        changes: [
+          {
+            id: 1,
+            kind: 'event',
+            rowId: 0,
+            deleted: false,
+            data: { ...EVENT, name: `Event ${i}` },
+          },
+        ],
+      },
+    ]);
+  }
+  const b = addClub(db, 'oreg');
+  refresh();
+  await rm(url, b.key).send([
+    {
+      liveId: randomUUID(),
+      full: true,
+      changes: [
+        { id: 1, kind: 'event', rowId: 0, deleted: false, data: { ...EVENT, name: 'Theirs' } },
+      ],
+    },
+  ]);
+
+  const v = viewer(t, url, 'nwr.axti.test');
+  assert.deepEqual(await v.join('2027-04-11-theirs'), { ok: false, error: 'not_found' });
+  assert.equal((await v.join('2027-04-11-event-0')).ok, true);
+  assert.equal((await v.join('2027-04-11-event-1')).ok, true);
+  assert.equal((await v.join('2027-04-11-event-2')).ok, true);
+  assert.deepEqual(await v.join('2027-04-11-event-3'), { ok: false, error: 'too_many_events' });
+  v.socket.emit('leave', '2027-04-11-event-0');
+  assert.equal((await v.join('2027-04-11-event-3')).ok, true);
+  assert.deepEqual(await v.join(/** @type {any} */ ({ evil: true })), {
+    ok: false,
+    error: 'validation',
+  });
+
+  // Updates for another club's event never reach this viewer.
+  await rm(url, b.key).send([]);
+  // Sockets on the platform or an unknown club are refused.
+  for (const host of ['live.axti.test', 'nobody.axti.test']) {
+    const s = connect(url, {
+      transports: ['websocket'],
+      extraHeaders: { host },
+      reconnection: false,
+      forceNew: true,
+    });
+    t.after(() => s.close());
+    const error = await new Promise((resolve) => s.on('connect_error', (e) => resolve(e.message)));
+    assert.equal(error, 'not_found');
+  }
+});

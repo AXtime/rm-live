@@ -14,10 +14,11 @@
  * @property {string} name
  * @property {string} date
  * @property {boolean} hidden
+ * @property {number} seq Update number (see ingest/apply.js).
  */
 
 const COLUMNS = `id, club_id, live_id, path_id, epoch, max_mark, event_mark, removed_at, name, date,
-  hidden`;
+  hidden, seq`;
 
 /** @param {Record<string, any>} row @returns {EventRecord} */
 function toEvent(row) {
@@ -33,8 +34,54 @@ function toEvent(row) {
     name: String(row.name),
     date: String(row.date),
     hidden: row.hidden === 1,
+    seq: Number(row.seq),
   };
 }
+
+/**
+ * An event as the public sees it: no sync state.
+ * @typedef {object} PublicEvent
+ * @property {number} id Internal; never sent.
+ * @property {string} pathId
+ * @property {string} name
+ * @property {string} date
+ * @property {string} seasonName
+ * @property {number} eventNumber
+ * @property {string} locationName
+ * @property {number} conePenaltyMs
+ * @property {number} maxRunsPerDriver
+ * @property {number} sessions
+ * @property {number} currentSession
+ * @property {{ id: number, name: string, color: string, label: string }[]} runGroups
+ * @property {number} seq
+ * @property {number} updatedAt
+ */
+
+const PUBLIC_COLUMNS = `id, path_id, name, date, season_name, event_number, location_name,
+  cone_penalty_ms, max_runs_per_driver, sessions, current_session, run_groups, seq, updated_at`;
+
+/** @param {Record<string, any>} row @returns {PublicEvent} */
+function toPublicEvent(row) {
+  return {
+    id: Number(row.id),
+    pathId: String(row.path_id),
+    name: String(row.name),
+    date: String(row.date),
+    seasonName: String(row.season_name),
+    eventNumber: Number(row.event_number),
+    locationName: String(row.location_name),
+    conePenaltyMs: Number(row.cone_penalty_ms),
+    maxRunsPerDriver: Number(row.max_runs_per_driver),
+    sessions: Number(row.sessions),
+    currentSession: Number(row.current_session),
+    runGroups: JSON.parse(String(row.run_groups)),
+    seq: Number(row.seq),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+/** Events the public may see: not removed by RM, not hidden by the club. */
+const VISIBLE = 'removed_at IS NULL AND hidden = 0';
 
 /**
  * Event-level data, as checked by the ingest schema.
@@ -154,6 +201,49 @@ export function eventsRepo(db) {
     /** @param {number} id @param {number} mark */
     setSnapshotMark(id, mark) {
       db.prepare('UPDATE events SET snapshot_mark = ? WHERE id = ?').run(mark, id);
+    },
+
+    /**
+     * Count one more update of the event.
+     * @param {number} id
+     * @returns {number} The new update number.
+     */
+    bumpSeq(id) {
+      const row = db
+        .prepare('UPDATE events SET seq = seq + 1, updated_at = ? WHERE id = ? RETURNING seq')
+        .get(db.clock(), id);
+      return Number(row?.seq ?? 0);
+    },
+
+    /**
+     * The club's visible events, newest first.
+     * @param {number} clubId
+     * @param {number} limit
+     * @returns {PublicEvent[]}
+     */
+    listVisible(clubId, limit) {
+      return db
+        .prepare(
+          `SELECT ${PUBLIC_COLUMNS} FROM events WHERE club_id = ? AND ${VISIBLE}
+           ORDER BY date DESC, id DESC LIMIT ?`,
+        )
+        .all(clubId, limit)
+        .map(toPublicEvent);
+    },
+
+    /**
+     * One visible event of the club, by its address.
+     * @param {number} clubId
+     * @param {string} pathId
+     * @returns {PublicEvent | null}
+     */
+    getVisible(clubId, pathId) {
+      const row = db
+        .prepare(
+          `SELECT ${PUBLIC_COLUMNS} FROM events WHERE club_id = ? AND path_id = ? AND ${VISIBLE}`,
+        )
+        .get(clubId, pathId);
+      return row ? toPublicEvent(row) : null;
     },
 
     /** @param {number} id @param {number} mark */

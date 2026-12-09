@@ -129,9 +129,10 @@ export function ingestBodyParser({ db, ingestLimit }) {
  * @param {import('./clubs.js').Urls} deps.urls
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.ingestLimit
  *   Requests per club key (shared with ingestBodyParser).
+ * @param {import('../realtime/hub.js').Hub} deps.hub Where updates go once committed.
  * @returns {import('express').Router}
  */
-export function ingestRouter({ db, urls, ingestLimit }) {
+export function ingestRouter({ db, urls, ingestLimit, hub }) {
   const router = express.Router();
 
   // RM's settings call this to test a key and show which club it belongs to.
@@ -160,6 +161,8 @@ export function ingestRouter({ db, urls, ingestLimit }) {
       if (body.rmVersion) clubsRepo(db).seenRm(club.id, body.rmVersion);
       return result;
     });
+    // Only after the commit, so viewers never see changes that were rolled back.
+    for (const o of outcomes) if (o.update) hub.publish(o.eventId, o.update);
     res.json({
       ok: true,
       events: outcomes.map((o) => ({
