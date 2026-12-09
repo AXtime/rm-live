@@ -16,7 +16,7 @@ const live = useLiveEvent(props.pathId);
 
 const options = computed(() => {
   const q = route.query;
-  const group = typeof q.class === 'string' ? q.class.slice(0, 20) : '';
+  const group = typeof q.class === 'string' ? q.class.slice(0, 50) : '';
   const view = group ? 'class' : q.view === 'pax' ? 'pax' : 'overall';
   const limit = Math.min(100, Math.max(1, Number.parseInt(String(q.limit ?? ''), 10) || 10));
   return { view: /** @type {import('../../domain/results.js').View} */ (view), group, limit };

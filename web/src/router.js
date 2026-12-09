@@ -134,6 +134,11 @@ export function safeNext(next) {
 export const router = createRouter({ history: createWebHistory(), routes });
 
 router.beforeEach(async (to) => {
+  // Only embed pages may sit in another site's frame: anything else opens in a new tab.
+  if (window.self !== window.top && to.meta.layout !== 'embed') {
+    window.open(to.fullPath, '_blank', 'noopener');
+    return false;
+  }
   // Pages for one kind of site show as not found on the other.
   if (to.meta.site && to.meta.site !== useSiteStore().kind) {
     return { name: 'not-found', params: { pathMatch: to.path.slice(1).split('/') }, replace: true };

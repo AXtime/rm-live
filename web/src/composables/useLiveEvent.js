@@ -66,6 +66,8 @@ export function useLiveEvent(pathId) {
           if (reply?.error === 'not_found') gone();
           return;
         }
+        // A first load that failed is tried again now the server is reachable.
+        if (status.value === 'error' && loading === null) return load();
         // Updates sent while this page wasn't joined are never sent again.
         if (sync.joined(reply.seq ?? 0, loading !== null) === 'reload') load();
       },
