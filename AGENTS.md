@@ -53,7 +53,7 @@ web/src/       api/ stores/ layouts/ views/ components/ styles/
 | Everything CI runs | `npm run check` |
 | Build and run | `npm run build && npm start` (`http://live.localhost:3000`) |
 
-Settings come from `data/rmlive.config.json` (created on first run) and `RMLIVE_*` environment variables: `RMLIVE_PORT`, `RMLIVE_HOST`, `RMLIVE_BASE_DOMAIN` (`localhost` in dev, `axti.me` in production), `RMLIVE_TRUST_PROXY`, `RMLIVE_LOG_LEVEL`, `RMLIVE_DATA_DIR`.
+Settings come from `data/rmlive.config.json` (created on first run) and `RMLIVE_*` environment variables: `RMLIVE_PORT`, `RMLIVE_HOST`, `RMLIVE_BASE_DOMAIN` (`localhost` in dev, `axti.me` in production), `RMLIVE_TRUST_PROXY`, `RMLIVE_LOG_LEVEL`, `RMLIVE_DATA_DIR`, and for files `RMLIVE_STORAGE` (`disk` or `s3`) with `RMLIVE_STORAGE_BUCKET`, `RMLIVE_STORAGE_REGION`, `RMLIVE_STORAGE_ENDPOINT`.
 
 Gotchas: `fetch()` can't set the `Host` header, so tests of host routing use `node:http` (see `hostRequest` in `server/test/app.test.js`). `db.transaction(fn)` callbacks must be synchronous. Biome 2 also formats Markdown, so `biome.json` excludes `*.md`.
 
