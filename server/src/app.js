@@ -122,18 +122,22 @@ export function createApp({
  */
 function mountWebApp(app, webDist) {
   const indexHtml = path.join(webDist, 'index.html');
-  app.use(
-    express.static(webDist, {
-      index: false,
-      setHeaders(res, filePath) {
-        const relative = path.relative(webDist, filePath).split(path.sep).join('/');
-        res.setHeader(
-          'Cache-Control',
-          relative.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
-        );
-      },
-    }),
-  );
+  const serveStatic = express.static(webDist, {
+    index: false,
+    setHeaders(res, filePath) {
+      const relative = path.relative(webDist, filePath).split(path.sep).join('/');
+      res.setHeader(
+        'Cache-Control',
+        relative.startsWith('assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      );
+    },
+  });
+  app.use((req, res, next) => {
+    // An unknown club's address gets no page with a 200, even when /index.html is asked for by
+    // name: the fallback below answers it with a 404 and noindex.
+    if (req.tenant?.kind === 'unknown-club' && req.path.endsWith('.html')) return next();
+    serveStatic(req, res, next);
+  });
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (!existsSync(indexHtml)) {

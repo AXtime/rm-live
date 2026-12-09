@@ -132,6 +132,10 @@ test('the web app is served for platform and club hosts; an unknown club gets it
   assert.equal(unknown.status, 404);
   assert.equal(unknown.headers['x-robots-tag'], 'noindex');
   assert.match(unknown.text, /RM Live/);
+  // Asking for the file by name doesn't get around it.
+  const byName = await hostRequest(base, '/index.html', 'nobody.axti.me');
+  assert.equal(byName.status, 404);
+  assert.equal(byName.headers['x-robots-tag'], 'noindex');
 });
 
 test('without a build, pages answer 503 with how to build', async (t) => {
@@ -169,6 +173,20 @@ test('writes must be JSON, and errors never leak details', async (t) => {
     body: 'a=1',
   });
   assert.equal(form.status, 415);
+  for (const type of ['application/jsonp', 'application/json-seq', 'text/json']) {
+    const other = await fetch(`${base}/api/v1/teapot`, {
+      method: 'POST',
+      headers: { 'content-type': type },
+      body: '{}',
+    });
+    assert.equal(other.status, 415, type);
+  }
+  const withCharset = await fetch(`${base}/api/v1/teapot`, {
+    method: 'POST',
+    headers: { 'content-type': 'Application/JSON; charset=utf-8' },
+    body: '{}',
+  });
+  assert.equal(withCharset.status, 409);
 
   const boom = await fetch(`${base}/api/v1/boom`, {
     method: 'POST',

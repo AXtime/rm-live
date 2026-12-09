@@ -36,12 +36,19 @@ export const UPLOAD_HEADER = 'x-rmlive-upload';
 export function requireJsonWrites(req, _res, next) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   if (req.headers[UPLOAD_HEADER] === '1') return next();
-  if (
-    !req.is('application/json') &&
-    !(req.headers['content-type'] ?? '').startsWith('application/json')
-  ) {
+  if (mediaType(req.headers['content-type']) !== 'application/json') {
     next(new HttpError('validation', 'Requests that change data must send JSON', { status: 415 }));
     return;
   }
   next();
+}
+
+/**
+ * The media type of a Content-Type header, lower-cased and without parameters such as
+ * `charset`, so `application/jsonp` or `application/json-seq` never pass for JSON.
+ * @param {string | undefined} header
+ * @returns {string}
+ */
+export function mediaType(header) {
+  return (header ?? '').split(';', 1)[0].trim().toLowerCase();
 }
