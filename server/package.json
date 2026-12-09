@@ -1,0 +1,13 @@
+{
+  "name": "@rm-live/server",
+  "version": "0.1.0",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "type": "module",
+  "main": "src/index.js",
+  "dependencies": {
+    "compression": "1.8.2",
+    "express": "5.3.0",
+    "valibot": "1.6.0"
+  }
+}

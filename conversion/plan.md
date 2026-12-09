@@ -71,7 +71,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 
 | IDs | Goes to |
 |---|---|
-| INF-01..10 | L0 (rebuilt on the new stack; INF-04 hosting, INF-07 analytics dropped, INF-09 replaced by club time zones in L2) |
+| INF-01..10 | L0, done (rebuilt on the new stack; INF-04 hosting, INF-07 analytics dropped, INF-09 replaced by club time zones in L2) |
 | AU-01, AU-09, AU-10, AU-11 | L2 (AU-11 seed replaced by a development seed script) |
 | AU-02, AU-05 | L1 |
 | AU-03 | L1 (open sign-up, now with verification) |
