@@ -46,7 +46,7 @@ web/src/       api/ stores/ layouts/ views/ components/ styles/
 | Task | Command |
 |---|---|
 | Install | `npm ci` |
-| Dev (server + Vite) | `npm run dev`, then open `http://live.localhost:5173` (a club: `http://<slug>.localhost:5173`) |
+| Dev (server + Vite) | `npm run dev` from the repo root, then open `http://live.localhost:5180` (a club: `http://<slug>.localhost:5180`). Ports: `RMLIVE_WEB_PORT` (pages, default 5180), `RMLIVE_PORT` (API server, default 3000) |
 | Tests | `npm test`; one file: `node --test server/test/app.test.js` |
 | Lint / format | `npm run lint` / `npm run format` |
 | Type check | `npm run typecheck` |
