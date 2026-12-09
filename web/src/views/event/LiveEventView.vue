@@ -4,7 +4,6 @@
 <script setup>
 import { Search, Wifi, WifiOff } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
-import { useRoute } from 'vue-router';
 import DriverDialog from '../../components/live/DriverDialog.vue';
 import RunTicker from '../../components/live/RunTicker.vue';
 import StandingsList from '../../components/live/StandingsList.vue';
@@ -21,9 +20,12 @@ import {
 } from '../../domain/results.js';
 import { useSiteStore } from '../../stores/site.js';
 
-const route = useRoute();
+const props = defineProps({
+  /** The event's address. The route keys this view by it, so another event gets a fresh view. */
+  pathId: { type: String, required: true },
+});
 const site = useSiteStore();
-const pathId = String(route.params.pathId);
+const pathId = props.pathId;
 const live = useLiveEvent(pathId);
 const watchList = useWatchList(`${site.club?.slug ?? ''}:${pathId}`);
 
@@ -96,6 +98,8 @@ function open(id) {
 function scrollTo(id) {
   selectedId.value = null;
   if (view.value === 'class' && group.value !== 'ALL') group.value = 'ALL';
+  // FUN drivers have no PAX place, so they're only in Overall and Class.
+  if (view.value === 'pax' && drivers.value.get(id)?.isFun) view.value = 'overall';
   requestAnimationFrame(() => document.getElementById(`driver-${id}`)?.scrollIntoView({ block: 'center' }));
 }
 </script>

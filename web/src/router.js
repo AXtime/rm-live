@@ -73,7 +73,7 @@ export const routes = [
   {
     path: '/e/:pathId',
     name: 'event',
-    component: () => import('./views/event/LiveEventView.vue'),
+    component: () => import('./views/event/EventRoute.vue'),
     meta: { layout: 'public', site: 'club', title: 'Live results' },
   },
   {

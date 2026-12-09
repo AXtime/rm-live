@@ -52,7 +52,7 @@ watch(
         <thead>
           <tr>
             <th scope="col">Run</th>
-            <th scope="col">Time</th>
+            <th scope="col" title="Raw time, before penalties">Time</th>
             <th scope="col">Penalty</th>
             <th scope="col">Better by</th>
             <th scope="col" title="Overall, class and PAX place after this run">Places</th>
@@ -61,8 +61,8 @@ watch(
         <tbody>
           <tr v-for="run in driverRuns" :key="run.id" :class="{ improved: run.timeOffBestMs > 0 }">
             <td>{{ run.driverRunNumber || run.runNumber }}</td>
-            <td class="mono">{{ formatTime(run.totalMs) || '–' }}</td>
-            <td>{{ run.penalty ? penaltyText(run) : coneDetail(run) }}</td>
+            <td class="mono">{{ formatTime(run.rawMs) || '–' }}</td>
+            <td>{{ [run.penalty ? penaltyText(run) : '', coneDetail(run)].filter(Boolean).join(' · ') }}</td>
             <td class="mono">{{ formatGap(run.timeOffBestMs) }}</td>
             <td>{{ run.rankOverall || '–' }}-{{ run.rankClass || '–' }}-{{ run.rankPax || '–' }}</td>
           </tr>
