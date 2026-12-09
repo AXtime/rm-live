@@ -43,9 +43,9 @@ Each chunk is one PR, built on the one before. **IDs** are the feature-parity ID
 | **L1 Accounts** | Sign up, email verification by link, log in and out, password reset, login rate limit, CSRF, profile (name, password). Mail interface with the development outbox. | NR-07, AU-02, AU-05, US-01, US-03, SEC-03, SEC-08 | L0 |
 | **L2 Clubs and people** | Register a club (slug picker, duplicate check, approval queue), memberships and roles, invitations (7-day, single use, email must match), change role, remove, always one Admin, audit log, emails to all Admins on changes. Club key: generated, shown once, stored hashed, rotated. | NR-01..04, NR-06, AU-01, AU-09, AU-10, SEC-04, SEC-11 | L1 |
 | **L3 Ingest from RM 3** | `GET /api/v1/hello`, `POST /api/v1/ingest` per [sync-protocol.md](sync-protocol.md): key auth, gzip, validation, idempotent apply with per-row and removal marks, epochs (a restored RM starts a new one), full sends and resync, rate limit, the results tables. Realtime streams for public pages. | SY-01..04, SY-06, SY-07, SY-09, SO-*, SEC-05, SEC-10 | L2 |
-| **L4 RM 2.3 compatibility** | `POST /api/olr` (all seven types, deflated payloads) mapped into the same tables; `POST /api/results` and `DELETE /api/result/:id` (reports); `POST /api/version/latest` and `GET /api/upgrade` (harmless answers, Q-16); `?cloudkey=` auth against a hashed legacy key. Tests replay recorded RM 2.3 payloads. | D-02, SY-01..08, PR-01, PR-02, UP-01, UP-02 | L3 |
+| **L4 RM 2.3 compatibility** | `POST /api/olr` (all seven types, deflated payloads) mapped into the same tables; `POST /api/results` and `DELETE /api/result/:id` (reports); `POST /api/version/latest` and `GET /api/upgrade` (harmless answers, Q-16); `?cloudkey=` auth against a hashed legacy key. The **file storage interface** (disk for development, S3-compatible for production), built here because reports are its first use; L5 serves reports through it and L6 and L7 reuse it. Tests replay recorded RM 2.3 payloads. | D-02, SY-01..08, PR-01, PR-02, UP-01, UP-02 | L3 |
 | **L5 Public results** | Club home on its subdomain (recent and today's events), live event page (Overall / Class / PAX, ticker, next up, watch list, top times, driver search and runs), posted reports in a sandboxed frame from a separate origin, `/api/v1/site`, embed widget, platform home on `live.axti.me` (today's events, club directory). | PB-01..08, LV-01..18, Q-09, Q-10 | L3 (L4 for reports) |
-| **L6 Cloud backups** | Storage interface (disk, S3-compatible), encryption at rest, `/api/v1/backups` for RM 3 and `/api/backup` for RM 2.3, club backups page (list, download, delete) for Admins and Managers. Size and count limits. | D-05, D-06, NR-05, BK-01..04, CA-03 | L2 (L4 for the RM 2.3 calls) |
+| **L6 Cloud backups** | Backups stored through L4's storage interface, encryption at rest, `/api/v1/backups` for RM 3 and `/api/backup` for RM 2.3, club backups page (list, download, delete) for Admins and Managers. Size and count limits. | D-05, D-06, NR-05, BK-01..04, CA-03 | L4 (storage and the RM 2.3 calls) |
 | **L7 Old backups (NR-12)** | Import CLI: copy every zip from the old bucket (or a local folder), read `settings.json`, index by a hash of the cloud key, store encrypted. Clubs claim their history by entering the old cloud key, which also registers it as their RM 2.3 key. Unclaimed backups stay visible to the site admin only. | NR-12, D-01 | L6 |
 | **L8 Club admin** | Club admin pages: club details, events (hide, delete, resync), posted reports, people and invitations, key rotation and the RM setup instructions, audit log. | CA-04, SY-11, NR-03 | L2, L5 |
 | **L9 Site admin** | Clubs (approve, suspend, merge), users, approval queue, unclaimed backups, audit log, email all club Admins with an unsubscribe link, last RM version per club. | AD-*, Q-07, Q-12 | L8 |
@@ -57,7 +57,7 @@ L1 and L2 are the biggest. L2 is split: **L2a** the server, **L2b** the web page
 Every SMS feature is kept for later (Chris, 2026-12-09), not dropped: mobile number verification by text (US-02), text alerts such as "results posted" or "your class rank changed" (US-04), and texts to club Admins about key or people changes. The first version stores no phone numbers. When SMS is built it goes behind the same kind of interface as email, with a provider chosen then (Amazon SNS, from the same AWS account as SES, is the obvious first look), opt-in per person, and a verified number before any text is sent.
 
 ### Order and what can wait
-L0 to L3 are the critical path: after L3, RM 3's Phase 10 sender (P10.3) has a real server to talk to. L4 can then go in parallel with L5. L6 and L7 can come any time after L2. NR-08 to NR-11 and NR-13 are **Future**: nothing is built for them beyond keeping room in the data model.
+L0 to L3 are the critical path: after L3, RM 3's Phase 10 sender (P10.3) has a real server to talk to. L4 can then go in parallel with L5 (whose posted reports wait for L4's storage). L6 and L7 come after L4. NR-08 to NR-11 and NR-13 are **Future**: nothing is built for them beyond keeping room in the data model.
 
 ### Working rules
 - One branch and one PR per chunk, titled with the chunk ID (`L0: foundations`). Agents don't merge.
@@ -108,6 +108,37 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | SO-06..08 | Dropped |
 | NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) and L2b (pages) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails |
 | NR-08..11, NR-13, NR-14 | Future |
+| DM-01 | L2 `clubs` (no purchase or expiry dates, D-04; last RM version and time per Q-07, L3) |
+| DM-02..05 | L3 results tables (`events`, rows for participants, runs and stats; the car queue is the runs not yet finished), results-sheet fields only (Q-11) |
+| DM-06 | L4 `reports`, files in the storage interface |
+| DM-07 | L1 `users` (scrypt hashes; no mobile until NR-14; no social login, Q-06) |
+| DM-08, DM-09 | Dropped (builds and downloads, D-04) |
+| DM-10 | Replaced: the last RM version and time per club (Q-07); no IP, computer names or keys stored |
+| DM-11 | Dropped (upload metrics) |
+| DM-12 | Dropped (dead models) |
+| DM-13 | L1 `sessions` (hashed ids) |
+| DM-14 | L4 storage interface; backups in L6, old backups imported in L7; builds dropped |
+| IN-01 | Replaced: SQLite (L0) |
+| IN-02 | L4 storage interface (S3-compatible) |
+| IN-03 | L1 Amazon SES through the AWS SDK (no SMTP password) |
+| IN-04 | Future (SMS, NR-14) |
+| IN-05, IN-06 | Dropped (Q-06; no analytics) |
+| IN-07 | L4 (RM 2.3 compatibility); RM 3 uses L3 |
+| IN-08 | Replaced: the web app bundles its own assets (L0, strict CSP) |
+| IN-09 | L1 welcome and verification emails link to the current guides |
+| SEC-01 | Never copied (AGENTS.md). **Revoking** the leaked credentials is a launch task for Chris in L10: rotate or delete every AWS key, the SES SMTP user, the Facebook and Twitter app secrets and the Clickatell account before cutover, and check the old repository's history is private |
+| SEC-02 | Replaced: no master token; site admins are users with a flag (L1, L9) |
+| SEC-03 | L1 (scrypt, login throttle, no passwords in email) |
+| SEC-04 | L2 keys hashed and rotatable, L3 Bearer header; L4 keeps `?cloudkey=` for RM 2.3 only, kept out of logs |
+| SEC-05 | L2 club from the host or the key only; L3 and L4 validate every upload and keep only listed fields |
+| SEC-06 | L0 (no upload middleware on general routes; uploads only on the routes that take them, into the storage interface) |
+| SEC-07 | L0 strict CSP and Vue's escaping; L5 reports from a separate origin in a sandboxed frame (Q-09); no chat (Q-08) |
+| SEC-08 | L1 (Origin check on writes, no state-changing GETs) |
+| SEC-09 | L0 (https links, Secure cookies, sessions only after login) |
+| SEC-10 | L3 (read-only streams, rate limits); no chat (Q-08); L4 version check doesn't store what it's sent |
+| SEC-11 | L2 (disabled users and inactive clubs refused); L0 (no hidden routes) |
+| SEC-12 | L0 (errors never leak details) |
+| SEC-13 | L3 (results-sheet fields only, no member ids); DM-10 replaced as above |
 
 ## Defaults used where Chris hasn't decided
 From the [open questions](feature-parity.md#open-questions-for-chris). The build follows these unless Chris says otherwise.
