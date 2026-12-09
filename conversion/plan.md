@@ -1,0 +1,154 @@
+# Build plan: the new RM Live (live.axti.me)
+
+How the new RM Live gets built, in chunks of one pull request each. Features and their IDs are in [feature-parity.md](feature-parity.md), and the API that RM 3 uses is in [sync-protocol.md](sync-protocol.md). Chris's decisions are in feature-parity.md under [Decisions](feature-parity.md#decisions-2026-12-08).
+
+The legacy app (`legacy/rmlive`) is **reference only**: read it to learn what a feature did, then write new code. Never copy its code, and never copy the credentials found in it (SEC-01).
+
+## Stack
+The stack is the same as RM 3 ([SeeTrai/axtimerm](https://github.com/SeeTrai/axtimerm)), so the same people and agents can work on both, and code can move between them.
+
+| Part | Choice |
+|---|---|
+| Runtime | Node 24 LTS (`>=24.11`), ES modules, JSDoc types checked by `tsc` |
+| Server | Express 5, JSON API under `/api/v1`, valibot schemas, `{ error: { code, message } }` errors |
+| Database | One SQLite file via `node:sqlite` (WAL, `synchronous=FULL`), numbered SQL migrations, SQL only in `server/src/db/repos/` |
+| Realtime | socket.io 4, push only (no state changes from sockets), a per-event `seq` with snapshot on gap, the same rules as RM 3 |
+| Auth | scrypt password hashes, `rml_sid` HttpOnly session cookie stored in SQLite, **host-only** (never `Domain=.axti.me`), permissions checked per route |
+| Web | Vue 3 `<script setup>` in plain JS, Vite, Vue Router with lazy routes, Pinia, plain CSS with design tokens, `@lucide/vue` icons |
+| Tests | `node:test` (domain, repos, API against a server on a random port, sockets), Playwright for smoke paths |
+| Tooling | Biome 2, TypeScript 7 `tsc` over JSDoc, SPDX headers, license check, GitHub Actions CI |
+| License | GPL-3.0-only, the same as RM |
+| Files | Backups and posted reports go through one storage interface: local disk in development, an S3-compatible bucket in production (Cloudflare R2 or AWS S3, decided at L10) |
+| Email | One mail interface: the development build writes mail to the console and `data/mail/`; production sends through **Amazon SES** (Chris, 2026-12-09) |
+
+**Differences from RM 3.** RM Live is on the internet, not a club's LAN, so the security bar is higher than RM's "keep snoopers and cheaters out" on the points that matter there: hashed club keys, login and ingest rate limits, CSRF protection on cookie-authenticated writes, strict input validation, a Content Security Policy, and no stack traces in responses. It is **online by design**, so RM's offline rule (no outside requests) does not apply, but the web app still bundles its own fonts and icons and uses no CDNs or analytics.
+
+**Club subdomains.** Each club is served at `<slug>.axti.me`, and the platform at `live.axti.me`. One wildcard DNS record and certificate cover every club, and middleware maps the host to a club. See the [subdomain plan](https://claude.ai/artifact/LvyEj4nUaEo5QF4ksUKhUW). Development uses `*.localhost` (for example `nwr.localhost:3000`), which browsers resolve to the local machine.
+
+## Data model in brief
+- **Accounts**: `users` (email, name, scrypt hash, verified-at), `sessions`, `email_tokens` (verify, reset, invite; single use, hashed, with expiry), `login_attempts`.
+- **Clubs**: `clubs` (name, short name, slug, website, national body, time zone, status `pending` / `active` / `suspended`), `club_slug_history`, `club_keys` (hash, prefix for display, created and revoked times, `kind` `rm3` / `rm2-legacy`), `memberships` (user, club, role `admin` / `manager`, with room for `member`), `invitations`, `club_approvals` (near-duplicate queue), `audit_log`.
+- **Results, source-neutral (NR-11)**: `events`, `event_run_groups`, `participants`, `runs`, `event_queue`, `event_stats`. Each row keeps its source (`rm3`, `rm2`, later `import:<format>`) and the source's own ids (`live_id` and row ids for RM 3, RM 2.3's `clubEventId` / `clubParticipantId` / `clubRunId`), so later imports line up (D-01). Only results-sheet fields are stored (Q-11): no member ids, contact details, notes or payment state.
+- **Posted reports**: `reports` (RM 2.3 HTML reports, stored in file storage, served from a separate origin, Q-09).
+- **Backups**: `backups` (club, label, format `axtbak` / `rm2`, size, sha256, storage key, created at, source), plus `legacy_backup_index` (hash of the old cloud key → backup) for NR-12.
+
+All times are integer milliseconds and PAX indexes are integers in ten-thousandths, as in RM 3.
+
+## Chunks
+Each chunk is one PR, built on the one before. **IDs** are the feature-parity IDs it covers.
+
+| Chunk | What it builds | IDs | Depends on |
+|---|---|---|---|
+| **L0 Foundations** | Repo setup mirroring RM 3: workspaces `server` and `web`, Biome, `tsc`, `node:test`, SPDX and license checks, CI, `AGENTS.md`. Server boot (config, log, SQLite with migrations, Express 5 app, health route, error handler, security headers). `tenantFromHost` middleware with the reserved-name list. Vue shell with Public and Admin layouts, tokens and theme. `npm run dev` on `live.localhost`. | INF-*, SEC-09, SEC-12 | — |
+| **L1 Accounts** | Sign up, email verification by link, log in and out, password reset, login rate limit, CSRF, profile (name, password). Mail interface with the development outbox. | NR-07, AU-02, AU-05, US-01, US-03, SEC-03, SEC-08 | L0 |
+| **L2 Clubs and people** | Register a club (slug picker, duplicate check, approval queue), memberships and roles, invitations (7-day, single use, email must match), change role, remove, always one Admin, audit log, emails to all Admins on changes. Club key: generated, shown once, stored hashed, rotated. | NR-01..04, NR-06, AU-01, AU-09, AU-10, SEC-04, SEC-11 | L1 |
+| **L3 Ingest from RM 3** | `GET /api/v1/hello`, `POST /api/v1/ingest` per [sync-protocol.md](sync-protocol.md): key auth, gzip, validation, idempotent apply, full resync, rate limit, the results tables. Realtime streams for public pages. | SY-01..04, SY-06, SY-07, SY-09, SO-*, SEC-05, SEC-10 | L2 |
+| **L4 RM 2.3 compatibility** | `POST /api/olr` (all seven types, deflated payloads) mapped into the same tables; `POST /api/results` and `DELETE /api/result/:id` (reports); `POST /api/version/latest` and `GET /api/upgrade` (harmless answers, Q-16); `?cloudkey=` auth against a hashed legacy key. The **file storage interface** (disk for development, S3-compatible for production), built here because reports are its first use; L5 serves reports through it and L6 and L7 reuse it. Tests replay recorded RM 2.3 payloads. | D-02, SY-01..08, PR-01, PR-02, UP-01, UP-02 | L3 |
+| **L5 Public results** | Club home on its subdomain (recent and today's events), live event page (Overall / Class / PAX, ticker, next up, watch list, top times, driver search and runs), posted reports in a sandboxed frame from a separate origin, `/api/v1/site`, embed widget, platform home on `live.axti.me` (today's events, club directory). | PB-01..08, LV-01..18, Q-09, Q-10 | L3 (L4 for reports) |
+| **L6 Cloud backups** | Backups stored through L4's storage interface, encryption at rest, `/api/v1/backups` for RM 3 and `/api/backup` for RM 2.3, club backups page (list, download, delete) for Admins and Managers. Size and count limits. | D-05, D-06, NR-05, BK-01..04, CA-03 | L4 (storage and the RM 2.3 calls) |
+| **L7 Old backups (NR-12)** | Import CLI: copy every zip from the old bucket (or a local folder), read `settings.json`, index by a hash of the cloud key, store encrypted. Clubs claim their history by entering the old cloud key, which also registers it as their RM 2.3 key. Unclaimed backups stay visible to the site admin only. | NR-12, D-01 | L6 |
+| **L8 Club admin** | Club admin pages: club details, events (hide, delete, resync), posted reports, people and invitations, key rotation and the RM setup instructions, audit log. | CA-04, SY-11, NR-03 | L2, L5 |
+| **L9 Site admin** | Clubs (approve, suspend, merge), users, approval queue, unclaimed backups, audit log, email all club Admins with an unsubscribe link, last RM version per club. | AD-*, Q-07, Q-12 | L8 |
+| **L10 Launch** | Deploy scripts (systemd, Caddy with the wildcard certificate), nightly database backup to the bucket, health and certificate-expiry checks, privacy page, load test with several clubs live at once, security review, DNS cutover runbook. | P10.5 in RM's plan | all |
+
+L1 and L2 are the biggest. If a PR grows past what reviews well, it splits into a server PR and a web PR with the same chunk ID (for example `L2a`, `L2b`).
+
+### Future: SMS (NR-14)
+Every SMS feature is kept for later (Chris, 2026-12-09), not dropped: mobile number verification by text (US-02), text alerts such as "results posted" or "your class rank changed" (US-04), and texts to club Admins about key or people changes. The first version stores no phone numbers. When SMS is built it goes behind the same kind of interface as email, with a provider chosen then (Amazon SNS, from the same AWS account as SES, is the obvious first look), opt-in per person, and a verified number before any text is sent.
+
+### Order and what can wait
+L0 to L3 are the critical path: after L3, RM 3's Phase 10 sender (P10.3) has a real server to talk to. L4 can then go in parallel with L5 (whose posted reports wait for L4's storage). L6 and L7 come after L4. NR-08 to NR-11 and NR-13 are **Future**: nothing is built for them beyond keeping room in the data model.
+
+### Working rules
+- One branch and one PR per chunk, titled with the chunk ID (`L0: foundations`). Agents don't merge.
+- Each PR asks Copilot for a review: **lite** for docs and layout-only changes, **balanced** for logic.
+- Each PR updates the chunk's rows in the [mapping](#feature-mapping) below, `docs/features.md` if user-visible behaviour changed, and `CHANGELOG.md`.
+- `npm run check` (lint, types, tests, licenses, SPDX) passes before review.
+- The sample RM 2.3 backups in the repo root are real club data, excluded from git. Tests use anonymized fixtures only.
+
+## Feature mapping
+Where each feature-parity ID goes. **Dropped** means not rebuilt.
+
+| IDs | Goes to |
+|---|---|
+| INF-01..10 | L0 (rebuilt on the new stack; INF-04 hosting, INF-07 analytics dropped, INF-09 replaced by club time zones in L2) |
+| AU-01, AU-09, AU-10, AU-11 | L2 (AU-11 seed replaced by a development seed script) |
+| AU-02, AU-05 | L1 |
+| AU-03 | L1 (open sign-up, now with verification) |
+| AU-04 | Dropped (no social login, Q-06) |
+| AU-06, AU-07, AU-08 | Replaced: L3 Bearer keys, L4 legacy `?cloudkey=`, L1 sessions; no master token (SEC-02) |
+| PB-01..08 | L5 |
+| PB-09..13 | Dropped (broken, dead or stub); PB-13 error page in L0 |
+| LV-01..18 | L5 (LV-11 start stopwatch only if RM sends starts; LV-17 fixed) |
+| LV-19, LV-20 | L5 (Next up and recent finishes, now working) |
+| LV-21 | Dropped (chat, Q-08) |
+| LV-22..24 | Dropped |
+| SY-01..09 | L3 (RM 3), L4 (RM 2.3) |
+| SY-10, SY-13 | Dropped |
+| SY-11 | L8 |
+| SY-12 | L3 (public read API, results-sheet fields only) |
+| PR-01, PR-02 | L4, viewing in L5, managing in L8 |
+| BK-01..04 | L6 |
+| BK-05, BK-06 | Dropped |
+| UP-01, UP-02 | L4 (harmless answers, Q-16) |
+| UP-03..06 | Dropped (D-04) |
+| CA-01, CA-02, CA-05 | Dropped (D-04) |
+| CA-03 | L6 |
+| CA-04 | L8 |
+| US-01, US-03 | L1 |
+| US-02 | Future (SMS, NR-14) |
+| US-04 | Future (alerts by email or SMS wait for member accounts, NR-14) |
+| US-05, US-06 | Dropped |
+| AD-01..04, AD-08, AD-09, AD-11..17 | L9 (AD-03 also through L2 registration) |
+| AD-05..07, AD-10 | Dropped (D-04) |
+| EM-01, EM-02, EM-04, EM-05 | L1 mail interface, L2 club emails, L9 bulk email |
+| EM-06 | Future (SMS, NR-14) |
+| EM-03, EM-07 | Dropped |
+| SO-01..05 | L3 (new stream names), L4 maps RM 2.3 updates onto them |
+| SO-06..08 | Dropped |
+| NR-01..07, NR-12 | L1, L2, L6, L7 as above |
+| NR-08..11, NR-13, NR-14 | Future |
+| DM-01 | L2 `clubs` (no purchase or expiry dates, D-04; last RM version and time per Q-07, L3) |
+| DM-02..05 | L3 results tables (`events`, rows for participants, runs and stats; the car queue is the runs not yet finished), results-sheet fields only (Q-11) |
+| DM-06 | L4 `reports`, files in the storage interface |
+| DM-07 | L1 `users` (scrypt hashes; no mobile until NR-14; no social login, Q-06) |
+| DM-08, DM-09 | Dropped (builds and downloads, D-04) |
+| DM-10 | Replaced: the last RM version and time per club (Q-07); no IP, computer names or keys stored |
+| DM-11 | Dropped (upload metrics) |
+| DM-12 | Dropped (dead models) |
+| DM-13 | L1 `sessions` (hashed ids) |
+| DM-14 | L4 storage interface; backups in L6, old backups imported in L7; builds dropped |
+| IN-01 | Replaced: SQLite (L0) |
+| IN-02 | L4 storage interface (S3-compatible) |
+| IN-03 | L1 Amazon SES through the AWS SDK (no SMTP password) |
+| IN-04 | Future (SMS, NR-14) |
+| IN-05, IN-06 | Dropped (Q-06; no analytics) |
+| IN-07 | L4 (RM 2.3 compatibility); RM 3 uses L3 |
+| IN-08 | Replaced: the web app bundles its own assets (L0, strict CSP) |
+| IN-09 | L1 welcome and verification emails link to the current guides |
+| SEC-01 | Never copied (AGENTS.md). **Revoking** the leaked credentials is a launch task for Chris in L10: rotate or delete every AWS key, the SES SMTP user, the Facebook and Twitter app secrets and the Clickatell account before cutover, and check the old repository's history is private |
+| SEC-02 | Replaced: no master token; site admins are users with a flag (L1, L9) |
+| SEC-03 | L1 (scrypt, login throttle, no passwords in email) |
+| SEC-04 | L2 keys hashed and rotatable, L3 Bearer header; L4 keeps `?cloudkey=` for RM 2.3 only, kept out of logs |
+| SEC-05 | L2 club from the host or the key only; L3 and L4 validate every upload and keep only listed fields |
+| SEC-06 | L0 (no upload middleware on general routes; uploads only on the routes that take them, into the storage interface) |
+| SEC-07 | L0 strict CSP and Vue's escaping; L5 reports from a separate origin in a sandboxed frame (Q-09); no chat (Q-08) |
+| SEC-08 | L1 (Origin check on writes, no state-changing GETs) |
+| SEC-09 | L0 (https links, Secure cookies, sessions only after login) |
+| SEC-10 | L3 (read-only streams, rate limits); no chat (Q-08); L4 version check doesn't store what it's sent |
+| SEC-11 | L2 (disabled users and inactive clubs refused); L0 (no hidden routes) |
+| SEC-12 | L0 (errors never leak details) |
+| SEC-13 | L3 (results-sheet fields only, no member ids); DM-10 replaced as above |
+
+## Defaults used where Chris hasn't decided
+From the [open questions](feature-parity.md#open-questions-for-chris). The build follows these unless Chris says otherwise.
+
+- **Q-06**: no social login. SMS is kept for later (NR-14).
+- **Q-07**: store only the club's last RM version and check-in time.
+- **Q-08**: no chat.
+- **Q-09**: RM 2.3 HTML reports are kept, served from a separate cookie-less origin in a sandboxed frame.
+- **Q-10**: `<slug>.axti.me/e/<event>`, per the subdomain plan.
+- **Q-11**: keep results until a club hides or deletes them; publish results-sheet fields only.
+- **Q-13**: each club has a time zone.
+- **Q-16**: the version check answers with 2.3's own version, and the upgrade list is empty.
+- **Q-17**: roles are Admin and Manager now, with Member later.
