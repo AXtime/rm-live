@@ -5,6 +5,8 @@
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { verifyEmail } from '../../api/auth.js';
+import { linkCodeOf } from '../../api/link.js';
+import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
 import { safeNext } from '../../router.js';
@@ -38,6 +40,7 @@ async function submit() {
 </script>
 
 <template>
+  <ConnectSteps v-if="linkCodeOf(next)" :current="2" centered />
   <section class="stack auth-card card" data-testid="verify">
     <template v-if="done">
       <h1>Email confirmed</h1>

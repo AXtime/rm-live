@@ -6,6 +6,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router';
 import { checkSlug, registerClub, startHandoff } from '../../api/clubs.js';
 import { fetchPairing } from '../../api/link.js';
+import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
 import PageHeader from '../../components/PageHeader.vue';
@@ -129,7 +130,8 @@ async function goToClub() {
 </script>
 
 <template>
-  <section class="stack readable" data-testid="register-club">
+  <section class="stack" :class="linkCode ? 'wizard' : 'readable'" data-testid="register-club">
+    <ConnectSteps v-if="linkCode" :current="done ? 4 : 3" />
     <template v-if="done">
       <PageHeader :title="done.club.name" :description="done.club.url" />
       <template v-if="done.club.status === 'active'">
