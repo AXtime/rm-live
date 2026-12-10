@@ -152,6 +152,34 @@ export function clubsRepo(db) {
       );
     },
 
+    /**
+     * Every club with what the site admin needs at a glance (L9): status, the RM version that
+     * last sent results and when (Q-07), and counts.
+     */
+    listForSiteAdmin() {
+      return db
+        .prepare(
+          `SELECT ${COLUMNS}, rm_version, rm_seen_at,
+             (SELECT COUNT(*) FROM memberships m WHERE m.club_id = clubs.id) AS people,
+             (SELECT COUNT(*) FROM events e WHERE e.club_id = clubs.id AND e.removed_at IS NULL) AS events,
+             (SELECT COUNT(*) FROM reports r WHERE r.club_id = clubs.id) AS reports,
+             (SELECT COUNT(*) FROM backups b WHERE b.club_id = clubs.id) AS backups,
+             (SELECT COALESCE(SUM(size), 0) FROM backups b WHERE b.club_id = clubs.id) AS backup_bytes
+           FROM clubs ORDER BY name`,
+        )
+        .all()
+        .map((row) => ({
+          ...toClub(row),
+          rmVersion: row.rm_version == null ? null : String(row.rm_version),
+          rmSeenAt: row.rm_seen_at == null ? null : Number(row.rm_seen_at),
+          people: Number(row.people),
+          events: Number(row.events),
+          reports: Number(row.reports),
+          backups: Number(row.backups),
+          backupBytes: Number(row.backup_bytes),
+        }));
+    },
+
     /** @param {number} id @param {ClubStatus} status */
     setStatus(id, status) {
       db.prepare('UPDATE clubs SET status = ?, updated_at = ? WHERE id = ?').run(

@@ -136,6 +136,71 @@ export function usersRepo(db) {
         .map((row) => String(row.email));
     },
 
+    /**
+     * Every account, newest first, with the clubs each helps run (site admin, L9).
+     * @returns {(User & { clubs: { slug: string, role: string }[] })[]}
+     */
+    listAll() {
+      const roles = db
+        .prepare(
+          `SELECT m.user_id, c.slug, m.role FROM memberships m JOIN clubs c ON c.id = m.club_id
+           ORDER BY c.slug`,
+        )
+        .all();
+      /** @type {Map<number, { slug: string, role: string }[]>} */
+      const byUser = new Map();
+      for (const r of roles) {
+        const list = byUser.get(Number(r.user_id)) ?? [];
+        list.push({ slug: String(r.slug), role: String(r.role) });
+        byUser.set(Number(r.user_id), list);
+      }
+      return db
+        .prepare(`SELECT ${COLUMNS} FROM users ORDER BY id DESC`)
+        .all()
+        .map((row) => {
+          const u = toUser(row);
+          return { ...u, clubs: byUser.get(u.id) ?? [] };
+        });
+    },
+
+    /**
+     * Who gets the site admin's announcements (Q-12): verified, enabled Admins of active clubs
+     * who haven't turned them off.
+     * @returns {{ id: number, name: string, email: string }[]}
+     */
+    announcementRecipients() {
+      return db
+        .prepare(
+          `SELECT DISTINCT u.id, u.name, u.email FROM users u
+           JOIN memberships m ON m.user_id = u.id AND m.role = 'admin'
+           JOIN clubs c ON c.id = m.club_id AND c.status = 'active'
+           WHERE u.disabled = 0 AND u.email_verified_at IS NOT NULL AND u.announcements_off = 0
+           ORDER BY u.id`,
+        )
+        .all()
+        .map((r) => ({ id: Number(r.id), name: String(r.name), email: String(r.email) }));
+    },
+
+    /** @param {number} id @param {string} hash Of the token in the person's latest link. */
+    setUnsubscribeHash(id, hash) {
+      db.prepare('UPDATE users SET unsubscribe_hash = ? WHERE id = ?').run(hash, id);
+    },
+
+    /**
+     * Turn announcements off for the person whose link this is.
+     * @param {string} hash
+     * @returns {boolean} Whether the link was known.
+     */
+    unsubscribe(hash) {
+      return (
+        db
+          .prepare(
+            'UPDATE users SET announcements_off = 1, updated_at = ? WHERE unsubscribe_hash = ?',
+          )
+          .run(db.clock(), hash).changes > 0
+      );
+    },
+
     /** @param {number} id @param {boolean} isSiteAdmin */
     setSiteAdmin(id, isSiteAdmin) {
       db.prepare('UPDATE users SET is_site_admin = ?, updated_at = ? WHERE id = ?').run(

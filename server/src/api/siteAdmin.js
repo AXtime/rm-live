@@ -1,39 +1,84 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { createHash, randomBytes } from 'node:crypto';
 import { Router } from 'express';
 import * as v from 'valibot';
 import { mustBePlatform } from '../auth/clubAccess.js';
 import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
+import { sessionStore } from '../auth/sessions.js';
 import { giveOldBackups } from '../backups/oldBackups.js';
 import { approvalsRepo } from '../db/repos/approvals.js';
 import { auditRepo } from '../db/repos/audit.js';
+import { clubFiles, mergeClubs } from '../db/repos/clubMerge.js';
 import { clubsRepo } from '../db/repos/clubs.js';
+import { membershipsRepo } from '../db/repos/memberships.js';
 import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
 import * as templates from '../mail/templates.js';
 import { HttpError } from './errors.js';
+import { TokenSchema } from './schemas/auth.js';
 import { DecisionSchema, IdParamSchema, SlugSchema } from './schemas/clubs.js';
+import { parseBody } from './validate.js';
 
 const AssignOldBackupsSchema = v.object({
   oldClubId: v.pipe(v.string(), v.maxLength(100)),
   slug: SlugSchema,
 });
 
-import { parseBody } from './validate.js';
+const ClubStatusSchema = v.object({
+  status: v.picklist(['active', 'suspended'], 'Choose active or suspended'),
+});
+
+/** Merging and deleting ask for the club's address again, so a slip of the mouse can't. */
+const MergeSchema = v.object({ into: SlugSchema, confirm: SlugSchema });
+const DeleteClubSchema = v.object({ confirm: SlugSchema });
+
+const UserChangeSchema = v.pipe(
+  v.object({
+    disabled: v.optional(v.boolean('Use true or false')),
+    siteAdmin: v.optional(v.boolean('Use true or false')),
+  }),
+  v.check((b) => b.disabled !== undefined || b.siteAdmin !== undefined, 'Nothing to change'),
+);
+
+const AuditQuerySchema = v.object({
+  before: v.optional(v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,15}$/), v.transform(Number))),
+});
+
+const AnnouncementSchema = v.object({
+  subject: v.pipe(
+    v.string('Write a subject'),
+    v.trim(),
+    v.minLength(1, 'Write a subject'),
+    v.maxLength(150, 'Use at most 150 characters'),
+  ),
+  text: v.pipe(
+    v.string('Write the message'),
+    v.trim(),
+    v.minLength(1, 'Write the message'),
+    v.maxLength(20000, 'Use at most 20,000 characters'),
+  ),
+});
+
+const UnsubscribeSchema = v.object({ token: TokenSchema });
 
 /**
- * The site admin's queue of clubs waiting for approval (NR-02). The rest of site admin comes in
- * L9.
+ * Site admin (NR-02, L9): the approval queue, every club (suspend, reactivate, merge, delete),
+ * every account (disable, site admin), the whole history, unclaimed old backups, and news to
+ * every club's Admins with a link to stop it. All on the platform host, for site admins only,
+ * except the unsubscribe link.
  *
  * @param {object} deps
  * @param {import('../db/sqlite.js').Db} deps.db
  * @param {import('../mail/mailer.js').Mailer} deps.mailer
  * @param {import('./clubs.js').Urls} deps.urls
  * @param {import('../clubs/directory.js').ClubDirectory} deps.directory
+ * @param {import('../storage/storage.js').Storage | null} [deps.storage] To remove a deleted
+ *   club's files.
  * @param {import('../log.js').Logger} deps.log
  * @returns {import('express').Router}
  */
-export function siteAdminRouter({ db, mailer, urls, directory, log }) {
+export function siteAdminRouter({ db, mailer, urls, directory, storage = null, log }) {
   const router = Router();
   const approvals = approvalsRepo(db);
   const clubs = clubsRepo(db);
@@ -134,5 +179,259 @@ export function siteAdminRouter({ db, mailer, urls, directory, log }) {
     res.json({ added });
   });
 
+  /** Every club for the site admin, with a link to its admin page. */
+  const siteClubs = () =>
+    clubs.listForSiteAdmin().map((c) => ({ ...c, adminUrl: urls.club(c.slug, '/admin') }));
+
+  /** @param {string} slug */
+  function clubBySlug(slug) {
+    const club = clubs.getBySlug(slug);
+    if (!club) throw new HttpError('not_found', 'No club has that address');
+    return club;
+  }
+
+  /** @param {string[]} keys */
+  async function removeFiles(keys) {
+    for (const key of keys) {
+      await storage?.remove(key).catch((err) => log.warn('File not removed', { err, key }));
+    }
+  }
+
+  /** @param {number} clubId @param {string} clubName @param {string} what */
+  async function tellAdmins(clubId, clubName, what) {
+    const to = membershipsRepo(db)
+      .admins(clubId)
+      .map((a) => a.email);
+    await notify({ mailer, log }, to, templates.clubStatusChanged({ clubName, what }));
+  }
+
+  // Every club, with its status, last RM version (Q-07) and counts (AD-01, AD-02, AD-11).
+  router.get('/admin/clubs', requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ clubs: siteClubs() });
+  });
+
+  // Suspend or reactivate (AD-04). A suspended club's pages are gone and RM's keys refused;
+  // nothing is deleted.
+  router.patch('/admin/clubs/:slug', requireSiteAdmin, async (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const slug = parseBody(SlugSchema, req.params.slug);
+    const { status } = parseBody(ClubStatusSchema, req.body);
+    const club = db.transaction(() => {
+      const club = clubBySlug(slug);
+      if (club.status === 'pending') {
+        throw new HttpError('conflict', 'That club is waiting for approval; decide it there');
+      }
+      if (club.status === status) return null;
+      clubs.setStatus(club.id, status);
+      audit.add({
+        clubId: club.id,
+        userId: auth.user.id,
+        action: status === 'suspended' ? 'club.suspended' : 'club.reactivated',
+        detail: { name: club.name, slug: club.slug },
+        ip: req.ip,
+      });
+      return club;
+    });
+    if (club) {
+      directory.refresh();
+      log.info(`Club ${status}`, { slug });
+      await tellAdmins(
+        club.id,
+        club.name,
+        status === 'suspended'
+          ? `${club.name} was suspended on RM Live: its pages are offline and RM can't send to it`
+          : `${club.name} is back on RM Live`,
+      );
+    }
+    res.json({ club: siteClubs().find((c) => c.slug === slug) });
+  });
+
+  // Fold a club registered twice into the other (L9). The club kept wins any duplicate.
+  router.post('/admin/clubs/:slug/merge', requireSiteAdmin, async (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const slug = parseBody(SlugSchema, req.params.slug);
+    const { into, confirm } = parseBody(MergeSchema, req.body);
+    if (confirm !== slug) {
+      throw new HttpError('validation', 'Type the address of the club being merged away', {
+        fields: { confirm: 'Type the address of the club being merged away' },
+      });
+    }
+    if (into === slug) {
+      throw new HttpError('validation', 'Choose another club', {
+        fields: { into: 'Choose another club' },
+      });
+    }
+    const { from, kept, result } = db.transaction(() => {
+      const from = clubBySlug(slug);
+      const kept = clubBySlug(into);
+      const result = mergeClubs(db, from.id, kept.id);
+      audit.add({
+        clubId: kept.id,
+        userId: auth.user.id,
+        action: 'club.merged',
+        detail: {
+          name: from.name,
+          slug: from.slug,
+          people: result.people,
+          events: result.events,
+          reports: result.reports,
+          backups: result.backups,
+          dropped: result.dropped,
+        },
+        ip: req.ip,
+      });
+      return { from, kept, result };
+    });
+    directory.refresh();
+    await removeFiles(result.dropFiles);
+    log.info('Clubs merged', { from: from.slug, into: kept.slug });
+    await tellAdmins(
+      kept.id,
+      kept.name,
+      `${from.name} (${from.slug}) was merged into ${kept.name} on RM Live. Its people, events, posted results and backups are now ${kept.name}'s; if RM used ${from.name}'s key, check the key in the club's admin page`,
+    );
+    const { dropFiles, ...counts } = result;
+    res.json(counts);
+  });
+
+  // Delete a suspended club and everything it has (AD-17), files included.
+  router.delete('/admin/clubs/:slug', requireSiteAdmin, async (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const slug = parseBody(SlugSchema, req.params.slug);
+    const { confirm } = parseBody(DeleteClubSchema, req.body ?? {});
+    if (confirm !== slug) {
+      throw new HttpError('validation', 'Type the club’s address to delete it', {
+        fields: { confirm: 'Type the club’s address to delete it' },
+      });
+    }
+    const files = db.transaction(() => {
+      const club = clubBySlug(slug);
+      if (club.status !== 'suspended') {
+        throw new HttpError('conflict', 'Suspend the club before deleting it');
+      }
+      const files = clubFiles(db, club.id);
+      clubs.remove(club.id);
+      audit.add({
+        clubId: null,
+        userId: auth.user.id,
+        action: 'club.deleted',
+        detail: { name: club.name, slug: club.slug },
+        ip: req.ip,
+      });
+      return files;
+    });
+    directory.refresh();
+    await removeFiles(files);
+    log.info('Club deleted', { slug });
+    res.status(204).end();
+  });
+
+  // Every account with the clubs each helps run (AD-13).
+  router.get('/admin/users', requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ users: users.listAll() });
+  });
+
+  // Disable or enable an account, or make it a site admin (AD-14). Not your own.
+  router.patch('/admin/users/:id', requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const id = parseBody(IdParamSchema, req.params.id);
+    const change = parseBody(UserChangeSchema, req.body);
+    if (id === auth.user.id) {
+      throw new HttpError('forbidden', 'Ask another site admin to change your own account');
+    }
+    const user = db.transaction(() => {
+      const user = users.getById(id);
+      if (!user) throw new HttpError('not_found', 'No such account');
+      const detail = { name: user.name, email: user.email };
+      if (change.disabled !== undefined && change.disabled !== user.disabled) {
+        users.setDisabled(id, change.disabled);
+        if (change.disabled) sessionStore(db).destroyForUser(id);
+        audit.add({
+          clubId: null,
+          userId: auth.user.id,
+          action: change.disabled ? 'user.disabled' : 'user.enabled',
+          detail,
+          ip: req.ip,
+        });
+      }
+      if (change.siteAdmin !== undefined && change.siteAdmin !== user.isSiteAdmin) {
+        users.setSiteAdmin(id, change.siteAdmin);
+        audit.add({
+          clubId: null,
+          userId: auth.user.id,
+          action: change.siteAdmin ? 'user.site_admin' : 'user.not_site_admin',
+          detail,
+          ip: req.ip,
+        });
+      }
+      return /** @type {import('../db/repos/users.js').User} */ (users.getById(id));
+    });
+    res.json({ user });
+  });
+
+  // The whole history, every club's and the site's, newest first, 100 at a time.
+  router.get('/admin/audit', requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    const { before } = parseBody(AuditQuerySchema, req.query);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ entries: audit.listAll({ before }) });
+  });
+
+  // News to every active club's Admins (AD-16, Q-12), each with their own unsubscribe link.
+  router.post('/admin/announcements', requireSiteAdmin, async (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const { subject, text } = parseBody(AnnouncementSchema, req.body);
+    const to = users.announcementRecipients();
+    let sent = 0;
+    for (const person of to) {
+      const token = randomBytes(32).toString('base64url');
+      users.setUnsubscribeHash(person.id, hashToken(token));
+      const mail = templates.announcement({
+        name: person.name,
+        subject,
+        text,
+        unsubscribe: urls.platform(`/unsubscribe#${token}`),
+      });
+      try {
+        await mailer.send({ to: person.email, ...mail });
+        sent += 1;
+      } catch (err) {
+        log.warn('Announcement not sent', { err });
+      }
+    }
+    audit.add({
+      clubId: null,
+      userId: auth.user.id,
+      action: 'site.announcement',
+      detail: { subject, recipients: to.length, sent },
+      ip: req.ip,
+    });
+    res.json({ recipients: to.length, sent });
+  });
+
+  // The link in an announcement. No login: the token is the proof.
+  router.post('/unsubscribe', (req, res) => {
+    mustBePlatform(req);
+    const { token } = parseBody(UnsubscribeSchema, req.body);
+    if (!users.unsubscribe(hashToken(token))) {
+      throw new HttpError('not_found', 'That link is not known; it may be from an older email');
+    }
+    res.json({ ok: true });
+  });
+
   return router;
+}
+
+/** @param {string} token */
+function hashToken(token) {
+  return createHash('sha256').update(token).digest('base64url');
 }

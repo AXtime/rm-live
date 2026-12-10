@@ -112,8 +112,8 @@ export const post = (path, body, options) => request('POST', path, body, options
 export const patch = (path, body, options) => request('PATCH', path, body, options);
 /** @param {string} path @param {unknown} [body] @param {{ signal?: AbortSignal }} [options] */
 export const put = (path, body, options) => request('PUT', path, body, options);
-/** @param {string} path @param {{ signal?: AbortSignal }} [options] */
-export const del = (path, options) => request('DELETE', path, undefined, options);
+/** @param {string} path @param {unknown} [body] @param {{ signal?: AbortSignal }} [options] */
+export const del = (path, body, options) => request('DELETE', path, body, options);
 /**
  * Send a file as the raw request body.
  * @param {string} path

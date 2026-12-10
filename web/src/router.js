@@ -113,6 +113,12 @@ export const routes = [
     meta: { layout: 'public', site: 'club', title: 'Invitation' },
   },
   {
+    path: '/unsubscribe',
+    name: 'unsubscribe',
+    component: () => import('./views/UnsubscribeView.vue'),
+    meta: { layout: 'public', site: 'platform', title: 'Unsubscribe' },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'not-found',
     component: () => import('./views/NotFoundView.vue'),
