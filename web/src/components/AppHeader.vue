@@ -1,11 +1,24 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup>
+import { computed } from 'vue';
+import { useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth.js';
 import { useSiteStore } from '../stores/site.js';
 import ThemeMenu from './ThemeMenu.vue';
 
 const site = useSiteStore();
 const auth = useAuthStore();
+const route = useRoute();
+// Logging in from the Connect page (or a page that already carries one) keeps the way back.
+const loginTo = computed(() => {
+  const next =
+    route.name === 'link-rm'
+      ? `/link/${encodeURIComponent(String(route.params.code ?? ''))}`
+      : typeof route.query.next === 'string'
+        ? route.query.next
+        : '';
+  return next ? { path: '/login', query: { next } } : '/login';
+});
 </script>
 
 <template>
@@ -25,7 +38,7 @@ const auth = useAuthStore();
       <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link" data-testid="header-account">
         {{ auth.user?.name || 'Account' }}
       </RouterLink>
-      <RouterLink v-else to="/login" class="btn btn-link" data-testid="header-login">Log in</RouterLink>
+      <RouterLink v-else :to="loginTo" class="btn btn-link" data-testid="header-login">Log in</RouterLink>
       <ThemeMenu />
     </div>
   </header>

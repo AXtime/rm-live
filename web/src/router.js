@@ -175,7 +175,8 @@ router.beforeEach(async (to) => {
   if (to.meta.auth === 'required' && !auth.loggedIn) {
     return { name: 'login', query: { next: to.fullPath } };
   }
-  if (to.meta.auth === 'guest' && auth.loggedIn) return { name: 'account' };
+  // Already logged in (an email link opened where the account is): go where it leads.
+  if (to.meta.auth === 'guest' && auth.loggedIn) return safeNext(to.query.next);
   return true;
 });
 

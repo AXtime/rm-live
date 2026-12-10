@@ -21,7 +21,8 @@ const pairing = ref(null);
 /** For a visitor who isn't logged in yet. */
 /** @type {import('vue').Ref<Awaited<ReturnType<typeof previewPairing>> | null>} */
 const preview = ref(null);
-const back = computed(() => ({ next: `/link/${code.value}` }));
+// Encoded: a typed code may hold a space, which a return path can't.
+const back = computed(() => ({ next: `/link/${encodeURIComponent(code.value)}` }));
 const form = reactive({ club: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 /** @type {import('vue').Ref<{ status: 'linked' | 'review' | 'cancelled', clubName: string, backups: number, claimed: boolean } | null>} */
 const done = ref(null);
