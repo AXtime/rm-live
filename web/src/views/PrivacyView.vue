@@ -1,0 +1,72 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- What RM Live keeps and why (L10). Keep this in step with the code: every item here is
+     something the server or the web app does. -->
+<script setup>
+import { useSiteStore } from '../stores/site.js';
+
+const site = useSiteStore();
+</script>
+
+<template>
+  <article class="stack readable" data-testid="privacy">
+    <h1>Privacy</h1>
+    <p>
+      RM Live shows autocross results that clubs publish from AXti.me RM, and keeps club accounts
+      and RM's cloud backups. This page says what it keeps and why.
+    </p>
+
+    <h2>Results</h2>
+    <p>
+      A club's RM sends what goes on a results sheet: drivers' names, car, number, class, run
+      times, penalties and ranks. Nothing else from RM's registration is sent: no member numbers,
+      contact details, notes or payments. The club decides which events are published, and its
+      Admins and Managers can hide or delete them. If you'd like your name taken off a result, ask
+      the club that ran the event.
+    </p>
+
+    <h2>Accounts</h2>
+    <p>
+      If you help run a club, your account keeps your name, email address and a scrambled form of
+      your password (never the password itself), which clubs you help run, and when you last
+      logged in. Changes to a club (people, keys, details, events) are recorded with who made them
+      and the network address they came from, so a club's Admins and the site admin can see what
+      happened. A site admin can see every account.
+    </p>
+
+    <h2>Backups</h2>
+    <p>
+      Clubs can keep backups of RM's data here. They hold the club's whole RM database, which can
+      include members' contact details, so they are encrypted before they're stored and only the
+      club's Admins and Managers can download them.
+    </p>
+
+    <h2>Cookies and your browser</h2>
+    <p>
+      Logging in sets one cookie that keeps you logged in for up to 30 days. RM Live doesn't use
+      advertising or analytics, and nothing on the site tracks you. Your browser also remembers
+      your theme and the drivers you chose to watch; those stay on your device.
+    </p>
+
+    <h2>Email</h2>
+    <p>
+      RM Live emails you about your account and the clubs you help run. Club Admins may also get
+      occasional news about RM Live, with a link in each to stop it.
+    </p>
+
+    <h2>Who handles the data</h2>
+    <p>
+      Email is sent through Amazon SES. The server's database is copied each night, encrypted, to
+      the same file storage as the backups. Server logs keep network addresses for a short time,
+      to deal with abuse, and are overwritten as they fill.
+    </p>
+
+    <p v-if="site.contact">
+      Questions, or want something removed? Write to
+      <a :href="`mailto:${site.contact}`">{{ site.contact }}</a>.
+    </p>
+    <p>
+      RM Live is free software; you can read exactly what it does in its
+      <a :href="site.source?.url ?? 'https://github.com/axtime-old/rm-live'" rel="noopener">source code</a>.
+    </p>
+  </article>
+</template>

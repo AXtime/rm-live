@@ -1,0 +1,37 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Caddy in front of RM Live (L10). See docs/deploy.md.
+#
+# One wildcard certificate covers live.axti.me and every club's <slug>.axti.me. A wildcard needs
+# the DNS challenge, so Caddy must be built with the module for the DNS host: this file assumes
+# Cloudflare (caddy-dns/cloudflare); swap the `dns` line for another provider's module.
+
+{
+	email {$ACME_EMAIL}
+}
+
+# No access log: RM 2.3 puts its key in the address (?cloudkey=), and the app's own log already
+# leaves it out. Don't add a `log` directive to these sites.
+
+# AXti.me RM 2.3 sends to http://live.axti.me and can't follow a redirect to HTTPS, so its API
+# is served over plain HTTP here (SEC-04). Everything else is redirected.
+http://live.{$RMLIVE_BASE_DOMAIN} {
+	@rm2 path /api/olr /api/results /api/result/* /api/backup /api/backup/* /api/version/latest /api/upgrade
+	handle @rm2 {
+		reverse_proxy 127.0.0.1:{$RMLIVE_PORT:3000}
+	}
+	handle {
+		redir https://{host}{uri} 308
+	}
+}
+
+*.{$RMLIVE_BASE_DOMAIN} {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+	}
+	# The app compresses and sets its own security headers. HSTS goes on club addresses only:
+	# live.axti.me must stay reachable over plain HTTP for RM 2.3, so it never gets HSTS, and
+	# no header here may say includeSubDomains.
+	@club not host live.{$RMLIVE_BASE_DOMAIN}
+	header @club Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:{$RMLIVE_PORT:3000}
+}

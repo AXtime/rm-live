@@ -5,6 +5,10 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
+- L10 launch: nightly encrypted copy of the database to the bucket (kept 30 days, 1sts of the month a year) and a certificate check, both emailing site admins on trouble; `npm run db -- backup | fetch | site-admin`; a privacy page; `RMLIVE_CONTACT_EMAIL`; systemd unit, Caddyfile (wildcard certificate, plain HTTP for RM 2.3) and env example in `deploy/`; `docs/deploy.md` (install, restore, cutover), `docs/load-test.md` with `scripts/load-test.js`, and `docs/security-review.md`.
+
+### Security
+- `ws` pinned to 8.23.2 through `overrides` (GHSA-37g9-w4hg-h9qr, only in the test client's tree).
 - L9 site admin: every club with its last RM version, counts and backup space; suspend, reactivate, merge a duplicate club into another and delete a suspended club; every account, with disable and site admin; the whole history; email to every club's Admins, each with an unsubscribe link (`/unsubscribe`).
 - L8 club admin: the club's details (Admins edit; checked against other clubs; every change emailed to Admins), its events with Hide/Show, Resync and Delete (`/api/v1/club/events`), its posted results with Delete (`/api/v1/club/reports`), and steps for connecting RM 3 and RM 2.3. A resync makes RM 3's next change answer `resync: true` and RM 2.3's answer `action: 'full'` until RM sends the event whole.
 - L7 backups from the old site: `npm run import:old-backups -- <folder> [--dry-run]` brings in a copy of the old site's RM 2.3 backup zips, encrypted and filed under a hash of the cloud key inside each (never the key itself); running it again skips files it has. A club's Admin claims them with the old cloud key on the backups page, which also makes that key the club's RM 2.3 key. The site admin sees unclaimed backups by old club and can give them to a club.
@@ -20,6 +24,7 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 - L2a clubs and people (server): register a club on the platform with a slug check and suggestions; a duplicate check refuses clear matches and sends near matches (and sanctioning-body names) to the site admin's approval queue. Memberships with Admin and Manager roles, email invitations (7 days, single use, for the invited address only), role changes and removal with at least one Admin always kept, an audit log, and an email to every Admin on each change. Club keys are random, shown once, stored as SHA-256 and replaced on rotation. A one-minute link carries a login from the platform to a club's subdomain.
 
 ### Fixed
+- Review fixes for L8 to L10: a resync answered by resending the last whole event ends the wait; site admins may give a club a name that needs approval; a suspended, merged or deleted club's viewers are disconnected; files a club deletion or merge couldn't remove are queued and retried (also nightly), including old backups it claimed; deleting a club on the site admin page shows that it worked; R2's credentials go in `RMLIVE_STORAGE_ACCESS_KEY_ID` / `RMLIVE_STORAGE_SECRET_ACCESS_KEY`, leaving the `AWS_*` variables for SES; the deploy steps run commands with the service's settings through `systemd-run`; the load test times each update against the send that made it.
 - Review fixes for L2a, L2b and L3a: revoking sessions also cancels login handoffs; demoted Admins and withdrawn invitations are emailed; accepting an invitation as a new account is rate limited; ingest checks the key before reading the body, counts the bytes actually received, and treats a whole-event send as covering rows it left out; several club page fixes (key copy state, links in emails, UTC, address suggestions).
 
 ### Changed

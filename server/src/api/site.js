@@ -6,24 +6,25 @@ import { HttpError } from './errors.js';
  * `GET /site`: tells the web app which site it is on, so one build serves the platform and every
  * club. Clubs add their name, colours and seasons here as later chunks build them. Every answer
  * says where the running version's source is (AGPL section 13).
- * @param {{ version: string, sourceUrl: string }} deps
+ * @param {{ version: string, sourceUrl: string, contactEmail?: string }} deps
  * @returns {import('express').Router}
  */
-export function siteRouter({ version, sourceUrl }) {
+export function siteRouter({ version, sourceUrl, contactEmail = '' }) {
   const router = Router();
   router.get('/site', (req, res) => {
     const tenant = req.tenant;
     res.set('Cache-Control', 'no-cache');
     const source = { url: sourceUrl, version };
+    const contact = contactEmail || null;
     if (tenant?.kind === 'club') {
       const { name, slug, timeZone } = tenant.club;
-      res.json({ kind: 'club', club: { name, slug, timeZone }, source });
+      res.json({ kind: 'club', club: { name, slug, timeZone }, source, contact });
       return;
     }
     if (tenant?.kind === 'unknown-club') {
       throw new HttpError('not_found', 'No club uses this address yet');
     }
-    res.json({ kind: 'platform', name: 'RM Live', source });
+    res.json({ kind: 'platform', name: 'RM Live', source, contact });
   });
 
   // Where the source is, on any host, including a club address nobody uses (whose /site is 404).

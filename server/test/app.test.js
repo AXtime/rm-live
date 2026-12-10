@@ -95,7 +95,12 @@ test('GET /api/v1/site says which site the host is', async (t) => {
   const platform = await hostRequest(base, '/api/v1/site', 'live.axti.me');
   assert.equal(platform.status, 200);
   const source = { url: 'https://github.com/axtime-old/rm-live', version: '9.9.9-test' };
-  assert.deepEqual(JSON.parse(platform.text), { kind: 'platform', name: 'RM Live', source });
+  assert.deepEqual(JSON.parse(platform.text), {
+    kind: 'platform',
+    name: 'RM Live',
+    source,
+    contact: null,
+  });
 
   const club = await hostRequest(base, '/api/v1/site', 'nwr.axti.me');
   assert.equal(club.status, 200);
@@ -103,6 +108,7 @@ test('GET /api/v1/site says which site the host is', async (t) => {
     kind: 'club',
     club: { name: 'Northwest Region', slug: 'nwr' },
     source,
+    contact: null,
   });
 
   const unknown = await hostRequest(base, '/api/v1/site', 'nobody.axti.me');
