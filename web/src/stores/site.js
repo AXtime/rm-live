@@ -16,12 +16,16 @@ export const useSiteStore = defineStore('site', {
     /** Where the running version's source is published (AGPL section 13). */
     /** @type {{ url: string, version: string } | null} */
     source: null,
+    /** Where to write about one's data, if the site set one. */
+    /** @type {string | null} */
+    contact: null,
   }),
   actions: {
     async load() {
       try {
         const site = await getSite();
         this.source = site.source ?? null;
+        this.contact = site.contact ?? null;
         if (site.kind === 'club') {
           this.club = site.club;
           this.kind = 'club';

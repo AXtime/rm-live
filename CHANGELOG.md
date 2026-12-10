@@ -5,6 +5,10 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
+- L10 launch: nightly encrypted copy of the database to the bucket (kept 30 days, 1sts of the month a year) and a certificate check, both emailing site admins on trouble; `npm run db -- backup | fetch | site-admin`; a privacy page; `RMLIVE_CONTACT_EMAIL`; systemd unit, Caddyfile (wildcard certificate, plain HTTP for RM 2.3) and env example in `deploy/`; `docs/deploy.md` (install, restore, cutover), `docs/load-test.md` with `scripts/load-test.js`, and `docs/security-review.md`.
+
+### Security
+- `ws` pinned to 8.23.2 through `overrides` (GHSA-37g9-w4hg-h9qr, only in the test client's tree).
 - L9 site admin: every club with its last RM version, counts and backup space; suspend, reactivate, merge a duplicate club into another and delete a suspended club; every account, with disable and site admin; the whole history; email to every club's Admins, each with an unsubscribe link (`/unsubscribe`).
 - L8 club admin: the club's details (Admins edit; checked against other clubs; every change emailed to Admins), its events with Hide/Show, Resync and Delete (`/api/v1/club/events`), its posted results with Delete (`/api/v1/club/reports`), and steps for connecting RM 3 and RM 2.3. A resync makes RM 3's next change answer `resync: true` and RM 2.3's answer `action: 'full'` until RM sends the event whole.
 - L7 backups from the old site: `npm run import:old-backups -- <folder> [--dry-run]` brings in a copy of the old site's RM 2.3 backup zips, encrypted and filed under a hash of the cloud key inside each (never the key itself); running it again skips files it has. A club's Admin claims them with the old cloud key on the backups page, which also makes that key the club's RM 2.3 key. The site admin sees unclaimed backups by old club and can give them to a club.

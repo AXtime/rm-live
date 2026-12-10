@@ -113,6 +113,12 @@ export const routes = [
     meta: { layout: 'public', site: 'club', title: 'Invitation' },
   },
   {
+    path: '/privacy',
+    name: 'privacy',
+    component: () => import('./views/PrivacyView.vue'),
+    meta: { layout: 'public', title: 'Privacy' },
+  },
+  {
     path: '/unsubscribe',
     name: 'unsubscribe',
     component: () => import('./views/UnsubscribeView.vue'),

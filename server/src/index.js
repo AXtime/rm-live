@@ -12,6 +12,7 @@ import { loginHandoffsRepo } from './db/repos/loginHandoffs.js';
 import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
 import { createMailer } from './mail/mailer.js';
+import { everyDayAt, runNightly } from './ops/nightly.js';
 import { attachSockets } from './realtime/sockets.js';
 import { createStorage } from './storage/storage.js';
 import { VERSION } from './version.js';
@@ -89,6 +90,8 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
       dataDir: config.dataDir,
       log,
     });
+  const storage = createStorage(config);
+  const backupKey = loadBackupKey(config);
   const app = createApp({
     log,
     version: VERSION,
@@ -100,8 +103,9 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     mailer: appMailer,
     getDbInfo: () => ({ path: dbPath, schemaVersion }),
     sourceUrl: config.sourceUrl,
-    storage: createStorage(config),
-    backupKey: loadBackupKey(config),
+    contactEmail: config.contactEmail,
+    storage,
+    backupKey,
   });
   const server = http.createServer(app);
   const sockets = attachSockets(server, {
@@ -123,11 +127,29 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
   }
   const address = /** @type {import('node:net').AddressInfo} */ (server.address());
 
+  // In production (files in a bucket) copy the database there every night at 10:00 UTC, about
+  // 2 or 3 AM on the US West Coast, and check the certificate (L10).
+  const stopNightly =
+    config.storage === 's3'
+      ? everyDayAt(10, () =>
+          runNightly({
+            db: openDb,
+            storage,
+            key: backupKey,
+            dataDir: config.dataDir,
+            mailer: appMailer,
+            log,
+            certHost: config.publicScheme === 'https' ? `live.${config.baseDomain}` : null,
+          }),
+        )
+      : () => {};
+
   let stopping;
   async function stop() {
     stopping ??= (async () => {
       log.info('Shutting down');
       clearInterval(purge);
+      stopNightly();
       const closed = once(server, 'close');
       // Closing socket.io disconnects viewers and closes the HTTP server too.
       const socketsClosed = sockets.close();

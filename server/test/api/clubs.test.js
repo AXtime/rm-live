@@ -98,6 +98,7 @@ test('a registered club is live on its subdomain at once, with a key shown once'
     kind: 'club',
     club: { name: CLUB.name, slug: 'nwr', timeZone: CLUB.timeZone },
     source: { url: 'https://github.com/axtime-old/rm-live', version: '0.1.0' },
+    contact: null,
   });
 
   const mine = await platform.get('/my/clubs');

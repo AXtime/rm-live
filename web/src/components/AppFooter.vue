@@ -18,6 +18,8 @@ const sourceUrl = computed(() => site.source?.url ?? FALLBACK_SOURCE);
     <span aria-hidden="true">·</span>
     <a :href="sourceUrl" rel="noopener" data-testid="source-link">Source code</a>
     <span class="muted">(AGPL-3.0)</span>
+    <span aria-hidden="true">·</span>
+    <RouterLink to="/privacy">Privacy</RouterLink>
   </footer>
 </template>
 

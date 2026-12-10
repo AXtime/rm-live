@@ -29,6 +29,8 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  * @property {string} sourceUrl Where the source of the running version is published. The
  *   AGPL asks anyone running a changed copy for others to offer its source, so the site links
  *   here; point it at your fork if you change the code.
+ * @property {string} contactEmail Where people write about their data or the site, shown on the
+ *   privacy page; '' shows none.
  * @property {'disk'|'s3'} storage Where files (posted reports, later backups) are kept: `disk`
  *   under `<dataDir>/files` (development), or an S3-compatible bucket (production).
  * @property {string} storageBucket The bucket, for `s3`.
@@ -53,6 +55,7 @@ export const DEFAULTS = Object.freeze({
   mailFrom: 'RM Live <no-reply@axti.me>',
   sesRegion: 'us-west-2',
   sourceUrl: 'https://github.com/axtime-old/rm-live',
+  contactEmail: '',
   storage: 'disk',
   storageBucket: '',
   storageRegion: 'us-west-2',
@@ -91,6 +94,12 @@ const FileSchema = v.object({
   sourceUrl: v.optional(
     v.pipe(v.string('must be text'), v.regex(/^https:\/\/\S+$/, 'must be an https:// address')),
   ),
+  contactEmail: v.optional(
+    v.pipe(
+      v.string('must be text'),
+      v.regex(/^([^\s@]+@[^\s@]+\.[^\s@]+)?$/, 'must be an email address'),
+    ),
+  ),
   storage: v.optional(v.picklist(['disk', 's3'], 'must be disk or s3')),
   storageBucket: v.optional(
     v.pipe(
@@ -122,6 +131,7 @@ const ENV_NAMES = {
   mailFrom: 'RMLIVE_MAIL_FROM',
   sesRegion: 'RMLIVE_SES_REGION',
   sourceUrl: 'RMLIVE_SOURCE_URL',
+  contactEmail: 'RMLIVE_CONTACT_EMAIL',
   storage: 'RMLIVE_STORAGE',
   storageBucket: 'RMLIVE_STORAGE_BUCKET',
   storageRegion: 'RMLIVE_STORAGE_REGION',

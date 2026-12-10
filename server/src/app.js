@@ -75,6 +75,7 @@ const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
  * @param {(slug: string) => import('./tenant/host.js').TenantClub | null} [deps.findClub]
  *   Looks a club up by slug. With `db`, the clubs table is used instead.
  * @param {string} [deps.sourceUrl] Where the source is published (linked from every page).
+ * @param {string} [deps.contactEmail] Shown on the privacy page.
  * @param {import('./storage/storage.js').Storage} [deps.storage] Where files go; needed for RM 2.3's
  *   posted reports.
  * @param {Buffer} [deps.backupKey] The key backups are encrypted with; with storage, turns on
@@ -98,6 +99,7 @@ export function createApp({
   findClub = () => null,
   webDist = DEFAULT_WEB_DIST,
   sourceUrl = DEFAULT_SOURCE_URL,
+  contactEmail = '',
   storage,
   backupKey,
   mountApi,
@@ -149,7 +151,7 @@ export function createApp({
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
-  api.use(siteRouter({ version, sourceUrl }));
+  api.use(siteRouter({ version, sourceUrl, contactEmail }));
   if (db) {
     if (!mailer) throw new Error('createApp needs a mailer with a database');
     const secure = publicScheme === 'https';

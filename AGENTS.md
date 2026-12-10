@@ -53,8 +53,10 @@ web/src/       api/ stores/ layouts/ views/ components/ styles/
 | Everything CI runs | `npm run check` |
 | Build and run | `npm run build && npm start` (`http://live.localhost:3000`) |
 | Import the old site's RM 2.3 backups | `npm run import:old-backups -- <folder> [--dry-run]` (a copy of the old bucket; same settings as the server) |
+| Database copy, restore, first site admin | `npm run db -- backup`, `npm run db -- fetch <YYYY-MM-DD> <file>`, `npm run db -- site-admin <email>` (production: [docs/deploy.md](docs/deploy.md)) |
+| Load test | `node scripts/load-test.js [--clubs 10] [--viewers 50] [--seconds 60]` |
 
-Settings come from `data/rmlive.config.json` (created on first run) and `RMLIVE_*` environment variables: `RMLIVE_PORT`, `RMLIVE_HOST`, `RMLIVE_BASE_DOMAIN` (`localhost` in dev, `axti.me` in production), `RMLIVE_TRUST_PROXY`, `RMLIVE_LOG_LEVEL`, `RMLIVE_DATA_DIR`, and for files `RMLIVE_STORAGE` (`disk` or `s3`) with `RMLIVE_STORAGE_BUCKET`, `RMLIVE_STORAGE_REGION`, `RMLIVE_STORAGE_ENDPOINT`. Backups are encrypted with `RMLIVE_BACKUP_KEY` (32 bytes in base64, environment only; required with `s3`). With `disk` and no key, one is made in `data/backup.key`: keep it, or the backups can't be read.
+Settings come from `data/rmlive.config.json` (created on first run) and `RMLIVE_*` environment variables: `RMLIVE_PORT`, `RMLIVE_HOST`, `RMLIVE_BASE_DOMAIN` (`localhost` in dev, `axti.me` in production), `RMLIVE_TRUST_PROXY`, `RMLIVE_LOG_LEVEL`, `RMLIVE_DATA_DIR`, `RMLIVE_CONTACT_EMAIL` (shown on the privacy page), and for files `RMLIVE_STORAGE` (`disk` or `s3`) with `RMLIVE_STORAGE_BUCKET`, `RMLIVE_STORAGE_REGION`, `RMLIVE_STORAGE_ENDPOINT`. Backups are encrypted with `RMLIVE_BACKUP_KEY` (32 bytes in base64, environment only; required with `s3`). With `disk` and no key, one is made in `data/backup.key`: keep it, or the backups can't be read.
 
 Gotchas: `fetch()` can't set the `Host` header, so tests of host routing use `node:http` (see `hostRequest` in `server/test/app.test.js`). `db.transaction(fn)` callbacks must be synchronous. Biome 2 also formats Markdown, so `biome.json` excludes `*.md`.
 
