@@ -85,7 +85,9 @@ test('the platform lists today’s events, recent reports and active clubs', asy
   );
   assert.match(todays[0].url, /^http:\/\/nwr\.axti\.test(:\d+)?\/e\/[a-z0-9-]+$/);
 
-  const recent = (await platform.get('/live/results?days=7&limit=5')).body.reports;
+  const week = (await platform.get('/live/results?days=7&limit=5')).body;
+  const recent = week.reports;
+  assert.equal(week.total, 2);
   assert.deepEqual(recent.map((/** @type {any} */ r) => r.club.slug).sort(), ['nwr', 'oreg']);
   assert.match(recent[0].url, /\/results\/[A-Za-z0-9]+$/);
 
@@ -93,6 +95,25 @@ test('the platform lists today’s events, recent reports and active clubs', asy
   db.prepare("UPDATE reports SET updated_at = 0 WHERE id = 'oregReport1'").run();
   assert.equal((await platform.get('/live/results?days=7&limit=5')).body.reports.length, 1);
   assert.equal((await platform.get('/live/results')).body.reports.length, 2);
+
+  // The week's total isn't capped by the five tiles.
+  for (let i = 0; i < 6; i++) {
+    reportsRepo(db).save({
+      id: `nwrExtra${i}`,
+      clubId: a.club.id,
+      rmEventId: randomUUID(),
+      name: `Extra ${i}`,
+      season: '2026',
+      eventNumber: 10 + i,
+      eventDate: '2026-06-01',
+      storageKey: `reports/extra${i}`,
+      size: 1,
+    });
+  }
+  const capped = (await platform.get('/live/results?days=7&limit=5')).body;
+  assert.equal(capped.reports.length, 5);
+  assert.equal(capped.total, 7);
+  db.prepare("DELETE FROM reports WHERE id LIKE 'nwrExtra%'").run();
 
   const clubs = (await platform.get('/live/clubs')).body.clubs;
   assert.deepEqual(

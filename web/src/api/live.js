@@ -14,7 +14,8 @@ export const todayEvents = () => get('/live/today');
 /**
  * Recently posted reports from every club.
  * @param {{ recent?: boolean }} [options] `recent`: the last 7 days, at most 5.
- * @returns {Promise<{ reports: PostedReport[] }>}
+ * @returns {Promise<{ reports: PostedReport[], total: number }>} `total`: every report in the
+ *   same window, without the limit.
  */
 export const recentResults = ({ recent = false } = {}) =>
   get(recent ? '/live/results?days=7&limit=5' : '/live/results');
