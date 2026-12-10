@@ -51,7 +51,7 @@ async function save() {
     <h2 id="details-h">Club details</h2>
     <p class="muted">The club's address, {{ slug }}, stays the same. Every change is emailed to the club's Admins.</p>
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
-    <form class="stack" @submit.prevent="save">
+    <form class="stack" novalidate @submit.prevent="save">
       <fieldset class="stack" :disabled="!props.isAdmin || page.busy.value">
         <FormField v-model="form.name" label="Club name" :error="page.fields.value.name" required />
         <FormField v-model="form.shortName" label="Short name" :error="page.fields.value.shortName" required />
