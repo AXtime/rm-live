@@ -104,6 +104,25 @@ Do this between events, mid-week. Clubs running RM 2.3 keep working through the 
 
 **Rolling back:** point DNS back at the old server. Anything sent to the new one in the meantime stays there.
 
+## Importing the old site's database (L11)
+The 2020 copy of the old site's database (a `mongodump` folder) holds real accounts and plaintext cloud keys. It never goes in git or the bucket, and is deleted from the server after the import.
+
+1. Copy only the six files the import reads, from the Mac to the server:
+   ```bash
+   cd <dump folder>
+   scp clubs.bson events.bson participants.bson runs.bson resultfiles.bson users.bson you@server:/tmp/old-site/
+   ```
+2. Let the service user read them:
+   ```bash
+   sudo chown -R rmlive: /tmp/old-site && sudo chmod -R go-rwx /tmp/old-site
+   ```
+3. Dry run, with the service's settings (it only reads the live database and stores no files):
+   ```bash
+   sudo systemd-run --pty --wait --collect -p User=rmlive -p EnvironmentFile=/etc/rmlive/env -p WorkingDirectory=/opt/rmlive/app npm run import:old-site -- /tmp/old-site --dry-run
+   ```
+4. If the counts look right, run the same command without `--dry-run`. It writes to the live database and the bucket. Running it again only adds what's new.
+5. Delete the copy: `sudo rm -rf /tmp/old-site`. Keep the original only somewhere private, off the server.
+
 ## Before launch: the old site's credentials (SEC-01)
 The old site's code held live credentials. Before cutover, Chris needs to:
 - Rotate or delete every AWS access key it used, and the SES SMTP user.
