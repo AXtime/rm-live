@@ -63,6 +63,59 @@ function initials(/** @type {import('../api/live.js').ClubListing} */ c) {
     .toUpperCase();
 }
 
+/**
+ * What RM Live does, for the features grid. `soon` marks one that isn't built yet. Icons are
+ * 24-unit SVG paths drawn with the text color.
+ */
+const features = [
+  {
+    title: 'Live results',
+    text: 'Overall, class and PAX standings that update within seconds of every run. No refreshing.',
+    icon: 'M3 3v18h18M7 15l4-4 3 3 6-6',
+  },
+  {
+    title: 'Run ticker and next up',
+    text: 'The latest runs as they finish, with cones, DNFs and reruns, and the car that’s up next.',
+    icon: 'M13 2 4 14h7l-1 8 9-12h-7l1-8z',
+  },
+  {
+    title: 'Your watch list',
+    text: 'Star the drivers you care about. Their places and runs stay at the top of the page.',
+    icon: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9L12 3z',
+  },
+  {
+    title: 'Every run, every driver',
+    text: 'Look anyone up and see each run: raw time, cones, penalties and PAX. Top times too.',
+    icon: 'M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4.3-4.3',
+  },
+  {
+    title: 'Event results',
+    text: 'The results sheet RM posts after each event, kept on your club’s page to look back on.',
+    icon: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
+  },
+  {
+    title: 'Cloud backups',
+    text: 'RM backs up your club’s data to RM Live, encrypted. Download it, or restore it on another laptop.',
+    icon: 'M7 18a5 5 0 1 1 .9-9.9A6 6 0 0 1 19 10a4 4 0 0 1-1 8H7zm5-7v6m-3-3 3 3 3-3',
+  },
+  {
+    title: 'A page for your club',
+    text: 'Your own address, like yourclub.axti.me, with today’s event, past events and results.',
+    icon: 'M3 10 12 3l9 7v11h-6v-6H9v6H3z',
+  },
+  {
+    title: 'On your club’s website',
+    text: 'Paste one snippet and your current event’s live results show on your own site.',
+    icon: 'M8 7l-5 5 5 5m8-10 5 5-5 5M14 4l-4 16',
+  },
+  {
+    title: 'Season standings',
+    text: 'Championship points across the season, for every class and PAX.',
+    icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4m10-4h3a3 3 0 0 1-3 4',
+    soon: true,
+  },
+];
+
 const shownClubs = computed(() => {
   const q = clubFilter.value.trim().toLowerCase();
   if (!q) return clubs.value;
@@ -182,6 +235,22 @@ const shownClubs = computed(() => {
             <span class="muted">Drivers watch their runs, standings and PAX on any screen, as they happen.</span>
           </li>
         </ol>
+      </section>
+
+      <section class="section" aria-labelledby="features-h">
+        <h2 id="features-h">Everything on RM Live</h2>
+        <ul class="features">
+          <li v-for="f in features" :key="f.title" class="feature" :class="{ 'feature-soon': f.soon }">
+            <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true">
+              <path :d="f.icon" />
+            </svg>
+            <strong class="feature-title">
+              {{ f.title }}
+              <span v-if="f.soon" class="soon">Coming soon</span>
+            </strong>
+            <span class="muted">{{ f.text }}</span>
+          </li>
+        </ul>
       </section>
 
       <section class="section" aria-labelledby="clubs-h">
@@ -553,6 +622,74 @@ const shownClubs = computed(() => {
   color: var(--color-accent-text);
   font-size: var(--font-size-3);
   font-weight: 800;
+}
+
+/* The features grid: an icon, a title and a line each. */
+.features {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.feature {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border);
+}
+/* Nine cards: one column, then two (the last, "coming soon", across both), then three by three. */
+@media (min-width: 40rem) {
+  .features {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .feature-soon {
+    grid-column: 1 / -1;
+  }
+}
+@media (min-width: 64rem) {
+  .features {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .feature-soon {
+    grid-column: auto;
+  }
+}
+.feature-soon {
+  border-style: dashed;
+  background: transparent;
+}
+.feature-icon {
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: var(--space-2);
+  border-radius: var(--radius-2);
+  background: var(--color-accent-soft);
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.feature-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-3);
+}
+.soon {
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-pill);
+  background: var(--color-surface-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-0);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 /* Clubs: a badge and the name; the search shows once the list is long. */
