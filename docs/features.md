@@ -65,7 +65,7 @@ The details, and the questions still open, are in [conversion/feature-parity.md]
 - **Recent Results**: the five most recent results reports that clubs posted in the last 7 days, with event number, club and date, plus a **View All** link.
 - A **Features** section that advertises Online Live Results, Cloud Sync, Cloud Backups and Software Download.
 - Top menu: Today's Events, Recent Results, Log In, Register. Footer shows the copyright and the site version.
-- **New site:** a welcome banner with the AXti.me car and a "2 events on today" badge, counts of today's events, this week's results and clubs, live-today and recent-result tiles (with a calendar date), a three-step "How it works", a grid of what RM Live does (live results, ticker and next up, watch list, every run, event results, cloud backups, club pages, the embed widget, and season standings marked "Coming soon"), a searchable club list, and a "Run a club?" box with Register and Claim links. It fits phones, tablets and laptops, in every theme.
+- **New site:** a welcome banner with the AXti.me car and a "2 events on today" badge, counts of today's events, this week's results and clubs, live-today and recent-result tiles (with a calendar date), a three-step "How it works", a grid of what RM Live does (live results, ticker and next up, watch list, every run, event results, cloud backups, club pages, the embed widget, and season standings), a searchable club list, and a "Run a club?" box with Register and Claim links. It fits phones, tablets and laptops, in every theme.
 
 ### Season standings (new site)
 - `/standings` on a club's address shows the latest season; `/standings/<year>` any season RM sent. RM 3 works the standings out and sends them; the site never computes points.

@@ -64,8 +64,8 @@ function initials(/** @type {import('../api/live.js').ClubListing} */ c) {
 }
 
 /**
- * What RM Live does, for the features grid. `soon` marks one that isn't built yet. Icons are
- * 24-unit SVG paths drawn with the text color.
+ * What RM Live does, for the features grid. Icons are 24-unit SVG paths drawn with the text
+ * color.
  */
 const features = [
   {
@@ -110,9 +110,8 @@ const features = [
   },
   {
     title: 'Season standings',
-    text: 'Championship points across the season, for every class and PAX.',
+    text: 'Class, PAX, ladies and rookie points across the season, with drops, after every event.',
     icon: 'M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM7 6H4a3 3 0 0 0 3 4m10-4h3a3 3 0 0 1-3 4',
-    soon: true,
   },
 ];
 
@@ -240,14 +239,11 @@ const shownClubs = computed(() => {
       <section class="section" aria-labelledby="features-h">
         <h2 id="features-h">Everything on RM Live</h2>
         <ul class="features">
-          <li v-for="f in features" :key="f.title" class="feature" :class="{ 'feature-soon': f.soon }">
+          <li v-for="f in features" :key="f.title" class="feature">
             <svg class="feature-icon" viewBox="0 0 24 24" aria-hidden="true">
               <path :d="f.icon" />
             </svg>
-            <strong class="feature-title">
-              {{ f.title }}
-              <span v-if="f.soon" class="soon">Coming soon</span>
-            </strong>
+            <strong class="feature-title">{{ f.title }}</strong>
             <span class="muted">{{ f.text }}</span>
           </li>
         </ul>
@@ -641,12 +637,12 @@ const shownClubs = computed(() => {
   background: var(--color-surface);
   border: var(--border-width) solid var(--color-border);
 }
-/* Nine cards: one column, then two (the last, "coming soon", across both), then three by three. */
+/* Nine cards: one column, then two (a last odd one across both), then three by three. */
 @media (min-width: 40rem) {
   .features {
     grid-template-columns: repeat(2, 1fr);
   }
-  .feature-soon {
+  .feature:last-child:nth-child(odd) {
     grid-column: 1 / -1;
   }
 }
@@ -654,13 +650,9 @@ const shownClubs = computed(() => {
   .features {
     grid-template-columns: repeat(3, 1fr);
   }
-  .feature-soon {
+  .feature:last-child:nth-child(odd) {
     grid-column: auto;
   }
-}
-.feature-soon {
-  border-style: dashed;
-  background: transparent;
 }
 .feature-icon {
   width: 2.75rem;
@@ -675,21 +667,7 @@ const shownClubs = computed(() => {
   stroke-linejoin: round;
 }
 .feature-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
   font-size: var(--font-size-3);
-}
-.soon {
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  background: var(--color-surface-2);
-  color: var(--color-text-muted);
-  font-size: var(--font-size-0);
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 
 /* Clubs: a badge and the name; the search shows once the list is long. */
