@@ -69,7 +69,20 @@ export function mergeClubs(db, fromId, intoId) {
   const reports = move('reports');
   const backups = move('backups');
 
-  // Keys of a kind the club kept doesn't have.
+  // Keys of a kind the club kept doesn't have. The computers using the RM 3 key (L12) follow it;
+  // when the club kept has its own, they can't connect to it, so they go with the merged club.
+  const intoHasRm3 =
+    db
+      .prepare(`SELECT 1 FROM club_keys WHERE club_id = ? AND kind = 'rm3' AND revoked_at IS NULL`)
+      .get(intoId) !== undefined;
+  if (!intoHasRm3) {
+    db.prepare(
+      `INSERT OR IGNORE INTO rm_installs
+         (club_id, install_id, name, rm_version, connected_at, last_seen_at)
+       SELECT ?, install_id, name, rm_version, connected_at, last_seen_at
+       FROM rm_installs WHERE club_id = ?`,
+    ).run(intoId, fromId);
+  }
   db.prepare(
     `UPDATE club_keys SET club_id = ? WHERE club_id = ? AND revoked_at IS NULL AND kind NOT IN
        (SELECT kind FROM club_keys WHERE club_id = ? AND revoked_at IS NULL)`,

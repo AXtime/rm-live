@@ -37,5 +37,20 @@ export function createRateLimiter({ limit, windowMs, clock = Date.now, maxEntrie
       entry.count++;
       return { allowed: true, retryAfterMs: 0 };
     },
+
+    /**
+     * Whether `key` has used up its window, without counting an action. With `hit` for
+     * failures only, this limits failed tries and lets successful ones through.
+     * @param {string} key
+     * @returns {{ allowed: boolean, retryAfterMs: number }}
+     */
+    check(key) {
+      const now = clock();
+      const entry = windows.get(key);
+      if (!entry || entry.resetAt <= now || entry.count < limit) {
+        return { allowed: true, retryAfterMs: 0 };
+      }
+      return { allowed: false, retryAfterMs: entry.resetAt - now };
+    },
   };
 }

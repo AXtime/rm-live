@@ -63,7 +63,7 @@ Same key; the server only ever shows the key's own club's backups.
 An RM 3 backup holds every club on the install, but a key covers one club, so RM only uploads when the install holds that one club (P10.6 decides the details).
 
 ## Linking an install
-How RM gets its club key without anyone copying it (the pairing plan, 2026-12-09). One key per club: every computer the club connects gets the same key, which live keeps sealed with its server secret, so connecting a computer never cuts off another. A club whose key live never kept (made before this) gets a new one on its first connection, and its Admins are emailed that the old one stopped working. Every connection is emailed to all the club's Admins. Making a new key on the club admin page cuts off every computer.
+How RM gets its club key without anyone copying it (the pairing plan, 2026-12-09). One key per club: every computer the club connects gets the same key, which live keeps sealed with its server secret, so connecting a computer never cuts off another. A club whose key live never kept (made before this) gets a new one on its first connection, and its Admins are emailed that the old one stopped working. Every connection is emailed to all the club's Admins. Making a new key on the club admin page cuts off every computer, and cancels connect codes and approved pairings that haven't collected a key yet.
 
 The **install** is `{ id, name }`: `id` a UUID RM makes once and keeps in its data folder, `name` the computer's name (at most 60 characters), shown on the club's list of computers.
 

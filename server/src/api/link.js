@@ -124,9 +124,13 @@ export function linkRouter({ db, mailer, urls, sealer, log, directory, limits })
   const memberships = membershipsRepo(db);
   const audit = auditRepo(db);
 
-  /** @param {RateLimiter} limit @param {string} who @param {import('express').Response} res */
-  function gate(limit, who, res) {
-    const hit = limit.hit(who);
+  /**
+   * Count an action (or, with `count` false, only check for a lockout); 429 once the window's
+   * budget is used up.
+   * @param {RateLimiter} limit @param {string} who @param {import('express').Response} res
+   */
+  function gate(limit, who, res, count = true) {
+    const hit = count ? limit.hit(who) : limit.check(who);
     if (!hit.allowed) {
       res.setHeader('Retry-After', String(Math.ceil(hit.retryAfterMs / 1000)));
       throw new HttpError('validation', 'Too many tries. Please wait and try again.', {
@@ -312,11 +316,12 @@ export function linkRouter({ db, mailer, urls, sealer, log, directory, limits })
   function pairingFor(req, res) {
     mustBePlatform(req);
     const auth = mustAuth(req);
+    // Codes are guessable only by trying many: after too many misses, no code is looked up.
+    gate(limits.lookup, String(auth.user.id), res, false);
     const code = normalizeLinkCode(parseBody(CodeParamSchema, req.params.code));
     const link = code ? links.byCode(hashLinkCode(code, 'pair')) : null;
     if (!link) {
-      // Codes are guessable only by trying many: count the misses.
-      gate(limits.lookup, String(auth.user.id), res);
+      limits.lookup.hit(String(auth.user.id));
       throw new HttpError('not_found', NO_PAIRING);
     }
     return { link, auth, code: /** @type {string} */ (code) };
@@ -334,7 +339,8 @@ export function linkRouter({ db, mailer, urls, sealer, log, directory, limits })
       expiresAt: link.expiresAt,
       status: expired ? 'expired' : link.status,
       club: club && clubInfo(club),
-      prefill: link.prefill,
+      // What RM sent is only kept while the pairing waits.
+      prefill: link.status === 'waiting' && !expired ? link.prefill : {},
       // RM sent an old RM 2.3 cloud key that belongs to a club from the old site nobody has
       // claimed: approving it for that club claims it (with a time zone).
       oldClub:
@@ -347,7 +353,8 @@ export function linkRouter({ db, mailer, urls, sealer, log, directory, limits })
       // The clubs this person may connect it to: where they are an Admin.
       clubs: memberships
         .listForUser(auth.user.id)
-        .filter((c) => c.role === 'admin' && c.status !== 'suspended')
+        // A club from the old site is claimed first (it has no approval waiting).
+        .filter((c) => c.role === 'admin' && c.status !== 'suspended' && !c.unclaimed)
         .map((c) => ({ slug: c.slug, name: c.name, status: c.status })),
     });
   });
@@ -362,6 +369,13 @@ export function linkRouter({ db, mailer, urls, sealer, log, directory, limits })
       throw new HttpError('validation', 'Choose the club’s time zone', {
         fields: { timeZone: 'Choose the club’s time zone' },
       });
+    }
+    if (found?.unclaimed && !claiming && memberships.roleOf(found.id, auth.user.id) === 'admin') {
+      // Brought from the old site: nobody reviews it, so it must be claimed before RM connects.
+      throw new HttpError(
+        'conflict',
+        'This club is waiting to be claimed from the old site. Claim it first (Claim on your account page), then connect RM with this code.',
+      );
     }
     if (
       !found ||
@@ -482,11 +496,15 @@ export function linkRouter({ db, mailer, urls, sealer, log, directory, limits })
 
   router.post('/link/redeem', async (req, res) => {
     mustBePlatform(req);
-    gate(limits.redeem, req.ip ?? '', res);
+    // Only failed tries count, so a club setting up many computers isn't locked out.
+    gate(limits.redeem, req.ip ?? '', res, false);
     const body = parseBody(RedeemSchema, req.body);
     const code = normalizeLinkCode(body.code);
     const found = code ? links.unusedCode(hashLinkCode(code, 'connect')) : null;
-    if (!found) throw new HttpError('not_found', NO_CODE, { fields: { code: NO_CODE } });
+    if (!found) {
+      limits.redeem.hit(req.ip ?? '');
+      throw new HttpError('not_found', NO_CODE, { fields: { code: NO_CODE } });
+    }
     if (found.expired) {
       throw new HttpError('not_found', 'That connect code has expired. Make a new one on live.', {
         status: 410,
