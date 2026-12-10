@@ -18,46 +18,49 @@ const carOf = (d) => [d.carYear, d.carMake, d.carModel].filter(Boolean).join(' '
 </script>
 
 <template>
-  <!-- A tablet or laptop shows the standings as a table with column heads; a phone as cards. -->
-  <div class="standings-head muted" aria-hidden="true">
-    <span>Pos</span>
-    <span>Driver</span>
-    <span>Car</span>
-    <span>Class</span>
-    <span>O-C-P</span>
-    <span class="standings-head-time">Time / gap</span>
-  </div>
-  <TransitionGroup tag="ol" name="standing" class="standings" data-testid="standings">
-    <li v-for="row in rows" :id="`driver-${row.driver.id}`" :key="row.driver.id">
-      <button
-        class="standing"
-        :class="{ 'standing-watched': watched.has(row.driver.id) }"
-        type="button"
-        @click="$emit('select', row.driver.id)"
-      >
-        <span class="standing-rank">{{ row.rank || '–' }}</span>
-        <span class="standing-main">
-          <span class="standing-name">{{ driverName(row.driver) }}</span>
-          <span class="muted standing-sub standing-narrow">
-            #{{ row.driver.carNumber }} · {{ row.driver.className }} ·
+  <div class="standings-box">
+    <!-- Wide enough (by the list's own width, so larger-text themes and the side column count),
+       the standings are a table with column heads; narrower, cards. -->
+    <div class="standings-head muted" aria-hidden="true">
+      <span>Pos</span>
+      <span>Driver</span>
+      <span>Car</span>
+      <span>Class</span>
+      <span>O-C-P</span>
+      <span class="standings-head-time">Time / gap</span>
+    </div>
+    <TransitionGroup tag="ol" name="standing" class="standings" data-testid="standings">
+      <li v-for="row in rows" :id="`driver-${row.driver.id}`" :key="row.driver.id">
+        <button
+          class="standing"
+          :class="{ 'standing-watched': watched.has(row.driver.id) }"
+          type="button"
+          @click="$emit('select', row.driver.id)"
+        >
+          <span class="standing-rank">{{ row.rank || '–' }}</span>
+          <span class="standing-main">
+            <span class="standing-name">{{ driverName(row.driver) }}</span>
+            <span class="muted standing-sub standing-narrow">
+              #{{ row.driver.carNumber }} · {{ row.driver.className }} ·
+              {{ row.driver.rankOverall || '–' }}-{{ row.driver.rankClass || '–' }}-{{ row.driver.rankPax || '–' }}
+            </span>
+            <span v-if="carOf(row.driver)" class="muted standing-sub standing-wide">{{ carOf(row.driver) }}</span>
+          </span>
+          <span class="standing-wide mono">#{{ row.driver.carNumber }}</span>
+          <span class="standing-wide">{{ row.driver.className }}</span>
+          <span class="standing-wide">
             {{ row.driver.rankOverall || '–' }}-{{ row.driver.rankClass || '–' }}-{{ row.driver.rankPax || '–' }}
           </span>
-          <span v-if="carOf(row.driver)" class="muted standing-sub standing-wide">{{ carOf(row.driver) }}</span>
-        </span>
-        <span class="standing-wide mono">#{{ row.driver.carNumber }}</span>
-        <span class="standing-wide">{{ row.driver.className }}</span>
-        <span class="standing-wide">
-          {{ row.driver.rankOverall || '–' }}-{{ row.driver.rankClass || '–' }}-{{ row.driver.rankPax || '–' }}
-        </span>
-        <span class="standing-time">
-          <span class="mono">{{ formatTime(row.timeMs) || 'DNS' }}</span>
-          <span v-if="row.rank > 1" class="muted mono standing-gap">
-            {{ formatGap(row.gapMs) }} / {{ formatGap(row.gapPrevMs) || '0.000' }}
+          <span class="standing-time">
+            <span class="mono">{{ formatTime(row.timeMs) || 'DNS' }}</span>
+            <span v-if="row.rank > 1" class="muted mono standing-gap">
+              {{ formatGap(row.gapMs) }} / {{ formatGap(row.gapPrevMs) || '0.000' }}
+            </span>
           </span>
-        </span>
-      </button>
-    </li>
-  </TransitionGroup>
+        </button>
+      </li>
+    </TransitionGroup>
+  </div>
 </template>
 
 <style scoped>
@@ -115,7 +118,10 @@ const carOf = (d) => [d.carYear, d.carMake, d.carModel].filter(Boolean).join(' '
 .standings-head {
   display: none;
 }
-@media (min-width: 48rem) {
+.standings-box {
+  container: standings / inline-size;
+}
+@container standings (min-width: 44rem) {
   .standings-head,
   .standing {
     display: grid;
