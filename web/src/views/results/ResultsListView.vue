@@ -28,7 +28,7 @@ const when = (ms) => new Date(ms).toLocaleDateString();
 </script>
 
 <template>
-  <section class="readable stack" data-testid="results-list">
+  <section class="stack" data-testid="results-list">
     <PageHeader
       title="Posted results"
       :description="isClub ? `Results sheets ${site.club?.name ?? 'the club'} posted from AXti.me RM` : 'The latest results sheets clubs posted'"

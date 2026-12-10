@@ -227,140 +227,142 @@ function describe(e) {
     <template v-if="canSee">
       <p v-if="act.error.value" class="alert" role="alert">{{ act.error.value }}</p>
 
-      <ClubDetails :is-admin="isAdmin" @changed="loadAll" />
-      <ClubEventsAdmin :is-admin="isAdmin" />
-      <ClubReportsAdmin />
+      <div class="panels">
+        <ClubDetails :is-admin="isAdmin" @changed="loadAll" />
+        <section class="card stack" aria-labelledby="people-h">
+          <h2 id="people-h">People</h2>
+          <ul class="rows">
+            <li v-for="person in people" :key="person.userId" class="row" data-testid="person">
+              <div>
+                <strong>{{ person.name }}</strong>
+                <span v-if="person.userId === auth.user?.id" class="muted"> (you)</span>
+                <div class="muted">{{ person.email }}</div>
+              </div>
+              <div class="row-actions">
+                <select
+                  v-if="isAdmin"
+                  :value="person.role"
+                  :aria-label="`Role of ${person.name}`"
+                  :disabled="act.busy.value"
+                  @change="setRole(person, /** @type {any} */ ($event.target).value)"
+                >
+                  <option value="admin">Admin</option>
+                  <option value="manager">Manager</option>
+                </select>
+                <span v-else>{{ ROLE[person.role] }}</span>
+                <button
+                  v-if="isAdmin || person.userId === auth.user?.id"
+                  class="btn"
+                  type="button"
+                  :disabled="act.busy.value"
+                  @click="remove(person)"
+                >
+                  {{ person.userId === auth.user?.id ? 'Leave' : 'Remove' }}
+                </button>
+              </div>
+            </li>
+          </ul>
+          <p class="muted">
+            Admins run everything, including people and the key. Managers run events, results and
+            backups.
+          </p>
 
-      <section class="card stack" aria-labelledby="people-h">
-        <h2 id="people-h">People</h2>
-        <ul class="rows">
-          <li v-for="person in people" :key="person.userId" class="row" data-testid="person">
-            <div>
-              <strong>{{ person.name }}</strong>
-              <span v-if="person.userId === auth.user?.id" class="muted"> (you)</span>
-              <div class="muted">{{ person.email }}</div>
-            </div>
-            <div class="row-actions">
-              <select
-                v-if="isAdmin"
-                :value="person.role"
-                :aria-label="`Role of ${person.name}`"
-                :disabled="act.busy.value"
-                @change="setRole(person, /** @type {any} */ ($event.target).value)"
-              >
-                <option value="admin">Admin</option>
-                <option value="manager">Manager</option>
-              </select>
-              <span v-else>{{ ROLE[person.role] }}</span>
-              <button
-                v-if="isAdmin || person.userId === auth.user?.id"
-                class="btn"
-                type="button"
-                :disabled="act.busy.value"
-                @click="remove(person)"
-              >
-                {{ person.userId === auth.user?.id ? 'Leave' : 'Remove' }}
-              </button>
-            </div>
-          </li>
-        </ul>
-        <p class="muted">
-          Admins run everything, including people and the key. Managers run events, results and
-          backups.
-        </p>
-
-        <template v-if="isAdmin">
-          <h3>Invite someone</h3>
-          <p v-if="inviteForm.error.value" class="alert" role="alert">{{ inviteForm.error.value }}</p>
-          <p v-if="invited" class="muted" role="status">Invitation sent to {{ invited }}.</p>
-          <form class="form" novalidate @submit.prevent="sendInvite">
-            <FormField v-model="newInvite.email" label="Email" type="email" :error="inviteForm.fields.value.email" required />
-            <div class="field">
-              <label for="invite-role">Role</label>
-              <select id="invite-role" v-model="newInvite.role">
-                <option value="manager">Manager</option>
-                <option value="admin">Admin</option>
-              </select>
-            </div>
-            <div class="form-actions">
-              <button class="btn btn-primary" type="submit" :disabled="inviteForm.busy.value">Send invitation</button>
-            </div>
-          </form>
-          <template v-if="invitations.length">
-            <h3>Waiting to accept</h3>
-            <ul class="rows">
-              <li v-for="i in invitations" :key="i.id" class="row">
-                <div>
-                  {{ i.email }} <span class="muted">· {{ ROLE[i.role] }} · until {{ when(i.expiresAt) }}</span>
-                </div>
-                <button class="btn" type="button" :disabled="act.busy.value" @click="withdraw(i.id)">Withdraw</button>
-              </li>
-            </ul>
+          <template v-if="isAdmin">
+            <h3>Invite someone</h3>
+            <p v-if="inviteForm.error.value" class="alert" role="alert">{{ inviteForm.error.value }}</p>
+            <p v-if="invited" class="muted" role="status">Invitation sent to {{ invited }}.</p>
+            <form class="form" novalidate @submit.prevent="sendInvite">
+              <FormField v-model="newInvite.email" label="Email" type="email" :error="inviteForm.fields.value.email" required />
+              <div class="field">
+                <label for="invite-role">Role</label>
+                <select id="invite-role" v-model="newInvite.role">
+                  <option value="manager">Manager</option>
+                  <option value="admin">Admin</option>
+                </select>
+              </div>
+              <div class="form-actions">
+                <button class="btn btn-primary" type="submit" :disabled="inviteForm.busy.value">Send invitation</button>
+              </div>
+            </form>
+            <template v-if="invitations.length">
+              <h3>Waiting to accept</h3>
+              <ul class="rows">
+                <li v-for="i in invitations" :key="i.id" class="row">
+                  <div>
+                    {{ i.email }} <span class="muted">· {{ ROLE[i.role] }} · until {{ when(i.expiresAt) }}</span>
+                  </div>
+                  <button class="btn" type="button" :disabled="act.busy.value" @click="withdraw(i.id)">Withdraw</button>
+                </li>
+              </ul>
+            </template>
           </template>
-        </template>
-      </section>
+        </section>
 
-      <RmSetup :club-address="clubAddress" />
+        <ClubEventsAdmin class="panel-wide" :is-admin="isAdmin" />
+        <ClubReportsAdmin />
 
-      <ClubComputers :is-admin="isAdmin" />
+        <RmSetup :club-address="clubAddress" />
 
-      <section class="card stack" aria-labelledby="key-h">
-        <h2 id="key-h">Club key</h2>
-        <p class="muted">
-          RM uses this key to publish results and keep cloud backups here. Connecting RM (above)
-          gives it the key by itself; you only need it to paste into RM by hand (under Advanced in
-          RM's settings). A new key cuts off every computer until it connects again.
-        </p>
-        <KeyReveal v-if="newKey" :secret="newKey" />
-        <p v-else-if="keyInfo">
-          Current key starts <code class="mono">{{ keyInfo.prefix }}…</code>, made {{ when(keyInfo.createdAt) }}<template v-if="keyInfo.lastUsedAt">, last used {{ when(keyInfo.lastUsedAt) }}</template>.
-        </p>
-        <p v-else>No key yet.</p>
-        <button v-if="isAdmin" class="btn" type="button" :disabled="act.busy.value" @click="rotateKey">
-          {{ keyInfo ? 'Make a new key' : 'Make a key' }}
-        </button>
-      </section>
+        <ClubComputers :is-admin="isAdmin" />
 
-      <section class="card stack" aria-labelledby="rm2-key-h">
-        <h2 id="rm2-key-h">RM 2.3 key</h2>
-        <p class="muted">
-          Only for laptops still running AXti.me RM 2.3: enter it as the Cloud Key in RM 2.3's
-          settings. It is a separate key because RM 2.3 sends it without encryption.
-        </p>
-        <KeyReveal v-if="newRm2Key" :secret="newRm2Key" />
-        <p v-else-if="rm2Info">
-          Current key starts <code class="mono">{{ rm2Info.prefix }}…</code>, made {{ when(rm2Info.createdAt) }}<template v-if="rm2Info.lastUsedAt">, last used {{ when(rm2Info.lastUsedAt) }}</template>.
-        </p>
-        <p v-else>No RM 2.3 key.</p>
-        <button v-if="isAdmin" class="btn" type="button" :disabled="act.busy.value" @click="rotateRm2Key">
-          {{ rm2Info ? 'Make a new RM 2.3 key' : 'Make an RM 2.3 key' }}
-        </button>
-      </section>
+        <section class="card stack" aria-labelledby="key-h">
+          <h2 id="key-h">Club key</h2>
+          <p class="muted">
+            RM uses this key to publish results and keep cloud backups here. Connecting RM (above)
+            gives it the key by itself; you only need it to paste into RM by hand (under Advanced in
+            RM's settings). A new key cuts off every computer until it connects again.
+          </p>
+          <KeyReveal v-if="newKey" :secret="newKey" />
+          <p v-else-if="keyInfo">
+            Current key starts <code class="mono">{{ keyInfo.prefix }}…</code>, made {{ when(keyInfo.createdAt) }}<template v-if="keyInfo.lastUsedAt">, last used {{ when(keyInfo.lastUsedAt) }}</template>.
+          </p>
+          <p v-else>No key yet.</p>
+          <button v-if="isAdmin" class="btn" type="button" :disabled="act.busy.value" @click="rotateKey">
+            {{ keyInfo ? 'Make a new key' : 'Make a key' }}
+          </button>
+        </section>
 
-      <OldResults v-if="isAdmin" />
+        <section class="card stack" aria-labelledby="rm2-key-h">
+          <h2 id="rm2-key-h">RM 2.3 key</h2>
+          <p class="muted">
+            Only for laptops still running AXti.me RM 2.3: enter it as the Cloud Key in RM 2.3's
+            settings. It is a separate key because RM 2.3 sends it without encryption.
+          </p>
+          <KeyReveal v-if="newRm2Key" :secret="newRm2Key" />
+          <p v-else-if="rm2Info">
+            Current key starts <code class="mono">{{ rm2Info.prefix }}…</code>, made {{ when(rm2Info.createdAt) }}<template v-if="rm2Info.lastUsedAt">, last used {{ when(rm2Info.lastUsedAt) }}</template>.
+          </p>
+          <p v-else>No RM 2.3 key.</p>
+          <button v-if="isAdmin" class="btn" type="button" :disabled="act.busy.value" @click="rotateRm2Key">
+            {{ rm2Info ? 'Make a new RM 2.3 key' : 'Make an RM 2.3 key' }}
+          </button>
+        </section>
 
-      <ClubBackups :is-admin="isAdmin" @claimed="onClaimed" />
+        <OldResults v-if="isAdmin" />
 
-      <section class="card stack" aria-labelledby="embed-h">
-        <h2 id="embed-h">Live results on your website</h2>
-        <p class="muted">
-          Paste this into a page of your club's website to show your current event's live
-          standings. Add <code class="mono">?view=pax</code>, <code class="mono">?class=STR</code>
-          or <code class="mono">?limit=25</code> or <code class="mono">?theme=light</code> to the
-          address to change what it shows (join several with <code class="mono">&amp;</code>).
-        </p>
-        <pre class="mono embed-code" data-testid="embed-code">{{ embedCode }}</pre>
-      </section>
+        <ClubBackups :is-admin="isAdmin" @claimed="onClaimed" />
 
-      <section v-if="isAdmin" class="card stack" aria-labelledby="history-h">
-        <h2 id="history-h">History</h2>
-        <ul class="rows">
-          <li v-for="e in entries" :key="e.id" class="row">
-            <span>{{ describe(e) }}</span>
-            <span class="muted">{{ when(e.createdAt) }}</span>
-          </li>
-        </ul>
-      </section>
+        <section class="card stack panel-wide" aria-labelledby="embed-h">
+          <h2 id="embed-h">Live results on your website</h2>
+          <p class="muted">
+            Paste this into a page of your club's website to show your current event's live
+            standings. Add <code class="mono">?view=pax</code>, <code class="mono">?class=STR</code>
+            or <code class="mono">?limit=25</code> or <code class="mono">?theme=light</code> to the
+            address to change what it shows (join several with <code class="mono">&amp;</code>).
+          </p>
+          <pre class="mono embed-code" data-testid="embed-code">{{ embedCode }}</pre>
+        </section>
+
+        <section v-if="isAdmin" class="card stack panel-wide" aria-labelledby="history-h">
+          <h2 id="history-h">History</h2>
+          <ul class="rows">
+            <li v-for="e in entries" :key="e.id" class="row">
+              <span>{{ describe(e) }}</span>
+              <span class="muted">{{ when(e.createdAt) }}</span>
+            </li>
+          </ul>
+        </section>
+      </div>
     </template>
   </section>
 </template>

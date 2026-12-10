@@ -44,7 +44,7 @@ const label = (e) =>
       <section class="stack" aria-labelledby="today-h">
         <h2 id="today-h">Live today</h2>
         <p v-if="!today.length" class="muted">No club is publishing live results today.</p>
-        <ul class="tiles">
+        <ul class="tile-grid">
           <li v-for="e in today" :key="e.url">
             <a class="card tile" :href="e.url">
               <strong>{{ label(e) }}</strong>
@@ -57,7 +57,7 @@ const label = (e) =>
       <section class="stack" aria-labelledby="recent-h">
         <h2 id="recent-h">Recent results</h2>
         <p v-if="!reports.length" class="muted">No results were posted in the last week.</p>
-        <ul class="tiles">
+        <ul class="tile-grid">
           <li v-for="r in reports" :key="r.url">
             <a class="card tile" :href="r.url">
               <strong>{{ r.name || `${r.season} #${r.eventNumber}` }}</strong>
@@ -70,9 +70,9 @@ const label = (e) =>
 
       <section class="stack" aria-labelledby="clubs-h">
         <h2 id="clubs-h">Clubs</h2>
-        <ul class="club-list">
+        <ul class="tile-grid">
           <li v-for="c in clubs" :key="c.slug">
-            <a :href="c.url">{{ c.name }}</a>
+            <a class="card tile" :href="c.url"><strong>{{ c.name }}</strong></a>
           </li>
         </ul>
       </section>
@@ -81,19 +81,9 @@ const label = (e) =>
 </template>
 
 <style scoped>
-.tiles,
-.club-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2);
-}
-.club-list {
-  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
-}
 .tile {
   display: grid;
+  height: 100%;
   gap: var(--space-1);
   color: var(--color-text);
   text-decoration: none;

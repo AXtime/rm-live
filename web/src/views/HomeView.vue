@@ -10,14 +10,14 @@ const site = useSiteStore();
 </script>
 
 <template>
-  <section class="readable stack" data-testid="home">
+  <section class="stack" data-testid="home">
     <template v-if="site.kind === 'club' && site.club">
       <h1>{{ site.club.name }}</h1>
       <ClubEvents />
     </template>
     <template v-else-if="site.kind === 'no-club'">
       <h1>No club uses this name yet</h1>
-      <p>Check the address, or register your club on RM Live.</p>
+      <p class="readable">Check the address, or register your club on RM Live.</p>
     </template>
     <template v-else-if="site.kind === 'error'">
       <h1>RM Live</h1>
@@ -25,7 +25,7 @@ const site = useSiteStore();
     </template>
     <template v-else>
       <h1>RM Live</h1>
-      <p>Live autocross results from clubs using AXti.me RM.</p>
+      <p class="readable">Live autocross results from clubs using AXti.me RM.</p>
       <PlatformHome />
     </template>
   </section>
