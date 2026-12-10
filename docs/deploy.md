@@ -5,7 +5,7 @@ This is how live.axti.me is set up and moved over from the old site (L10). Files
 ## What it needs
 - **A Linux server** (Ubuntu 24.04 LTS or similar) with Node 24. One small machine is enough: the load test in [load-test.md](load-test.md) shows the headroom.
 - **Caddy** built with the DNS module for wherever `axti.me`'s DNS is hosted. The Caddyfile assumes Cloudflare (`caddy-dns/cloudflare`); get a build from Caddy's download page with that module ticked, or use `xcaddy`.
-- **A private bucket** for files: Cloudflare R2 or AWS S3. Posted results, cloud backups and the nightly database copies go there.
+- **A private bucket** for files: Cloudflare R2 or AWS S3. Posted results, cloud backups and the nightly database copies go there. For R2, put its access key in `RMLIVE_STORAGE_ACCESS_KEY_ID` and `RMLIVE_STORAGE_SECRET_ACCESS_KEY`; the `AWS_*` variables are then only for SES mail.
 - **Amazon SES** for email, with the domain verified (DKIM, SPF and DMARC records) and production access, so mail can go to any address.
 - **DNS**: `axti.me` and `*.axti.me` pointing at the server, plus an API token that can edit the zone, for the wildcard certificate.
 
@@ -41,7 +41,7 @@ This is how live.axti.me is set up and moved over from the old site (L10). Files
    - Then `sudo systemctl reload caddy`.
 6. The first site admin:
    - Sign up on the site and verify the email.
-   - Then run `sudo -u rmlive env $(sudo cat /etc/rmlive/env | xargs) npm run db -- site-admin you@example.com` from `/opt/rmlive/app`.
+   - Then run `sudo systemd-run --pty --wait --collect -p User=rmlive -p EnvironmentFile=/etc/rmlive/env -p WorkingDirectory=/opt/rmlive/app npm run db -- site-admin you@example.com`. systemd reads the env file the same way the service does.
    - After that, site admins add others on the site admin page.
 
 ## Updating
@@ -57,7 +57,8 @@ sudo npm ci && sudo npm run build && sudo systemctl restart rmlive
   - The database is copied, compressed and encrypted with the backup key, to `db/rmlive-YYYY-MM-DD.db.gz.rmlb` in the bucket.
   - Copies are kept for 30 days. Copies made on the 1st of a month are kept for a year.
   - The same job checks the certificate on `live.<domain>`.
-  - If the copy fails, or the certificate has fewer than 14 days left, every site admin is emailed.
+  - It also removes files that a club deletion or merge couldn't remove at the time.
+  - If the copy fails, files can't be removed, or the certificate has fewer than 14 days left, every site admin is emailed.
 - **Every hour**, expired sessions and old email links are removed.
 - **Logs** rotate by size in `/var/lib/rmlive/logs`.
 - **From outside:** point an uptime monitor at `https://live.axti.me/api/v1/health`. It answers 200 with the version and database state. Nothing on the server can tell you it's down.
@@ -65,9 +66,8 @@ sudo npm ci && sudo npm run build && sudo systemctl restart rmlive
 ## Restoring the database
 1. Fetch a copy:
    ```bash
-   npm run db -- fetch 2027-04-11 /tmp/rmlive.db
+   sudo systemd-run --pty --wait --collect -p User=rmlive -p EnvironmentFile=/etc/rmlive/env -p WorkingDirectory=/opt/rmlive/app npm run db -- fetch 2027-04-11 /tmp/rmlive.db
    ```
-   Run it as above, with the service's settings.
 2. Stop the service:
    ```bash
    sudo systemctl stop rmlive

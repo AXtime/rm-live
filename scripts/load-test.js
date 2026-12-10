@@ -18,6 +18,7 @@ import { io as connect } from 'socket.io-client';
 import { newClubKey } from '../server/src/clubs/keys.js';
 import { clubKeysRepo } from '../server/src/db/repos/clubKeys.js';
 import { clubsRepo } from '../server/src/db/repos/clubs.js';
+import { eventsRepo } from '../server/src/db/repos/events.js';
 import { startServer } from '../server/src/index.js';
 import { createMailer } from '../server/src/mail/mailer.js';
 
@@ -118,7 +119,7 @@ const running = await startServer({
 });
 const { port, db } = running;
 
-/** @type {{ slug: string, host: string, key: string, liveId: string, epoch: string, next: number, sentAt: number }[]} */
+/** @type {{ slug: string, host: string, key: string, liveId: string, epoch: string, next: number, baseSeq: number, sentAt: Map<number, number> }[]} */
 const clubs = [];
 for (let c = 0; c < CLUBS; c++) {
   const slug = `load${c}`;
@@ -150,10 +151,14 @@ for (let c = 0; c < CLUBS; c++) {
     liveId: randomUUID(),
     epoch: randomUUID(),
     next: 2,
-    sentAt: 0,
+    baseSeq: 0,
+    sentAt: new Map(),
   });
 }
 running.app.locals.directory.refresh();
+/** @param {string} slug */
+const club = (slug) =>
+  /** @type {import('../server/src/db/repos/clubs.js').Club} */ (clubsRepo(db).getBySlug(slug));
 
 /** @type {number[]} */
 const ingestMs = [];
@@ -195,7 +200,10 @@ for (const c of clubs) {
       changes: [{ id: 1, kind: 'event', rowId: 0, deleted: false, data: EVENT }, ...rows],
     },
   ]);
-  const pathId = new URL(body.events[0].url).pathname.split('/').pop();
+  const pathId = /** @type {string} */ (new URL(body.events[0].url).pathname.split('/').pop());
+  // Each change after this one is the next update number, so an update is timed against the
+  // send that made it, even when a viewer falls behind.
+  c.baseSeq = /** @type {any} */ (eventsRepo(db).getVisible(club(c.slug).id, pathId)).seq;
   for (let v = 0; v < VIEWERS; v++) {
     const socket = connect(`http://127.0.0.1:${port}`, {
       transports: ['websocket'],
@@ -203,9 +211,10 @@ for (const c of clubs) {
       reconnection: false,
       forceNew: true,
     });
-    socket.on('update', () => {
+    socket.on('update', (/** @type {{ seq: number }} */ update) => {
       received += 1;
-      deliveryMs.push(performance.now() - c.sentAt);
+      const at = c.sentAt.get(update.seq);
+      if (at !== undefined) deliveryMs.push(performance.now() - at);
     });
     await new Promise((resolve) => socket.on('connect', () => resolve(undefined)));
     const ack = await socket.timeout(5000).emitWithAck('join', pathId);
@@ -226,7 +235,7 @@ await Promise.all(
     for (let s = 0; s < SECONDS; s++) {
       const tick = performance.now();
       const rowId = 1 + (s % DRIVERS);
-      c.sentAt = performance.now();
+      c.sentAt.set(c.baseSeq + 1 + s, performance.now());
       await send(c, [
         {
           liveId: c.liveId,

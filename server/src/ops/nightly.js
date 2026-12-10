@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
+import { removePendingFiles } from '../storage/removals.js';
 import { certificateExpiry } from './certCheck.js';
 import { backupDatabase } from './dbBackup.js';
 
@@ -43,6 +45,13 @@ export async function runNightly({
   } catch (err) {
     log.error('Nightly database copy failed', { err });
     problems.push(`The nightly database copy failed: ${err instanceof Error ? err.message : err}`);
+  }
+  try {
+    // Files a club deletion or merge couldn't remove at the time (L9).
+    const { failed } = await removePendingFiles({ db, storage, log });
+    if (failed) problems.push(`${failed} files could not be removed from file storage.`);
+  } catch (err) {
+    log.error('Retrying file removals failed', { err });
   }
   if (certHost) {
     try {
