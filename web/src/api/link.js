@@ -18,6 +18,22 @@ import { del, get, post } from './client.js';
  * @typedef {{ id: number, name: string, rmVersion: string, connectedAt: number, lastSeenAt: number | null }} Install
  */
 
+/**
+ * What a logged-out visitor sees of a waiting pairing, to fill in sign-up and login.
+ * @param {string} code
+ * @returns {Promise<{ install: { name: string }, clubName: string, contact: { name: string, email: string }, expiresAt: number }>}
+ */
+export const previewPairing = (code) => get(`/link/${encodeURIComponent(code)}/preview`);
+
+/**
+ * The pairing code in a `next` path that leads back to connecting RM, if it is one.
+ * @param {unknown} next
+ */
+export function linkCodeOf(next) {
+  const match = typeof next === 'string' ? /^\/link\/([A-Za-z0-9-]{4,20})$/.exec(next) : null;
+  return match ? match[1] : '';
+}
+
 /** @param {string} code @returns {Promise<Pairing>} */
 export const fetchPairing = (code) => get(`/link/${encodeURIComponent(code)}`);
 

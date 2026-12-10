@@ -7,18 +7,22 @@ import { useRoute, useRouter } from 'vue-router';
 import { verifyEmail } from '../../api/auth.js';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
+import { safeNext } from '../../router.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const token = ref('');
+/** Where the person was going when they signed up (connecting RM, L13). */
+const next = ref('');
 const password = ref('');
 const done = ref(false);
 const { busy, error, fields, run } = useForm();
 
 onMounted(() => {
   token.value = typeof route.query.token === 'string' ? route.query.token : '';
+  next.value = route.query.next ? safeNext(route.query.next) : '';
   // Take the token out of the address bar and history.
   router.replace({ query: {} });
 });
@@ -27,7 +31,8 @@ async function submit() {
   const me = await run(() => verifyEmail({ token: token.value, password: password.value }));
   if (me) {
     auth.set(me);
-    done.value = true;
+    if (next.value) router.replace(next.value);
+    else done.value = true;
   }
 }
 </script>

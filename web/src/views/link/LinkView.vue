@@ -4,19 +4,25 @@
      then collects the club key by itself; this page never sees it. -->
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
-import { approvePairing, cancelPairing, fetchPairing } from '../../api/link.js';
+import { useRoute, useRouter } from 'vue-router';
+import { approvePairing, cancelPairing, fetchPairing, previewPairing } from '../../api/link.js';
 import PageHeader from '../../components/PageHeader.vue';
 import { useForm } from '../../composables/useForm.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const code = computed(() => String(route.params.code ?? ''));
 const timeZones = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')];
 
 /** @type {import('vue').Ref<import('../../api/link.js').Pairing | null>} */
 const pairing = ref(null);
+/** For a visitor who isn't logged in yet. */
+/** @type {import('vue').Ref<Awaited<ReturnType<typeof previewPairing>> | null>} */
+const preview = ref(null);
+// Encoded: a typed code may hold a space, which a return path can't.
+const back = computed(() => ({ next: `/link/${encodeURIComponent(code.value)}` }));
 const form = reactive({ club: '', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
 /** @type {import('vue').Ref<{ status: 'linked' | 'review' | 'cancelled', clubName: string, backups: number, claimed: boolean } | null>} */
 const done = ref(null);
@@ -41,6 +47,13 @@ const expired = computed(
 const registerLink = computed(() => ({ path: '/clubs/new', query: { link: code.value } }));
 
 onMounted(async () => {
+  if (!auth.loggedIn) {
+    // Most people connecting RM are new to RM Live: start with sign-up (Chris, 2026-12-10),
+    // which offers logging in instead and comes back here either way.
+    preview.value = await page.run(() => previewPairing(code.value));
+    if (preview.value) router.replace({ path: '/signup', query: back.value });
+    return;
+  }
   const result = await page.run(() => fetchPairing(code.value));
   if (!result) return;
   pairing.value = result;
@@ -81,7 +94,22 @@ async function notMine() {
     <PageHeader title="Connect RM to your club" :description="`Code ${pairing?.code ?? code}`" />
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
 
-    <template v-if="done">
+    <template v-if="!auth.loggedIn">
+      <div v-if="preview" class="card stack">
+        <p>
+          <strong>{{ preview.install.name }}</strong>
+          {{ preview.clubName ? `wants to connect ${preview.clubName} to RM Live.` : 'wants to connect to RM Live.' }}
+        </p>
+        <p class="muted">Check that RM shows the same code. Log in, or create an account, to connect it.</p>
+      </div>
+      <p v-else-if="!page.busy.value && !page.error.value" class="muted">Log in, or create an account, to connect RM.</p>
+      <div class="form-actions">
+        <RouterLink class="btn btn-primary" :to="{ path: '/signup', query: back }">Create an account</RouterLink>
+        <RouterLink class="btn" :to="{ path: '/login', query: back }">Log in</RouterLink>
+      </div>
+    </template>
+
+    <template v-else-if="done">
       <template v-if="done.status === 'linked'">
         <p role="status">
           <strong>Done.</strong> RM is connecting to {{ done.clubName }} now; you can close this page

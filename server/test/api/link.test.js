@@ -468,3 +468,31 @@ test('merging clubs keeps the computers that use the key that moves', async (t) 
   );
   assert.ok(url);
 });
+
+test('before logging in, a waiting pairing shows what RM sent, to fill in sign-up', async (t) => {
+  const { url, rmServer, sent } = await setup(t);
+  const { code } = (await rmServer.post('/link/start', start('Trailer Pi'))).body;
+  const visitor = apiClient(url);
+  const preview = await visitor.get(`/link/${code}/preview`);
+  assert.equal(preview.status, 200);
+  assert.deepEqual(preview.body.contact, { name: 'Alex', email: 'alex@example.com' });
+  assert.equal(preview.body.clubName, 'Northwest Region SCCA');
+  assert.equal(preview.body.install.name, 'Trailer Pi');
+  assert.equal((await visitor.get('/link/ZZZZ-ZZZZ/preview')).status, 404);
+  assert.equal(
+    (await apiClient(url, { host: 'nwr.axti.test' }).get(`/link/${code}/preview`)).status,
+    404,
+  );
+
+  // Signing up from there brings the person back to the pairing after the email link.
+  const next = `/link/${code}`;
+  const body = { name: 'Sam', email: 'sam@example.com', password: PASSWORD };
+  assert.equal((await visitor.post('/auth/signup', { ...body, next: '//evil.test' })).status, 400);
+  assert.equal((await visitor.post('/auth/signup', { ...body, next })).status, 202);
+  const mail = sent.findLast((m) => m.to === 'sam@example.com');
+  assert.match(mail.text, new RegExp(`/verify\\?token=[^&\\s]+&next=${encodeURIComponent(next)}`));
+  // Already registered: the login link carries it.
+  await visitor.post('/auth/signup', { ...body, email: 'alex@example.com', next });
+  const again = sent.findLast((m) => m.to === 'alex@example.com');
+  assert.ok(again.text.includes(`/login?next=${encodeURIComponent(next)}`));
+});

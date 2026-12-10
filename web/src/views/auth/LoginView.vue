@@ -1,7 +1,8 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup>
-import { reactive } from 'vue';
+import { computed, onMounted, reactive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { linkCodeOf, previewPairing } from '../../api/link.js';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
 import { safeNext } from '../../router.js';
@@ -12,6 +13,21 @@ const route = useRoute();
 const router = useRouter();
 const form = reactive({ email: '', password: '' });
 const { busy, error, fields, run } = useForm();
+// Sign-up keeps where the person was going (connecting RM, L13).
+const signupLink = computed(() =>
+  route.query.next ? { path: '/signup', query: { next: safeNext(route.query.next) } } : '/signup',
+);
+
+onMounted(async () => {
+  const code = linkCodeOf(route.query.next);
+  if (!code) return;
+  try {
+    const { contact } = await previewPairing(code);
+    if (!form.email) form.email = contact.email;
+  } catch {
+    // An expired code: log in as usual.
+  }
+});
 
 async function submit() {
   const done = await run(async () => {
@@ -43,6 +59,6 @@ async function submit() {
         </button>
       </div>
     </form>
-    <p class="muted">New to RM Live? <RouterLink to="/signup">Create an account</RouterLink></p>
+    <p class="muted">New to RM Live? <RouterLink :to="signupLink">Create an account</RouterLink></p>
   </section>
 </template>
