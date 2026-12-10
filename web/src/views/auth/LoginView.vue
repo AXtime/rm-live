@@ -3,6 +3,7 @@
 import { computed, onMounted, reactive } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { linkCodeOf, previewPairing } from '../../api/link.js';
+import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
 import { safeNext } from '../../router.js';
@@ -39,6 +40,7 @@ async function submit() {
 </script>
 
 <template>
+  <ConnectSteps v-if="linkCodeOf(route.query.next)" :current="1" centered />
   <section class="stack auth-card card">
     <h1>Log in</h1>
     <p v-if="error" class="alert" role="alert">{{ error }}</p>

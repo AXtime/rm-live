@@ -6,6 +6,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { approvePairing, cancelPairing, fetchPairing, previewPairing } from '../../api/link.js';
+import ConnectSteps from '../../components/ConnectSteps.vue';
 import PageHeader from '../../components/PageHeader.vue';
 import { useForm } from '../../composables/useForm.js';
 import { useAuthStore } from '../../stores/auth.js';
@@ -34,6 +35,21 @@ const tick = setInterval(() => {
 }, 1000);
 onBeforeUnmount(() => clearInterval(tick));
 
+/** Statuses of a pairing someone approved: all four steps are then done. */
+const APPROVED = ['linked', 'delivered', 'review'];
+/**
+ * Where this page is in the steps of connecting: confirm email, then club, then connect. Only
+ * an approval finishes the steps; a turned-down or expired code leaves Step 4 open.
+ */
+const step = computed(() => {
+  if (!auth.loggedIn) return 1;
+  if (done.value) return APPROVED.includes(done.value.status) ? 5 : 4;
+  if (auth.user && !auth.user.emailVerified) return 2;
+  const p = pairing.value;
+  if (p && APPROVED.includes(p.status)) return 5;
+  if (p && p.status === 'waiting' && !p.clubs.length && !p.oldClub) return 3;
+  return 4;
+});
 const claiming = computed(() => !!pairing.value?.oldClub && form.club === pairing.value.oldClub.slug);
 const left = computed(() => {
   const ms = Math.max(0, (pairing.value?.expiresAt ?? 0) - now.value);
@@ -90,7 +106,8 @@ async function notMine() {
 </script>
 
 <template>
-  <section class="stack readable" data-testid="link-rm">
+  <section class="stack wizard" data-testid="link-rm">
+    <ConnectSteps :current="step" />
     <PageHeader title="Connect RM to your club" :description="`Code ${pairing?.code ?? code}`" />
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
 

@@ -4,6 +4,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { signup } from '../../api/auth.js';
 import { linkCodeOf, previewPairing } from '../../api/link.js';
+import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
 
@@ -44,6 +45,7 @@ async function submit() {
 </script>
 
 <template>
+  <ConnectSteps v-if="linkCodeOf(next)" :current="sentTo ? 2 : 1" centered />
   <section class="stack auth-card card">
     <template v-if="sentTo">
       <h1>Check your email</h1>
