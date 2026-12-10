@@ -8,7 +8,9 @@ ALTER TABLE club_keys ADD COLUMN key_sealed BLOB;
 
 -- A pairing that an RM install started (path A). RM's server holds the poll secret; the person
 -- sees only the pairing code. Both are stored as hashes. `prefill` is what RM sent to fill in
--- live's forms (club name and short name, the admin's name and email), deleted with the row.
+-- live's forms (club name and short name, the admin's name and email), cleared when the pairing
+-- ends. An install that came from RM 2.3 sends its old cloud key: only its hash (and, as for any
+-- RM 2.3 key, its first 6 characters) is kept, to find the club's old backups and data.
 CREATE TABLE rm_links (
   id            INTEGER PRIMARY KEY,
   code_hash     TEXT NOT NULL UNIQUE,
@@ -17,6 +19,8 @@ CREATE TABLE rm_links (
   install_id    TEXT NOT NULL,
   install_name  TEXT NOT NULL,
   rm_version    TEXT NOT NULL DEFAULT '',
+  rm2_key_hash  TEXT,
+  rm2_key_prefix TEXT,
   club_id       INTEGER REFERENCES clubs(id) ON DELETE CASCADE,
   approved_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
   status        TEXT NOT NULL DEFAULT 'waiting'

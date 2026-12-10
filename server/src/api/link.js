@@ -4,8 +4,9 @@ import * as v from 'valibot';
 import { mustBePlatform, requireClubRole } from '../auth/clubAccess.js';
 import { clubFromKey } from '../auth/clubKey.js';
 import { mustAuth, requireAuth, requireVerified } from '../auth/middleware.js';
+import { claimOldBackupsByKey } from '../backups/oldBackups.js';
 import { recordClubChange } from '../clubs/changes.js';
-import { newClubKey } from '../clubs/keys.js';
+import { hashClubKey, newClubKey } from '../clubs/keys.js';
 import {
   hashLinkCode,
   hashPollSecret,
@@ -21,9 +22,10 @@ import { membershipsRepo } from '../db/repos/memberships.js';
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
 import * as templates from '../mail/templates.js';
+import { claimOldClub } from '../oldSite/claim.js';
 import { HttpError } from './errors.js';
 import { EmailSchema } from './schemas/auth.js';
-import { IdParamSchema, SlugSchema } from './schemas/clubs.js';
+import { IdParamSchema, SlugSchema, TimeZoneSchema } from './schemas/clubs.js';
 import { parseBody } from './validate.js';
 
 // Connecting an RM install to a club without copying keys (L12, the pairing plan;
@@ -70,6 +72,12 @@ const StartSchema = v.object({
   protocol: v.literal(1, 'This server speaks protocol 1'),
   rmVersion: VersionSchema,
   install: InstallSchema,
+  // An install that came from RM 2.3 sends its old cloud key, to bring the club's old backups
+  // and old-site data along (plan chunk 6).
+  rm2CloudKey: v.optional(
+    v.pipe(v.string(), v.trim(), v.maxLength(64, 'Use at most 64 characters')),
+    '',
+  ),
   club: v.optional(v.object({ name: Text(100), shortName: Text(20) })),
   contact: v.optional(
     v.object({ name: Text(100), email: v.optional(v.union([v.literal(''), EmailSchema]), '') }),
@@ -81,7 +89,11 @@ const RedeemSchema = v.object({
   code: v.pipe(v.string('Send the connect code'), v.maxLength(20)),
   install: InstallSchema,
 });
-const ApproveSchema = v.object({ club: SlugSchema });
+const ApproveSchema = v.object({
+  club: SlugSchema,
+  // Only to claim a club brought from the old site (it had none there).
+  timeZone: v.optional(TimeZoneSchema),
+});
 const ForgetSchema = v.object({
   installId: v.pipe(v.string(), v.uuid('The install id is a UUID'), v.toLowerCase()),
 });
@@ -97,12 +109,14 @@ const NO_CODE = 'That connect code isn’t valid. Make a new one on the club’s
  * @param {import('./clubs.js').Urls} deps.urls
  * @param {import('../clubs/seal.js').KeySealer} deps.sealer
  * @param {import('../log.js').Logger} deps.log
- * @param {{ start: RateLimiter, redeem: RateLimiter, lookup: RateLimiter }} deps.limits
+ * @param {import('../clubs/directory.js').ClubDirectory} deps.directory
+ * @param {{ start: RateLimiter, redeem: RateLimiter, lookup: RateLimiter, oldKey: RateLimiter }} deps.limits
+ *   `oldKey`: pairings that carry an RM 2.3 cloud key, per IP, since the page says what it matched.
  * @returns {import('express').Router}
  *
  * @typedef {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} RateLimiter
  */
-export function linkRouter({ db, mailer, urls, sealer, log, limits }) {
+export function linkRouter({ db, mailer, urls, sealer, log, directory, limits }) {
   const router = Router();
   const links = linksRepo(db);
   const clubs = clubsRepo(db);
@@ -188,6 +202,7 @@ export function linkRouter({ db, mailer, urls, sealer, log, limits }) {
     mustBePlatform(req);
     gate(limits.start, req.ip ?? '', res);
     const body = parseBody(StartSchema, req.body);
+    if (body.rm2CloudKey) gate(limits.oldKey, req.ip ?? '', res);
     const code = newLinkCode();
     const poll = newPollSecret();
     const expiresAt = db.clock() + PAIRING_MS;
@@ -203,6 +218,9 @@ export function linkRouter({ db, mailer, urls, sealer, log, limits }) {
       installId: body.install.id,
       installName: body.install.name,
       rmVersion: body.rmVersion,
+      rm2Key: body.rm2CloudKey
+        ? { hash: hashClubKey(body.rm2CloudKey), prefix: body.rm2CloudKey.slice(0, 6) }
+        : null,
       expiresAt,
     });
     res.setHeader('Cache-Control', 'no-store');
@@ -276,6 +294,18 @@ export function linkRouter({ db, mailer, urls, sealer, log, limits }) {
   // --- The pairing page on live (/link/<code>) ---
 
   /**
+   * The club brought from the old site (L11) that the install's old RM 2.3 key belongs to, while
+   * nobody has claimed it.
+   * @param {import('../db/repos/links.js').RmLink} link
+   */
+  function oldClubOf(link) {
+    if (!link.rm2Key) return null;
+    const key = keys.findLive(link.rm2Key.hash);
+    const club = key?.kind === 'rm2-legacy' ? clubs.getById(key.clubId) : null;
+    return club?.unclaimed ? club : null;
+  }
+
+  /**
    * The pairing a code names, for the person approving it.
    * @param {import('express').Request} req @param {import('express').Response} res
    */
@@ -305,6 +335,15 @@ export function linkRouter({ db, mailer, urls, sealer, log, limits }) {
       status: expired ? 'expired' : link.status,
       club: club && clubInfo(club),
       prefill: link.prefill,
+      // RM sent an old RM 2.3 cloud key that belongs to a club from the old site nobody has
+      // claimed: approving it for that club claims it (with a time zone).
+      oldClub:
+        link.status === 'waiting'
+          ? (() => {
+              const old = oldClubOf(link);
+              return old && { slug: old.slug, name: old.name };
+            })()
+          : null,
       // The clubs this person may connect it to: where they are an Admin.
       clubs: memberships
         .listForUser(auth.user.id)
@@ -315,18 +354,24 @@ export function linkRouter({ db, mailer, urls, sealer, log, limits }) {
 
   router.post('/link/:code/approve', requireVerified, async (req, res) => {
     const { link, auth } = pairingFor(req, res);
-    const { club: slug } = parseBody(ApproveSchema, req.body);
-    const club = clubs.getBySlug(slug);
+    const body = parseBody(ApproveSchema, req.body);
+    const found = clubs.getBySlug(body.club);
+    // The install's old RM 2.3 key belongs to this club from the old site: approving claims it.
+    const claiming = found !== null && oldClubOf(link)?.id === found.id;
+    if (claiming && !body.timeZone) {
+      throw new HttpError('validation', 'Choose the club’s time zone', {
+        fields: { timeZone: 'Choose the club’s time zone' },
+      });
+    }
     if (
-      !club ||
-      club.status === 'suspended' ||
-      memberships.roleOf(club.id, auth.user.id) !== 'admin'
+      !found ||
+      found.status === 'suspended' ||
+      (!claiming && (found.unclaimed || memberships.roleOf(found.id, auth.user.id) !== 'admin'))
     ) {
       throw new HttpError('forbidden', 'Only an Admin of the club can connect a computer to it');
     }
     const now = db.clock();
-    const status = club.status === 'pending' ? 'review' : 'linked';
-    db.transaction(() => {
+    const outcome = db.transaction(() => {
       const fresh = links.byId(link.id);
       if (!fresh || fresh.expiresAt <= now)
         throw new HttpError('not_found', 'This code has expired. Start again from RM.', {
@@ -334,6 +379,38 @@ export function linkRouter({ db, mailer, urls, sealer, log, limits }) {
         });
       if (fresh.status !== 'waiting')
         throw new HttpError('conflict', 'This computer was already connected or turned down.');
+      /** @type {{ status: 'claimed' | 'ok' | 'other_club' | 'unknown', added: number, keySet: boolean } | null} */
+      let old = null;
+      if (claiming) {
+        const added = claimOldClub(db, {
+          clubId: found.id,
+          userId: auth.user.id,
+          timeZone: /** @type {string} */ (body.timeZone),
+          by: 'pairing',
+          ip: req.ip,
+        });
+        old = { status: 'claimed', added, keySet: false };
+      } else if (link.rm2Key) {
+        // The club's RM 2.3 backups from the old site, as when an Admin enters the old key.
+        const got = claimOldBackupsByKey(db, {
+          clubId: found.id,
+          keyHash: link.rm2Key.hash,
+          prefix: link.rm2Key.prefix,
+          userId: auth.user.id,
+        });
+        old = got.status === 'ok' ? { ...got } : { status: got.status, added: 0, keySet: false };
+        if (got.status === 'ok') {
+          audit.add({
+            clubId: found.id,
+            userId: auth.user.id,
+            action: 'backup.claimed',
+            detail: { count: got.added, keySet: got.keySet, how: 'pairing' },
+            ip: req.ip,
+          });
+        }
+      }
+      const club = /** @type {import('../db/repos/clubs.js').Club} */ (clubs.getById(found.id));
+      const status = club.status === 'pending' ? 'review' : 'linked';
       links.approve(link.id, {
         clubId: club.id,
         approvedBy: auth.user.id,
@@ -347,9 +424,33 @@ export function linkRouter({ db, mailer, urls, sealer, log, limits }) {
         detail: { name: link.installName },
         ip: req.ip,
       });
+      return { club, status, old };
     });
+    const { club, status, old } = outcome;
+    if (claiming) {
+      directory.refresh();
+      log.info('Old club claimed', { slug: club.slug });
+    }
+    if (old?.keySet && link.rm2Key) {
+      // Like any RM 2.3 key change, every Admin is told: the key laptops used stopped working.
+      await recordClubChange(
+        { db, mailer, urls, log },
+        {
+          club,
+          actor: auth.user,
+          action: 'backup.claimed',
+          summary: `The old site's backups were brought over, and the club's old RM 2.3 cloud key is its RM 2.3 key again (${link.rm2Key.prefix}…); any other RM 2.3 key stopped working`,
+          ip: req.ip,
+          audited: true,
+        },
+      );
+    }
     await tellAdmins(club, auth.user, link.installName, null, req.ip);
-    res.json({ status, club: clubInfo(club) });
+    res.json({
+      status,
+      club: clubInfo(club),
+      old: old && { status: old.status, backups: old.added },
+    });
   });
 
   router.post('/link/:code/cancel', requireVerified, (req, res) => {

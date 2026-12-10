@@ -3,14 +3,13 @@ import { randomBytes } from 'node:crypto';
 import express from 'express';
 import * as v from 'valibot';
 import { requireClubRole } from '../auth/clubAccess.js';
-import { giveOldBackups } from '../backups/oldBackups.js';
+import { claimOldBackupsByKey } from '../backups/oldBackups.js';
 import { backupItem, MAX_BACKUP_BYTES } from '../backups/store.js';
 import { recordClubChange } from '../clubs/changes.js';
 import { hashClubKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { backupsRepo } from '../db/repos/backups.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
-import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { HttpError } from './errors.js';
 import { authorize, readBody } from './ingest.js';
 import { parseBody } from './validate.js';
@@ -197,42 +196,30 @@ export function clubBackupsRouter({ db, store, claimLimit, mailer, urls, log }) 
         status: 429,
       });
     }
-    const keyHash = hashClubKey(key);
-    const keys = clubKeysRepo(db);
     const result = db.transaction(() => {
-      // Key hashes stay unique after a key is revoked, so look at revoked keys too.
-      const known = keys.findAny(keyHash);
-      if (known && (known.clubId !== club.id || known.kind !== 'rm2-legacy')) {
+      const got = claimOldBackupsByKey(db, {
+        clubId: club.id,
+        keyHash: hashClubKey(key),
+        prefix: key.slice(0, 6),
+        userId: auth.user.id,
+      });
+      if (got.status === 'other_club') {
         throw new HttpError('conflict', 'That key is already in use by another club.');
       }
-      const live = known !== null && !known.revoked;
-      const rows = oldBackupsRepo(db).unclaimedByKey(keyHash);
-      if (!live && !rows.length) {
+      if (got.status === 'unknown') {
         throw new HttpError(
           'not_found',
           'No old backups were made with that key. Check the cloud key in RM 2.3’s settings.',
         );
       }
-      const added = giveOldBackups(db, rows, club.id);
-      // The club's own key from before, rotated away since: entering it brings it back.
-      if (known && !live) keys.restore(known.id);
-      else if (!live) {
-        keys.replace({
-          clubId: club.id,
-          kind: 'rm2-legacy',
-          keyHash,
-          prefix: key.slice(0, 6),
-          createdBy: auth.user.id,
-        });
-      }
       auditRepo(db).add({
         clubId: club.id,
         userId: auth.user.id,
         action: 'backup.claimed',
-        detail: { count: added, keySet: !live },
+        detail: { count: got.added, keySet: got.keySet },
         ip: req.ip,
       });
-      return { added, keySet: !live };
+      return { added: got.added, keySet: got.keySet };
     });
     // Like any RM 2.3 key change, every Admin is told: the key laptops used stopped working.
     if (result.keySet) {

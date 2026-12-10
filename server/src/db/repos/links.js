@@ -10,6 +10,7 @@
  * @property {string} installId
  * @property {string} installName
  * @property {string} rmVersion
+ * @property {{ hash: string, prefix: string } | null} rm2Key The old RM 2.3 cloud key RM sent, hashed.
  * @property {number | null} clubId
  * @property {number | null} approvedBy
  * @property {LinkStatus} status
@@ -27,7 +28,7 @@
  * @property {number | null} lastSeenAt
  */
 
-const LINK_COLUMNS = `id, prefill, install_id, install_name, rm_version, club_id, approved_by,
+const LINK_COLUMNS = `id, prefill, install_id, install_name, rm_version, rm2_key_hash, rm2_key_prefix, club_id, approved_by,
   status, created_at, expires_at, last_poll_at`;
 
 /** @param {Record<string, any>} row @returns {RmLink} */
@@ -38,6 +39,10 @@ function toLink(row) {
     installId: String(row.install_id),
     installName: String(row.install_name),
     rmVersion: String(row.rm_version),
+    rm2Key:
+      row.rm2_key_hash == null
+        ? null
+        : { hash: String(row.rm2_key_hash), prefix: String(row.rm2_key_prefix) },
     clubId: row.club_id == null ? null : Number(row.club_id),
     approvedBy: row.approved_by == null ? null : Number(row.approved_by),
     status: /** @type {LinkStatus} */ (String(row.status)),
@@ -66,14 +71,15 @@ function toInstall(row) {
 export function linksRepo(db) {
   return {
     /**
-     * @param {{ codeHash: string, pollHash: string, prefill: RmLink['prefill'], installId: string, installName: string, rmVersion: string, expiresAt: number }} l
+     * @param {{ codeHash: string, pollHash: string, prefill: RmLink['prefill'], installId: string, installName: string, rmVersion: string, rm2Key?: { hash: string, prefix: string } | null, expiresAt: number }} l
      * @returns {RmLink}
      */
     insert(l) {
       const { lastInsertRowid } = db
         .prepare(
           `INSERT INTO rm_links (code_hash, poll_hash, prefill, install_id, install_name,
-             rm_version, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+             rm_version, rm2_key_hash, rm2_key_prefix, created_at, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
           l.codeHash,
@@ -82,6 +88,8 @@ export function linksRepo(db) {
           l.installId,
           l.installName,
           l.rmVersion,
+          l.rm2Key?.hash ?? null,
+          l.rm2Key?.prefix ?? null,
           db.clock(),
           l.expiresAt,
         );

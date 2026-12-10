@@ -2,10 +2,14 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { hashClubKey } from '../../src/clubs/keys.js';
 import { hashLinkCode, normalizeLinkCode } from '../../src/clubs/linkCodes.js';
+import { clubKeysRepo } from '../../src/db/repos/clubKeys.js';
 import { clubsRepo } from '../../src/db/repos/clubs.js';
 import { linksRepo } from '../../src/db/repos/links.js';
 import { membershipsRepo } from '../../src/db/repos/memberships.js';
+import { oldBackupsRepo } from '../../src/db/repos/oldBackups.js';
+import { oldSiteRepo } from '../../src/db/repos/oldSite.js';
 import { usersRepo } from '../../src/db/repos/users.js';
 import { apiClient } from '../helpers/client.js';
 import { addClub, rm } from '../helpers/rm.js';
@@ -291,4 +295,91 @@ test('connect codes can’t be guessed quickly', async (t) => {
   for (let i = 0; i < 10; i++)
     assert.equal((await rmServer.post('/link/redeem', body)).status, 404);
   assert.equal((await rmServer.post('/link/redeem', body)).status, 429);
+});
+
+test('an install from RM 2.3 brings its old cloud key: it claims an old club or its backups', async (t) => {
+  const { db, url, alex, rmServer, poll, unthrottle, key } = await setup(t);
+  const oldKey = 'OLDCLUBKEY0123456789abcdefghijkl';
+  // A club brought from the old site (L11), waiting to be claimed, with that cloud key.
+  const old = clubsRepo(db).insert({
+    slug: 'trr',
+    name: 'Tri Rivers Region',
+    shortName: 'TRR',
+    website: '',
+    nationalBody: 'SCCA',
+    timeZone: 'UTC',
+    status: /** @type {any} */ ('pending'),
+    nameKey: 'trr',
+    shortNameKey: 'trr',
+    websiteHost: '',
+    createdBy: null,
+  });
+  oldSiteRepo(db).setLegacyClub(old.id, 'legacy-1', true);
+  clubKeysRepo(db).replace({
+    clubId: old.id,
+    kind: 'rm2-legacy',
+    keyHash: hashClubKey(oldKey),
+    prefix: oldKey.slice(0, 6),
+    createdBy: null,
+  });
+
+  assert.equal(
+    (await rmServer.post('/link/start', { ...start(), rm2CloudKey: 'x'.repeat(65) })).status,
+    400,
+  );
+  const started = (await rmServer.post('/link/start', { ...start(), rm2CloudKey: oldKey })).body;
+  const shown = await alex.get(`/link/${started.code}`);
+  assert.deepEqual(shown.body.oldClub, { slug: 'trr', name: 'Tri Rivers Region' });
+  // Not an Admin of it, but the key is the proof; it needs a time zone.
+  const approve = (/** @type {any} */ body) => alex.post(`/link/${started.code}/approve`, body);
+  assert.equal((await approve({ club: 'trr' })).status, 400);
+  const claimed = await approve({ club: 'trr', timeZone: 'America/Chicago' });
+  assert.equal(claimed.status, 200);
+  assert.equal(claimed.body.status, 'linked');
+  assert.deepEqual(claimed.body.old, { status: 'claimed', backups: 0 });
+  const now = /** @type {any} */ (clubsRepo(db).getById(old.id));
+  assert.equal(now.status, 'active');
+  assert.equal(now.unclaimed, false);
+  assert.equal(
+    membershipsRepo(db).roleOf(
+      old.id,
+      /** @type {any} */ (usersRepo(db).getByEmail('alex@example.com')).id,
+    ),
+    'admin',
+  );
+  unthrottle(started.code);
+  const linked = (await poll(started.pollSecret)).body;
+  assert.equal((await rm(url, linked.key).hello()).body.club.slug, 'trr');
+
+  // Without the key, nobody can approve for an unclaimed club.
+  const other = (await rmServer.post('/link/start', start())).body;
+  oldSiteRepo(db).setLegacyClub(old.id, 'legacy-1b', true);
+  assert.equal(
+    (await alex.post(`/link/${other.code}/approve`, { club: 'trr', timeZone: 'UTC' })).status,
+    403,
+  );
+
+  // An old key whose backups nobody claimed: approving for the Admin's club brings them over,
+  // and the key becomes the club's RM 2.3 key.
+  const backupKey = 'BACKUPKEY0123456789abcdefghijklm';
+  oldBackupsRepo(db).insert({
+    id: 'ob1',
+    keyHash: hashClubKey(backupKey),
+    oldClubId: 'legacy-2',
+    clubName: 'NWR',
+    label: 'Before the season',
+    fileName: 'nwr.zip',
+    size: 10,
+    sha256: 'a'.repeat(64),
+    storageKey: 'old/ob1',
+    madeAt: Date.now(),
+  });
+  const third = (await rmServer.post('/link/start', { ...start(), rm2CloudKey: backupKey })).body;
+  assert.equal((await alex.get(`/link/${third.code}`)).body.oldClub, null);
+  const got = await alex.post(`/link/${third.code}/approve`, { club: 'nwr' });
+  assert.deepEqual(got.body.old, { status: 'ok', backups: 1 });
+  const nwr = /** @type {any} */ (clubsRepo(db).getBySlug('nwr'));
+  assert.equal(clubKeysRepo(db).findLive(hashClubKey(backupKey))?.clubId, nwr.id);
+  unthrottle(third.code);
+  assert.equal((await poll(third.pollSecret)).body.key, key);
 });

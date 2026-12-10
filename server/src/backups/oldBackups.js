@@ -227,3 +227,30 @@ export async function importOldBackups({ db, storage, key, dir, dryRun = false, 
   }
   return summary;
 }
+
+/**
+ * An Admin's club takes the RM 2.3 backups made with this old cloud key (L7), and the key
+ * becomes the club's RM 2.3 key unless it has it already. Call inside a transaction.
+ * @param {import('../db/sqlite.js').Db} db
+ * @param {{ clubId: number, keyHash: string, prefix: string, userId: number }} claim
+ * @returns {{ status: 'ok', added: number, keySet: boolean } | { status: 'other_club' } | { status: 'unknown' }}
+ *   `other_club`: the key belongs to another club; `unknown`: no backups or key match it.
+ */
+export function claimOldBackupsByKey(db, { clubId, keyHash, prefix, userId }) {
+  const keys = clubKeysRepo(db);
+  // Key hashes stay unique after a key is revoked, so look at revoked keys too.
+  const known = keys.findAny(keyHash);
+  if (known && (known.clubId !== clubId || known.kind !== 'rm2-legacy')) {
+    return { status: 'other_club' };
+  }
+  const live = known !== null && !known.revoked;
+  const rows = oldBackupsRepo(db).unclaimedByKey(keyHash);
+  if (!live && !rows.length) return { status: 'unknown' };
+  const added = giveOldBackups(db, rows, clubId);
+  // The club's own key from before, rotated away since: entering it brings it back.
+  if (known && !live) keys.restore(known.id);
+  else if (!live) {
+    keys.replace({ clubId, kind: 'rm2-legacy', keyHash, prefix, createdBy: userId });
+  }
+  return { status: 'ok', added, keySet: !live };
+}

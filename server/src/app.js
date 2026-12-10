@@ -221,10 +221,12 @@ export function createApp({
           urls,
           sealer,
           log,
+          directory: clubDirectory,
           limits: {
             start: createRateLimiter({ limit: 30, windowMs: 60 * 60 * 1000, clock }),
             redeem: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
             lookup: createRateLimiter({ limit: 20, windowMs: 60 * 60 * 1000, clock }),
+            oldKey: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
           },
         }),
       );
