@@ -31,10 +31,13 @@ const query = ref('');
 
 /** @typedef {import('../../domain/standings.js').BoardName} BoardName */
 
-/** The board in the address (`?board=pax`), or the class board. */
+/** The board in the address (`?board=pax`) if this season shows it, or the class board. */
 const board = computed(() => {
   const b = String(route.query.board ?? '');
-  return /** @type {BoardName} */ (BOARDS.some((x) => x.id === b) ? b : 'class');
+  if (b === 'pax') return 'pax';
+  // Ladies and Rookies only when this season has anyone on them (as their tabs), else Class.
+  if ((b === 'ladies' || b === 'rookie') && (data.value?.boards[b]?.length ?? 0) > 0) return b;
+  return 'class';
 });
 /** The class in the address, if this season has it; another season's class means no filter. */
 const classFilter = computed(() => {
