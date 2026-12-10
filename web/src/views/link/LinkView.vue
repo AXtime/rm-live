@@ -35,14 +35,20 @@ const tick = setInterval(() => {
 }, 1000);
 onBeforeUnmount(() => clearInterval(tick));
 
-/** Where this page is in the steps of connecting: confirm email, then club, then connect. */
+/** Statuses of a pairing someone approved: all four steps are then done. */
+const APPROVED = ['linked', 'delivered', 'review'];
+/**
+ * Where this page is in the steps of connecting: confirm email, then club, then connect. Only
+ * an approval finishes the steps; a turned-down or expired code leaves Step 4 open.
+ */
 const step = computed(() => {
   if (!auth.loggedIn) return 1;
-  if (done.value) return 5;
+  if (done.value) return APPROVED.includes(done.value.status) ? 5 : 4;
   if (auth.user && !auth.user.emailVerified) return 2;
   const p = pairing.value;
+  if (p && APPROVED.includes(p.status)) return 5;
   if (p && p.status === 'waiting' && !p.clubs.length && !p.oldClub) return 3;
-  return p && p.status !== 'waiting' ? 5 : 4;
+  return 4;
 });
 const claiming = computed(() => !!pairing.value?.oldClub && form.club === pairing.value.oldClub.slug);
 const left = computed(() => {

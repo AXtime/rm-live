@@ -106,11 +106,17 @@ li {
   font-weight: 600;
   font-size: var(--font-size-1);
 }
-/* A phone names only the current step; the others show their number or tick. */
+/* A phone names only the current step; the others show their number or tick, and keep their
+   text for screen readers (visually hidden, not removed). */
 @media (max-width: 40rem) {
   .step-next .step-text,
   .step-done .step-text {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
   }
 }
 </style>

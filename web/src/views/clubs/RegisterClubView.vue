@@ -131,7 +131,7 @@ async function goToClub() {
 
 <template>
   <section class="stack" :class="linkCode ? 'wizard' : 'readable'" data-testid="register-club">
-    <ConnectSteps v-if="linkCode" :current="done ? 4 : 3" />
+    <ConnectSteps v-if="linkCode" :current="done ? 4 : auth.user?.emailVerified ? 3 : 2" />
     <template v-if="done">
       <PageHeader :title="done.club.name" :description="done.club.url" />
       <template v-if="done.club.status === 'active'">
