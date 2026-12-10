@@ -161,7 +161,9 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
   }
 
   router.post('/auth/signup', async (req, res) => {
-    const { name, email, password } = parseBody(SignupSchema, req.body);
+    const { name, email, password, next } = parseBody(SignupSchema, req.body);
+    // The page to come back to (connecting RM, L13) rides along in each email's link.
+    const then = next ? `next=${encodeURIComponent(next)}` : '';
     limitMail(req, res, email);
     // Hash either way, so the answer takes as long for a known address as for a new one.
     const hash = await hashPassword(password);
@@ -173,7 +175,10 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
       const token = issueToken(user, 'verify');
       sendInBackground(
         user.email,
-        templates.verifyEmail({ name: user.name, link: platformUrl(`/verify?token=${token}`) }),
+        templates.verifyEmail({
+          name: user.name,
+          link: platformUrl(`/verify?token=${token}${then && `&${then}`}`),
+        }),
       );
     } else if (existing.emailVerifiedAt == null && !existing.disabled) {
       // Someone already started an account with this address, maybe not its owner. The password
@@ -181,14 +186,16 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
       const token = issueToken(existing, 'reset');
       sendInBackground(
         existing.email,
-        templates.finishSignup({ link: platformUrl(`/reset-password?token=${token}`) }),
+        templates.finishSignup({
+          link: platformUrl(`/reset-password?token=${token}${then && `&${then}`}`),
+        }),
       );
     } else if (!existing.disabled) {
       sendInBackground(
         existing.email,
         templates.alreadyRegistered({
           name: existing.name,
-          loginLink: platformUrl('/login'),
+          loginLink: platformUrl(`/login${then && `?${then}`}`),
           resetLink: platformUrl('/forgot-password'),
         }),
       );

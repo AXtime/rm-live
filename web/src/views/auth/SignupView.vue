@@ -1,17 +1,38 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup>
-import { reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { useRoute } from 'vue-router';
 import { signup } from '../../api/auth.js';
+import { linkCodeOf, previewPairing } from '../../api/link.js';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
 
+const route = useRoute();
 const form = reactive({ name: '', email: '', password: '' });
+// Where to come back to after confirming the email (connecting RM, L13); it rides in the link.
+const next = computed(() =>
+  typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '',
+);
+const loginLink = computed(() => (next.value ? { path: '/login', query: { next: next.value } } : '/login'));
+
+onMounted(async () => {
+  const code = linkCodeOf(next.value);
+  if (!code) return;
+  try {
+    // What RM sent when Connect was pressed.
+    const { contact } = await previewPairing(code);
+    if (!form.name) form.name = contact.name;
+    if (!form.email) form.email = contact.email;
+  } catch {
+    // An expired code: the form works without it.
+  }
+});
 const sentTo = ref('');
 const { busy, error, fields, run } = useForm();
 
 async function submit() {
   const done = await run(async () => {
-    await signup(form);
+    await signup(next.value ? { ...form, next: next.value } : form);
     return true;
   });
   if (done) sentTo.value = form.email.trim();
@@ -26,7 +47,7 @@ async function submit() {
         We sent a link to <strong>{{ sentTo }}</strong>. Follow it to confirm your address and finish
         setting up your account. It works for 3 days.
       </p>
-      <p class="muted">Nothing there? Check your spam folder, or <RouterLink to="/login">log in</RouterLink> and ask for a new link.</p>
+      <p class="muted">Nothing there? Check your spam folder, or <RouterLink :to="loginLink">log in</RouterLink> and ask for a new link.</p>
     </template>
     <template v-else>
       <h1>Create an account</h1>
@@ -50,7 +71,7 @@ async function submit() {
           </button>
         </div>
       </form>
-      <p class="muted">Already have one? <RouterLink to="/login">Log in</RouterLink></p>
+      <p class="muted">Already have one? <RouterLink :to="loginLink">Log in</RouterLink></p>
     </template>
   </section>
 </template>

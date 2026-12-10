@@ -6,17 +6,21 @@ import { useRoute, useRouter } from 'vue-router';
 import { confirmPasswordReset } from '../../api/auth.js';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
+import { safeNext } from '../../router.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 const route = useRoute();
 const router = useRouter();
 const auth = useAuthStore();
 const token = ref('');
+/** Where the person was going (a "finish setting up" link from sign-up keeps it). */
+const next = ref('/account');
 const password = ref('');
 const { busy, error, fields, run } = useForm();
 
 onMounted(() => {
   token.value = typeof route.query.token === 'string' ? route.query.token : '';
+  next.value = safeNext(route.query.next);
   // Take the token out of the address bar and history.
   router.replace({ query: {} });
 });
@@ -25,7 +29,7 @@ async function submit() {
   const me = await run(() => confirmPasswordReset({ token: token.value, password: password.value }));
   if (me) {
     auth.set(me);
-    router.replace('/account');
+    router.replace(next.value);
   }
 }
 </script>

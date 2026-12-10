@@ -327,6 +327,28 @@ export function linkRouter({ db, mailer, urls, sealer, log, directory, limits })
     return { link, auth, code: /** @type {string} */ (code) };
   }
 
+  // Before logging in: what the pairing page needs to greet the person and fill in the sign-up
+  // and login forms with what RM sent (the plan: prefill only after Connect was pressed in RM,
+  // which is when RM sends it). Only while the pairing waits; misses count per IP.
+  router.get('/link/:code/preview', (req, res) => {
+    mustBePlatform(req);
+    const who = `ip:${req.ip ?? ''}`;
+    gate(limits.lookup, who, res, false);
+    const code = normalizeLinkCode(parseBody(CodeParamSchema, req.params.code));
+    const link = code ? links.byCode(hashLinkCode(code, 'pair')) : null;
+    if (!link || link.status !== 'waiting' || link.expiresAt <= db.clock()) {
+      if (!link) limits.lookup.hit(who);
+      throw new HttpError('not_found', NO_PAIRING);
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      install: { name: link.installName },
+      clubName: link.prefill.clubName ?? '',
+      contact: { name: link.prefill.contactName ?? '', email: link.prefill.contactEmail ?? '' },
+      expiresAt: link.expiresAt,
+    });
+  });
+
   router.get('/link/:code', requireAuth, (req, res) => {
     const { link, auth, code } = pairingFor(req, res);
     const expired = link.status !== 'delivered' && link.expiresAt <= db.clock();

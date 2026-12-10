@@ -77,7 +77,7 @@ The **install** is `{ id, name }`: `id` a UUID RM makes once and keeps in its da
    - `expired`: the code ran out (or the key was already given). Start again.
    - `cancelled`: turned down on live, or the club was suspended.
    Polling faster than `interval` is answered `429` with `Retry-After` (`slow_down`). `401` for an unknown secret.
-3. On live, a signed-in Admin of the club opens the page and approves it for one of their clubs. Only Admins can approve.
+3. On live, a signed-in Admin of the club opens the page and approves it for one of their clubs. Only Admins can approve. Before logging in, the page shows the computer and club name, and fills in sign-up and login with `contact` (`GET /api/v1/link/<code>/preview`, only while the pairing waits); signing up comes back to the page after the confirmation email.
 
 ### B. RM is offline: a connect code
 An Admin makes a connect code on the club admin page (`POST /api/v1/club/link-codes` → `{ code, expiresAt }`; 7 days, one use) and types it into RM. When RM can reach live: `POST /api/v1/link/redeem`, no key: `{ protocol: 1, rmVersion, code, install }` → `{ key, club }`. `404` unknown or used, `410` expired, `403` the club isn't active, `429` after 10 failed tries an hour per IP. Codes forgive case, spaces, dashes and the look-alikes I, L and O.

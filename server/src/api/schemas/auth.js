@@ -31,10 +31,21 @@ export const TokenSchema = v.pipe(
   v.regex(/^[A-Za-z0-9_-]{43}$/, 'The link is incomplete'),
 );
 
+/**
+ * Where to go after the email link: a path on the platform (such as `/link/KQ7M-3XPA` while
+ * connecting RM), never another site.
+ */
+export const NextPathSchema = v.pipe(
+  v.string(),
+  v.maxLength(200, 'Use at most 200 characters'),
+  v.regex(/^\/(?![/\\])[A-Za-z0-9\-._~!$&'()*+,;=:@/?%]*$/, 'Not a path on this site'),
+);
+
 export const SignupSchema = v.object({
   name: NameSchema,
   email: EmailSchema,
   password: PasswordSchema,
+  next: v.optional(NextPathSchema),
 });
 
 export const LoginSchema = v.object({

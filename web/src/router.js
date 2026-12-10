@@ -71,7 +71,8 @@ export const routes = [
     path: '/link/:code',
     name: 'link-rm',
     component: () => import('./views/link/LinkView.vue'),
-    meta: { layout: 'public', auth: 'required', site: 'platform', title: 'Connect RM' },
+    // Logged-out visitors see what they are connecting and the ways to log in or sign up.
+    meta: { layout: 'public', auth: 'optional', site: 'platform', title: 'Connect RM' },
   },
   {
     path: '/admin',
