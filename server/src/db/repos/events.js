@@ -85,7 +85,10 @@ function toPublicEvent(row) {
 }
 
 /** Events the public may see: not removed by RM, not hidden by the club. */
-const VISIBLE = 'removed_at IS NULL AND hidden = 0';
+/** Shown to the public: not taken down or hidden, and not from the old site unless the club
+ * chose to show that (L11). */
+const VISIBLE = `removed_at IS NULL AND hidden = 0 AND (imported = 0 OR club_id IN
+  (SELECT id FROM clubs WHERE old_results_shown = 1))`;
 
 /**
  * Event-level data, as checked by the ingest schema.
@@ -283,7 +286,7 @@ export function eventsRepo(db) {
             .join(', ')}, c.slug AS club_slug, c.name AS club_name, c.time_zone AS club_tz
            FROM events e JOIN clubs c ON c.id = e.club_id
            WHERE c.status = 'active' AND e.removed_at IS NULL AND e.hidden = 0
-             AND e.date BETWEEN ? AND ?
+             AND (e.imported = 0 OR c.old_results_shown = 1) AND e.date BETWEEN ? AND ?
            ORDER BY c.name, e.id`,
         )
         .all(from, to)

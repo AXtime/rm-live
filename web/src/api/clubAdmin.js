@@ -59,3 +59,11 @@ export const fetchAdminReports = () => get('/club/reports');
 
 /** @param {string} id */
 export const deleteReport = (id) => del(`/club/reports/${encodeURIComponent(id)}`);
+
+/** @typedef {{ events: number, reports: number, shown: boolean }} OldResults */
+
+/** What the club brought from the old site (L11). @returns {Promise<OldResults>} */
+export const fetchOldResults = () => get('/club/old-results');
+
+/** @param {boolean} shown @returns {Promise<OldResults>} */
+export const setOldResultsShown = (shown) => patch('/club/old-results', { shown });

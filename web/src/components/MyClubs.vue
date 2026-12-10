@@ -36,11 +36,19 @@ const ROLE = { admin: 'Admin', manager: 'Manager', member: 'Member' };
         <div>
           <strong>{{ club.name }}</strong>
           <span class="muted"> · {{ ROLE[club.role] }}</span>
-          <span v-if="club.status === 'pending'" class="muted"> · waiting for approval</span>
+          <span v-if="club.unclaimed" class="muted"> · from the old site, not claimed yet</span>
+          <span v-else-if="club.status === 'pending'" class="muted"> · waiting for approval</span>
           <div class="muted">{{ club.url }}</div>
         </div>
+        <RouterLink
+          v-if="club.unclaimed && club.role === 'admin'"
+          class="btn btn-primary"
+          :to="{ path: '/clubs/claim', query: { slug: club.slug } }"
+        >
+          Claim
+        </RouterLink>
         <button
-          v-if="club.status === 'active'"
+          v-else-if="club.status === 'active'"
           class="btn"
           type="button"
           :disabled="go.busy.value"
@@ -55,6 +63,10 @@ const ROLE = { admin: 'Admin', manager: 'Manager', member: 'Member' };
     </p>
     <p class="muted">
       Joining a club that is already here? Ask one of its Admins to invite you.
+    </p>
+    <p class="muted">
+      Was your club on the old live.axti.me?
+      <RouterLink to="/clubs/claim">Claim it with its RM 2.3 cloud key</RouterLink>.
     </p>
   </section>
 </template>

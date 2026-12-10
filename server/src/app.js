@@ -14,6 +14,7 @@ import { eventsRouter } from './api/events.js';
 import { healthRouter } from './api/health.js';
 import { ingestBodyParser, ingestRouter } from './api/ingest.js';
 import { liveRouter } from './api/live.js';
+import { oldLinks, oldSiteRouter } from './api/oldSite.js';
 import { reportsRouter } from './api/reports.js';
 import { rm2Router } from './api/rm2.js';
 import { siteRouter } from './api/site.js';
@@ -195,6 +196,16 @@ export function createApp({
       }),
     );
     api.use(clubAdminRouter({ db, storage, hub, mailer, urls, directory: clubDirectory, log }));
+    api.use(
+      oldSiteRouter({
+        db,
+        urls,
+        directory: clubDirectory,
+        claimLimit: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
+        log,
+        hub,
+      }),
+    );
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, storage, log, hub }));
     api.use(ingestRouter({ db, urls, ingestLimit, hub }));
     api.use(eventsRouter({ db }));
@@ -224,6 +235,7 @@ export function createApp({
     next(new HttpError('not_found', 'No such API endpoint'));
   });
 
+  if (db) app.use(oldLinks(db, urls));
   mountWebApp(app, webDist);
 
   app.use(

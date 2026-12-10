@@ -17,6 +17,7 @@
  * @property {string} slug
  * @property {string} name
  * @property {import('./clubs.js').ClubStatus} status
+ * @property {boolean} unclaimed From the old site and not claimed yet (L11).
  * @property {Role} role
  */
 
@@ -64,7 +65,7 @@ export function membershipsRepo(db) {
     listForUser(userId) {
       return db
         .prepare(
-          `SELECT c.id, c.slug, c.name, c.status, m.role FROM memberships m
+          `SELECT c.id, c.slug, c.name, c.status, c.unclaimed, m.role FROM memberships m
            JOIN clubs c ON c.id = m.club_id WHERE m.user_id = ? ORDER BY c.name`,
         )
         .all(userId)
@@ -73,6 +74,7 @@ export function membershipsRepo(db) {
           slug: String(row.slug),
           name: String(row.name),
           status: /** @type {import('./clubs.js').ClubStatus} */ (String(row.status)),
+          unclaimed: row.unclaimed === 1,
           role: /** @type {Role} */ (String(row.role)),
         }));
     },

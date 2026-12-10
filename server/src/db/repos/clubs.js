@@ -17,10 +17,12 @@
  * @property {string | null} websiteHost
  * @property {number | null} createdBy
  * @property {number} createdAt
+ * @property {boolean} unclaimed Brought from the old site and not claimed yet (L11).
+ * @property {boolean} oldResultsShown The club chose to show what came from the old site.
  */
 
 const COLUMNS = `id, slug, name, short_name, website, national_body, time_zone, status, name_key,
-  short_name_key, website_host, created_by, created_at`;
+  short_name_key, website_host, created_by, created_at, unclaimed, old_results_shown`;
 
 /** @param {Record<string, any>} row @returns {Club} */
 function toClub(row) {
@@ -38,6 +40,8 @@ function toClub(row) {
     websiteHost: row.website_host == null ? null : String(row.website_host),
     createdBy: row.created_by == null ? null : Number(row.created_by),
     createdAt: Number(row.created_at),
+    unclaimed: row.unclaimed === 1,
+    oldResultsShown: row.old_results_shown === 1,
   };
 }
 
@@ -45,7 +49,7 @@ function toClub(row) {
 export function clubsRepo(db) {
   return {
     /**
-     * @param {Omit<Club, 'id' | 'createdAt'>} c
+     * @param {Omit<Club, 'id' | 'createdAt' | 'unclaimed' | 'oldResultsShown'>} c
      * @returns {Club}
      */
     insert(c) {
