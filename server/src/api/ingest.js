@@ -40,6 +40,12 @@ export function authorize(db, limit, req, res) {
   return access;
 }
 
+/**
+ * The paths whose JSON this parser reads, matched as Express routes them: any case, with or
+ * without a trailing slash (otherwise `/Standings/` would reach the route unparsed).
+ */
+const BODY_PATHS = /^\/(ingest|standings)\/?$/i;
+
 const tooLarge = () => new HttpError('validation', 'Request body is too large', { status: 413 });
 
 /**
@@ -93,8 +99,7 @@ export function readBody(req, max) {
 export function ingestBodyParser({ db, ingestLimit }) {
   return async (req, res, next) => {
     // RM's two JSON sends that may be large and gzip'd: results, and season standings (L14).
-    if (req.method !== 'POST' || (req.path !== '/ingest' && req.path !== '/standings'))
-      return next();
+    if (req.method !== 'POST' || !BODY_PATHS.test(req.path)) return next();
     res.locals.ingest = authorize(db, ingestLimit, req, res);
     if (mediaType(req.headers['content-type']) !== 'application/json') {
       throw new HttpError('validation', 'Send JSON (Content-Type: application/json)', {

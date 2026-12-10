@@ -200,6 +200,15 @@ test('standings sends are validated (400) and need the club key (401), on the pl
   );
 });
 
+test('the route’s other spellings are parsed too, never a 500', async (t) => {
+  const { url, a } = await setup(t);
+  for (const path of ['/standings/', '/STANDINGS', '/Standings/']) {
+    const res = await apiClient(url).post(path, season(), auth(a.key));
+    assert.equal(res.status, 200, path);
+  }
+  assert.equal((await apiClient(url).post('/INGEST/', { protocol: 1 }, auth(a.key))).status, 400);
+});
+
 test('a standings send may be gzip’d, like ingest', async (t) => {
   const { url, a, running } = await setup(t);
   const raw = gzipSync(JSON.stringify(season()));

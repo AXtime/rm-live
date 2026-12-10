@@ -69,6 +69,14 @@ export function mergeClubs(db, fromId, intoId) {
   const reports = move('reports');
   const backups = move('backups');
 
+  // Season standings (L14), including removal marks: the club kept keeps its own for a year both
+  // have, and gets the other's for the rest.
+  db.prepare(
+    `DELETE FROM season_standings WHERE club_id = ? AND year IN
+       (SELECT year FROM season_standings WHERE club_id = ?)`,
+  ).run(fromId, intoId);
+  move('season_standings');
+
   // Keys of a kind the club kept doesn't have. The computers using the RM 3 key (L12) follow it;
   // when the club kept has its own, they can't connect to it, so they go with the merged club.
   const intoHasRm3 =
