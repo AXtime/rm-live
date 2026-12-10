@@ -8,12 +8,13 @@ import DriverDialog from '../../components/live/DriverDialog.vue';
 import RunTicker from '../../components/live/RunTicker.vue';
 import StandingsList from '../../components/live/StandingsList.vue';
 import TopTimes from '../../components/live/TopTimes.vue';
+import WatchList from '../../components/live/WatchList.vue';
 import { useLiveEvent } from '../../composables/useLiveEvent.js';
+import { useMediaQuery } from '../../composables/useMediaQuery.js';
 import { useWatchList } from '../../composables/useWatchList.js';
 import {
   classGroups,
   driverName,
-  formatTime,
   queue,
   searchDrivers,
   standings,
@@ -28,6 +29,8 @@ const site = useSiteStore();
 const pathId = props.pathId;
 const live = useLiveEvent(pathId);
 const watchList = useWatchList(`${site.club?.slug ?? ''}:${pathId}`);
+/** A laptop or landscape tablet: the watch list and top times go beside the standings. */
+const wide = useMediaQuery('(min-width: 64rem)');
 
 /** @type {import('vue').Ref<import('../../domain/results.js').View>} */
 const view = ref('overall');
@@ -59,6 +62,16 @@ const queued = computed(() => new Set(queue(live.runs.value).map((r) => r.partic
 const watched = computed(() =>
   [...watchList.ids.value].map((id) => drivers.value.get(id)).filter((p) => p !== undefined),
 );
+/** Whether the side column has anything: watched drivers or a top time. */
+const hasSide = computed(
+  () =>
+    watched.value.length > 0 ||
+    Object.values(live.stats.value ?? {}).some(
+      (e) => e?.participantId != null && drivers.value.has(Number(e.participantId)),
+    ),
+);
+/** On a wide screen with something for it, the side column sits beside the standings. */
+const side = computed(() => wide.value && hasSide.value);
 const selected = computed(() =>
   selectedId.value === null ? null : (drivers.value.get(selectedId.value) ?? null),
 );
@@ -148,80 +161,78 @@ function scrollTo(id) {
 
       <RunTicker :runs="live.runs.value" :drivers="drivers" @select="open" />
 
-      <div class="live-search">
-        <label class="visually-hidden" for="driver-search">Find a driver</label>
-        <Search :size="18" aria-hidden="true" />
-        <input
-          id="driver-search"
-          v-model="search"
-          type="search"
-          placeholder="Find a driver or car number"
-          autocomplete="off"
-        />
-        <ul v-if="matches.length" class="search-results card">
-          <li v-for="p in matches" :key="p.id">
-            <button class="btn-link" type="button" @click="open(p.id)">
-              #{{ p.carNumber }} {{ driverName(p) }} <span class="muted">{{ p.className }}</span>
-              <span v-if="groupOf(p)" class="run-group">
-                <span class="run-group-swatch" :style="{ background: groupOf(p)?.color }" aria-hidden="true" />
-                {{ groupOf(p)?.label || groupOf(p)?.name }}
-              </span>
+      <div class="live-body" :class="{ 'with-side': side }">
+        <div class="live-main stack">
+
+          <div class="live-search">
+            <label class="visually-hidden" for="driver-search">Find a driver</label>
+            <Search :size="18" aria-hidden="true" />
+            <input
+              id="driver-search"
+              v-model="search"
+              type="search"
+              placeholder="Find a driver or car number"
+              autocomplete="off"
+            />
+            <ul v-if="matches.length" class="search-results card">
+              <li v-for="p in matches" :key="p.id">
+                <button class="btn-link" type="button" @click="open(p.id)">
+                  #{{ p.carNumber }} {{ driverName(p) }} <span class="muted">{{ p.className }}</span>
+                  <span v-if="groupOf(p)" class="run-group">
+                    <span class="run-group-swatch" :style="{ background: groupOf(p)?.color }" aria-hidden="true" />
+                    {{ groupOf(p)?.label || groupOf(p)?.name }}
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <WatchList v-if="!side" :drivers="watched" :queued="queued" @select="open" />
+
+          <div class="view-tabs" role="tablist" aria-label="Standings">
+            <button
+              v-for="v in /** @type {const} */ (['overall', 'class', 'pax'])"
+              :key="v"
+              class="btn"
+              :class="{ 'btn-primary': view === v }"
+              type="button"
+              role="tab"
+              :aria-selected="view === v"
+              @click="setView(v)"
+            >
+              {{ v === 'pax' ? 'PAX' : v === 'class' ? 'Class' : 'Overall' }}
             </button>
-          </li>
-        </ul>
+          </div>
+          <div v-if="view === 'class'" class="class-tabs">
+            <button
+              v-for="g in ['ALL', ...groups]"
+              :key="g"
+              class="btn"
+              :class="{ 'btn-primary': group === g }"
+              type="button"
+              @click="group = g"
+            >
+              {{ g }}
+            </button>
+          </div>
+
+          <template v-if="view === 'class' && group === 'ALL'">
+            <section v-for="c in allClasses" :key="c.group" class="stack" :aria-label="`Class ${c.group}`">
+              <h2>{{ c.group }}</h2>
+              <StandingsList :rows="c.rows" :watched="watchList.ids.value" @select="open" />
+            </section>
+          </template>
+          <StandingsList v-else :rows="rows" :watched="watchList.ids.value" @select="open" />
+          <p v-if="!live.participants.value.length" class="muted">No drivers yet.</p>
+
+          <TopTimes v-if="!side" :stats="live.stats.value" :drivers="drivers" @select="open" />
+        </div>
+        <!-- On a laptop or landscape tablet these sit beside the standings. -->
+        <aside v-if="side" class="live-side stack" aria-label="Watch list and top times">
+          <WatchList :drivers="watched" :queued="queued" @select="open" />
+          <TopTimes :stats="live.stats.value" :drivers="drivers" @select="open" />
+        </aside>
       </div>
-
-      <section v-if="watched.length" class="card stack" aria-labelledby="watch-list">
-        <h2 id="watch-list">Watch list</h2>
-        <ul class="watch-list">
-          <li v-for="p in watched" :key="p.id" :class="{ queued: queued.has(p.id) }">
-            <button class="btn-link" type="button" @click="open(p.id)">{{ driverName(p) }}</button>
-            <span class="muted">#{{ p.carNumber }} {{ p.className }}</span>
-            <span class="mono">{{ formatTime(p.bestMs) || 'DNS' }}</span>
-            <span>{{ p.rankOverall || '–' }}-{{ p.rankClass || '–' }}-{{ p.rankPax || '–' }}</span>
-            <span class="muted">{{ p.countedRuns }} {{ p.countedRuns === 1 ? 'run' : 'runs' }}</span>
-            <span v-if="queued.has(p.id)" class="queued-label">In the queue</span>
-          </li>
-        </ul>
-      </section>
-
-      <div class="view-tabs" role="tablist" aria-label="Standings">
-        <button
-          v-for="v in /** @type {const} */ (['overall', 'class', 'pax'])"
-          :key="v"
-          class="btn"
-          :class="{ 'btn-primary': view === v }"
-          type="button"
-          role="tab"
-          :aria-selected="view === v"
-          @click="setView(v)"
-        >
-          {{ v === 'pax' ? 'PAX' : v === 'class' ? 'Class' : 'Overall' }}
-        </button>
-      </div>
-      <div v-if="view === 'class'" class="class-tabs">
-        <button
-          v-for="g in ['ALL', ...groups]"
-          :key="g"
-          class="btn"
-          :class="{ 'btn-primary': group === g }"
-          type="button"
-          @click="group = g"
-        >
-          {{ g }}
-        </button>
-      </div>
-
-      <template v-if="view === 'class' && group === 'ALL'">
-        <section v-for="c in allClasses" :key="c.group" class="stack" :aria-label="`Class ${c.group}`">
-          <h2>{{ c.group }}</h2>
-          <StandingsList :rows="c.rows" :watched="watchList.ids.value" @select="open" />
-        </section>
-      </template>
-      <StandingsList v-else :rows="rows" :watched="watchList.ids.value" @select="open" />
-      <p v-if="!live.participants.value.length" class="muted">No drivers yet.</p>
-
-      <TopTimes :stats="live.stats.value" :drivers="drivers" @select="open" />
     </template>
 
     <DriverDialog
@@ -237,8 +248,20 @@ function scrollTo(id) {
 
 <style scoped>
 .live {
-  max-width: 48rem;
+  max-width: 80rem;
   margin-inline: auto;
+}
+@media (min-width: 64rem) {
+  .with-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 22rem;
+    gap: var(--space-5);
+    align-items: start;
+  }
+  .live-side {
+    position: sticky;
+    top: var(--space-4);
+  }
 }
 .live-header {
   display: flex;
@@ -279,26 +302,6 @@ function scrollTo(id) {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
-}
-.watch-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-1);
-}
-.watch-list li {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  align-items: baseline;
-}
-.queued {
-  font-weight: 700;
-}
-.queued-label {
-  color: var(--color-accent);
-  font-size: var(--font-size-0);
 }
 .run-group {
   display: inline-flex;

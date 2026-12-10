@@ -93,6 +93,36 @@
   font-weight: 400;
 }
 
+/* Cards side by side: one column on a phone, as many as fit on a tablet or laptop. */
+.tile-grid {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+/* The panels of a settings or admin page: one column on a phone and a portrait tablet, two on a
+   landscape tablet or laptop. A .panel-wide panel takes the whole row. */
+.panels {
+  display: grid;
+  gap: var(--space-4);
+  align-items: start;
+}
+@media (min-width: 64rem) {
+  .panels {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .panel-wide {
+    grid-column: 1 / -1;
+  }
+}
+/* A form that is a panel fills it. */
+.panels > .form {
+  max-width: none;
+}
+
 /* A comfortable line length for prose and settings pages, now that pages use the whole window. */
 .readable {
   max-width: 72ch;

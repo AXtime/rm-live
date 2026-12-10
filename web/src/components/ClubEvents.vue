@@ -49,14 +49,18 @@ const longDate = (date) =>
     <template v-else>
       <section v-if="todays.length" class="stack" aria-labelledby="today">
         <h2 id="today">Live today</h2>
-        <RouterLink v-for="e in todays" :key="e.pathId" class="card event-tile event-today" :to="`/e/${e.pathId}`">
-          <strong>{{ label(e) }}</strong>
-          <span class="muted">{{ e.locationName }}</span>
-        </RouterLink>
+        <ul class="tile-grid">
+          <li v-for="e in todays" :key="e.pathId">
+            <RouterLink class="card event-tile event-today" :to="`/e/${e.pathId}`">
+              <strong>{{ label(e) }}</strong>
+              <span class="muted">{{ e.locationName }}</span>
+            </RouterLink>
+          </li>
+        </ul>
       </section>
       <section v-if="reports.length" class="stack" aria-labelledby="posted">
         <h2 id="posted">Posted results</h2>
-        <ul class="event-list">
+        <ul class="tile-grid">
           <li v-for="r in reports" :key="r.id">
             <RouterLink class="card event-tile" :to="`/results/${r.id}`">
               <strong>{{ r.name || `${r.season} #${r.eventNumber}` }}</strong>
@@ -71,7 +75,7 @@ const longDate = (date) =>
       </p>
       <section v-if="earlier.length" class="stack" aria-labelledby="events">
         <h2 id="events">Events</h2>
-        <ul class="event-list">
+        <ul class="tile-grid">
           <li v-for="e in earlier" :key="e.pathId">
             <RouterLink class="card event-tile" :to="`/e/${e.pathId}`">
               <strong>{{ label(e) }}</strong>
@@ -85,15 +89,9 @@ const longDate = (date) =>
 </template>
 
 <style scoped>
-.event-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: var(--space-2);
-}
 .event-tile {
   display: grid;
+  height: 100%;
   gap: var(--space-1);
   color: var(--color-text);
   text-decoration: none;

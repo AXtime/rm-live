@@ -15,12 +15,12 @@ const site = useSiteStore();
 
 <template>
   <ClubAdminView v-if="site.kind === 'club'" />
-  <div v-else class="stack readable">
-    <ApprovalsView />
-    <SiteClubsView class="card" />
+  <div v-else class="panels">
+    <ApprovalsView class="panel-wide" />
+    <SiteClubsView class="card panel-wide" />
+    <SiteUsersView class="card panel-wide" />
     <OldBackupsView class="card" />
-    <SiteUsersView class="card" />
     <SiteAnnouncementView class="card" />
-    <SiteHistoryView class="card" />
+    <SiteHistoryView class="card panel-wide" />
   </div>
 </template>

@@ -56,7 +56,7 @@ async function logout() {
 </script>
 
 <template>
-  <section class="stack readable" data-testid="account">
+  <section class="stack" data-testid="account">
     <PageHeader title="Your account" :description="auth.user?.email">
       <template #actions>
         <button class="btn" type="button" @click="logout">Log out</button>
@@ -72,47 +72,49 @@ async function logout() {
       </button>
     </div>
 
-    <MyClubs v-if="site.kind === 'platform' && auth.user?.emailVerified" />
-    <p v-else-if="site.kind === 'club'">
-      <RouterLink to="/admin">Manage {{ site.club?.name }}</RouterLink>
-    </p>
+    <div class="panels">
+      <MyClubs v-if="site.kind === 'platform' && auth.user?.emailVerified" class="panel-wide" />
+      <p v-else-if="site.kind === 'club'" class="panel-wide">
+        <RouterLink to="/admin">Manage {{ site.club?.name }}</RouterLink>
+      </p>
 
-    <form class="form card" novalidate @submit.prevent="saveName">
-      <h2>Name</h2>
-      <p v-if="nameForm.error.value" class="alert" role="alert">{{ nameForm.error.value }}</p>
-      <FormField v-model="name" label="Your name" autocomplete="name" :error="nameForm.fields.value.name" required />
-      <div class="form-actions">
-        <span v-if="nameSaved" class="muted" role="status">Saved</span>
-        <button class="btn btn-primary" type="submit" :disabled="nameForm.busy.value">Save</button>
-      </div>
-    </form>
+      <form class="form card" novalidate @submit.prevent="saveName">
+        <h2>Name</h2>
+        <p v-if="nameForm.error.value" class="alert" role="alert">{{ nameForm.error.value }}</p>
+        <FormField v-model="name" label="Your name" autocomplete="name" :error="nameForm.fields.value.name" required />
+        <div class="form-actions">
+          <span v-if="nameSaved" class="muted" role="status">Saved</span>
+          <button class="btn btn-primary" type="submit" :disabled="nameForm.busy.value">Save</button>
+        </div>
+      </form>
 
-    <form class="form card" novalidate @submit.prevent="savePassword">
-      <h2>Password</h2>
-      <p v-if="passwordForm.error.value" class="alert" role="alert">{{ passwordForm.error.value }}</p>
-      <FormField
-        v-model="passwords.currentPassword"
-        label="Current password"
-        type="password"
-        autocomplete="current-password"
-        :error="passwordForm.fields.value.currentPassword"
-        required
-      />
-      <FormField
-        v-model="passwords.newPassword"
-        label="New password"
-        type="password"
-        autocomplete="new-password"
-        hint="At least 10 characters. Other devices are logged out."
-        :error="passwordForm.fields.value.newPassword"
-        required
-      />
-      <div class="form-actions">
-        <span v-if="passwordSaved" class="muted" role="status">Password changed</span>
-        <button class="btn btn-primary" type="submit" :disabled="passwordForm.busy.value">
-          Change password
-        </button>
-      </div>
-    </form>
+      <form class="form card" novalidate @submit.prevent="savePassword">
+        <h2>Password</h2>
+        <p v-if="passwordForm.error.value" class="alert" role="alert">{{ passwordForm.error.value }}</p>
+        <FormField
+          v-model="passwords.currentPassword"
+          label="Current password"
+          type="password"
+          autocomplete="current-password"
+          :error="passwordForm.fields.value.currentPassword"
+          required
+        />
+        <FormField
+          v-model="passwords.newPassword"
+          label="New password"
+          type="password"
+          autocomplete="new-password"
+          hint="At least 10 characters. Other devices are logged out."
+          :error="passwordForm.fields.value.newPassword"
+          required
+        />
+        <div class="form-actions">
+          <span v-if="passwordSaved" class="muted" role="status">Password changed</span>
+          <button class="btn btn-primary" type="submit" :disabled="passwordForm.busy.value">
+            Change password
+          </button>
+        </div>
+      </form>
+    </div>
   </section>
 </template>
