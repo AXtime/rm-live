@@ -179,6 +179,12 @@ async function notMine() {
           <p class="muted">
             Used the old live.axti.me? <RouterLink to="/clubs/claim">Claim your club</RouterLink>.
           </p>
+          <p class="muted">
+            Don't know this computer?
+            <button class="btn btn-link" type="button" :disabled="busy" @click="notMine">
+              Turn it down
+            </button>
+          </p>
         </template>
       </template>
     </template>
