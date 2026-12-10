@@ -18,7 +18,7 @@ The stack is the same as RM 3 ([SeeTrai/axtimerm](https://github.com/SeeTrai/axt
 | Tests | `node:test` (domain, repos, API against a server on a random port, sockets), Playwright for smoke paths |
 | Tooling | Biome 2, TypeScript 7 `tsc` over JSDoc, SPDX headers, license check, GitHub Actions CI |
 | License | AGPL-3.0-only, like RM 3 (Chris, 2026-12-09): anyone running a changed copy for others must offer its source, so the site links to its source in the footer. Code shared with the iOS app goes in a separate MPL-2.0 repository |
-| Files | Backups and posted reports go through one storage interface: local disk in development, an S3-compatible bucket in production (Cloudflare R2 or AWS S3, decided at L10) |
+| Files | Backups and posted reports go through one storage interface (`server/src/storage/storage.js`, L4b): local disk in development, an S3-compatible bucket in production (Cloudflare R2 or AWS S3, decided at L10), set by `storage`, `storageBucket`, `storageRegion`, `storageEndpoint` (`RMLIVE_STORAGE*`); bucket credentials come from the standard AWS variables, never the config |
 | Email | One mail interface: the development build writes mail to the console and `data/mail/`; production sends through **Amazon SES** (Chris, 2026-12-09) |
 
 **Differences from RM 3.** RM Live is on the internet, not a club's LAN, so the security bar is higher than RM's "keep snoopers and cheaters out" on the points that matter there: hashed club keys, login and ingest rate limits, CSRF protection on cookie-authenticated writes, strict input validation, a Content Security Policy, and no stack traces in responses. It is **online by design**, so RM's offline rule (no outside requests) does not apply, but the web app still bundles its own fonts and icons and uses no CDNs or analytics.
@@ -77,7 +77,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | AU-03 | L1, done (open sign-up, now with email verification) |
 | AU-04 | Dropped (no social login, Q-06) |
 | AU-06, AU-07, AU-08 | Replaced: L3 Bearer keys, L4 legacy `?cloudkey=`, L1 sessions; no master token (SEC-02) |
-| PB-01..08 | L5a: club home with its events and today's (PB-04, PB-05); L5b: platform home, club directory, reports, embed |
+| PB-01..08 | L5a: club home with its events and today's (PB-04, PB-05). L5b done: platform home with today's events in every club (each club's own day, in its time zone), the last week's posted results and the club directory; `/results` lists posted reports (all clubs on the platform, the club's own on its address); `/results/<id>` shows a report in a sandboxed frame. L5c: the embed widget, `/embed` (the club's current event) and `/embed/e/<event>` on a club's address, the only pages any site may frame |
 | PB-09..13 | Dropped (broken, dead or stub); PB-13 error page in L0 |
 | LV-01..18 | L5a done except LV-11 (start stopwatch, only if RM sends starts); LV-17 fixed. Watch list kept in localStorage per event |
 | LV-19, LV-20 | L5a done (Next up and recent finishes) |
@@ -87,7 +87,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | SY-10, SY-13 | Dropped |
 | SY-11 | L8 |
 | SY-12 | L3b done: `GET /api/v1/events` and `/events/<pathId>` on the club's address, results-sheet fields only ([docs/public-api.md](../docs/public-api.md)) |
-| PR-01, PR-02 | L4, viewing in L5, managing in L8 |
+| PR-01, PR-02 | L4b done: `POST /api/results` (multipart, as RM 2.3 sends it) keeps one report per club and RM event, gzipped in file storage, and answers with its permanent address `<club>/results/<id>`; `DELETE /api/result/<id>` deletes only the club's own reports (fixes SEC-05). Viewing in L5b, managing in L8 |
 | BK-01..04 | L6 |
 | BK-05, BK-06 | Dropped |
 | UP-01, UP-02 | L4a done: the version check answers with the version RM 2.3 says it runs (2.3.7 when it doesn't say), so it never offers an upgrade, and notes the club's RM version when the key is valid; the upgrade list is empty |
@@ -132,7 +132,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | SEC-04 | L2 keys hashed and rotatable, L3 Bearer header; L4a keeps `?cloudkey=` for RM 2.3 only, kept out of logs, with a **separate RM 2.3 key** (32 characters, as RM 2.3 requires; made on the club admin page) so the RM 3 key never travels in a URL or over plain HTTP. RM 2.3 sends to `http://live.axti.me`: L10 must serve `/api/olr`, `/api/results`, `/api/backup*`, `/api/version/latest` and `/api/upgrade` over plain HTTP without a redirect |
 | SEC-05 | L2 club from the host or the key only; L3 and L4 validate every upload and keep only listed fields |
 | SEC-06 | L0 (no upload middleware on general routes; uploads only on the routes that take them, into the storage interface) |
-| SEC-07 | L0 strict CSP and Vue's escaping; L5 reports from a separate origin in a sandboxed frame (Q-09); no chat (Q-08) |
+| SEC-07 | L0 strict CSP and Vue's escaping; L5b reports served under a CSP `sandbox` policy (opaque origin: no scripts, forms or cookies) and shown in an `<iframe sandbox>` (Q-09); no chat (Q-08) |
 | SEC-08 | L1 (Origin check on writes, no state-changing GETs) |
 | SEC-09 | L0 (https links, Secure cookies, sessions only after login) |
 | SEC-10 | L3 (read-only streams, rate limits); no chat (Q-08); L4 version check doesn't store what it's sent |

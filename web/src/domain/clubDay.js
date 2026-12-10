@@ -2,7 +2,7 @@
 
 /**
  * Today as YYYY-MM-DD in a club's time zone (the device's when it has none or it's unknown), so
- * every page agrees on which events are today's.
+ * every page agrees with the platform's "Live today" on which events are today's.
  * @param {string} [timeZone]
  * @param {Date} [now]
  */

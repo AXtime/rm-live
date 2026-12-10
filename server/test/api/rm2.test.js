@@ -20,7 +20,7 @@ import { startTestServer } from '../helpers/server.js';
  * @param {string} url
  * @param {string} method
  * @param {string} path
- * @param {{ host?: string, body?: string, type?: string }} [options]
+ * @param {{ host?: string, body?: string | Buffer, type?: string }} [options]
  * @returns {Promise<{ status: number, body: any }>}
  */
 function raw(url, method, path, { host = 'live.axti.test', body, type } = {}) {
@@ -158,7 +158,18 @@ async function setup(/** @type {import('node:test').TestContext} */ t) {
     const list = await club.get('/events');
     return (await club.get(`/events/${list.body.events[0].pathId}`)).body;
   };
-  return { ...server, db, a, legacyKey: legacy.key, olr, club, snapshot };
+  /** Post a report as RM 2.3 does: multipart form fields. @param {Record<string, string>} fields @param {string} [key] */
+  const postReport = async (fields, key = legacy.key) => {
+    const fd = new FormData();
+    for (const [k, value] of Object.entries(fields)) fd.append(k, value);
+    const encoded = new Response(fd);
+    const body = Buffer.from(await encoded.arrayBuffer());
+    return raw(server.url, 'POST', `/api/results?cloudkey=${key}`, {
+      body,
+      type: String(encoded.headers.get('content-type')),
+    });
+  };
+  return { ...server, db, a, legacyKey: legacy.key, olr, club, snapshot, postReport };
 }
 
 test('a whole event from RM 2.3 shows like RM 3’s, with results fields only', async (t) => {
@@ -332,6 +343,114 @@ test('the version check never asks for an upgrade, and the upgrade list is empty
   );
   assert.deepEqual(upgrade.body, { success: true, builds: [] });
   assert.equal((await raw(url, 'GET', '/api/upgrade?os=win32')).status, 401);
+});
+
+const REPORT = {
+  htmlData: '<html><body><h1>Results</h1><p>Ann Example 45.123</p></body></html>',
+  cloudKey: 'ignored',
+  season: '2027',
+  eventNumber: '3',
+  eventName: 'Points 3',
+  eventDateInt: '20270411',
+  eventId: EID,
+};
+
+test('a posted results report is stored once per event and keeps its address', async (t) => {
+  const { db, url, a, postReport, legacyKey, running } = await setup(t);
+  const first = await postReport(REPORT);
+  assert.equal(first.status, 200);
+  assert.equal(first.body.success, true);
+  const m = /^http:\/\/nwr\.axti\.test(?::\d+)?\/results\/([A-Za-z0-9_-]+)$/.exec(first.body.url);
+  assert.ok(m, first.body.url);
+  const id = m[1];
+
+  const again = await postReport({
+    ...REPORT,
+    htmlData: '<html>v2</html>',
+    eventName: 'Points 3 (final)',
+  });
+  assert.equal(again.body.url, first.body.url, 'posting again keeps the address');
+  const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(id);
+  assert.equal(row?.name, 'Points 3 (final)');
+  assert.equal(row?.event_date, '2027-04-11');
+  assert.equal(row?.club_id, a.club.id);
+  const { gunzipSync } = await import('node:zlib');
+  const stored = await running.app.locals.storage.get(String(row?.storage_key));
+  assert.equal(gunzipSync(stored).toString(), '<html>v2</html>');
+
+  assert.equal((await postReport({ ...REPORT, htmlData: '' })).status, 400);
+  assert.equal((await postReport({ ...REPORT, eventId: '../x' })).status, 400);
+  assert.equal((await postReport(REPORT, 'wrong-key-wrong-key')).status, 401);
+
+  // Another club can't delete it; its own club can.
+  const b = addClub(db, 'oreg');
+  const otherKey = newLegacyKey();
+  clubKeysRepo(db).replace({
+    clubId: b.club.id,
+    kind: 'rm2-legacy',
+    keyHash: otherKey.hash,
+    prefix: otherKey.prefix,
+    createdBy: null,
+  });
+  const del = (/** @type {string} */ key, rid = id) =>
+    raw(url, 'DELETE', `/api/result/${rid}?cloudkey=${key}`);
+  assert.equal((await del(otherKey.key)).status, 404);
+  assert.equal((await del('nope-nope-nope')).status, 401);
+  assert.deepEqual((await del(legacyKey)).body, { success: true, message: '' });
+  assert.equal(await running.app.locals.storage.get(String(row?.storage_key)), null);
+  assert.equal((await del(legacyKey)).status, 404);
+});
+
+test('concurrent posts of one report keep one address and one file', async (t) => {
+  const { db, postReport, running } = await setup(t);
+  const posts = await Promise.all(
+    [1, 2, 3, 4].map((n) => postReport({ ...REPORT, htmlData: `<html>v${n}</html>` })),
+  );
+  const urls = new Set(posts.map((p) => p.body.url));
+  assert.equal(urls.size, 1, 'every answer names the one stored report');
+  const rows = db.prepare('SELECT * FROM reports').all();
+  assert.equal(rows.length, 1);
+  assert.ok(posts[0].body.url.endsWith(`/results/${rows[0].id}`));
+  const { readdir } = await import('node:fs/promises');
+  const dir = `${running.config.dataDir}/files/reports/${rows[0].club_id}`;
+  assert.deepEqual(await readdir(dir), [String(rows[0].storage_key).split('/').pop()]);
+});
+
+test('a report is kept when its file can’t be removed', async (t) => {
+  const { db, postReport, legacyKey, url, running } = await setup(t);
+  const first = await postReport(REPORT);
+  const id = first.body.url.split('/').pop();
+  const storage = running.app.locals.storage;
+  const remove = storage.remove;
+  storage.remove = async () => {
+    throw new Error('storage is down');
+  };
+  t.after(() => {
+    storage.remove = remove;
+  });
+  assert.equal((await raw(url, 'DELETE', `/api/result/${id}?cloudkey=${legacyKey}`)).status, 500);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM reports').get()?.n, 1, 'retry can find it');
+  storage.remove = remove;
+  assert.equal((await raw(url, 'DELETE', `/api/result/${id}?cloudkey=${legacyKey}`)).status, 200);
+});
+
+test('a report posted again while it is being deleted is kept', async (t) => {
+  const { db, postReport, legacyKey, url, running } = await setup(t);
+  const id = (await postReport(REPORT)).body.url.split('/').pop();
+  const storage = running.app.locals.storage;
+  const remove = storage.remove;
+  storage.remove = async (/** @type {string} */ key) => {
+    storage.remove = remove;
+    await remove(key);
+    await postReport({ ...REPORT, htmlData: '<html>newer</html>' });
+  };
+  t.after(() => {
+    storage.remove = remove;
+  });
+  assert.equal((await raw(url, 'DELETE', `/api/result/${id}?cloudkey=${legacyKey}`)).status, 409);
+  const row = db.prepare('SELECT storage_key FROM reports WHERE id = ?').get(id);
+  assert.ok(row, 'the newer report is still there');
+  assert.ok(await storage.get(String(row.storage_key)), 'with its file');
 });
 
 test('an RM 2.3 key never works for RM 3’s calls', async (t) => {

@@ -29,6 +29,12 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  * @property {string} sourceUrl Where the source of the running version is published. The
  *   AGPL asks anyone running a changed copy for others to offer its source, so the site links
  *   here; point it at your fork if you change the code.
+ * @property {'disk'|'s3'} storage Where files (posted reports, later backups) are kept: `disk`
+ *   under `<dataDir>/files` (development), or an S3-compatible bucket (production).
+ * @property {string} storageBucket The bucket, for `s3`.
+ * @property {string} storageRegion The bucket's region (`auto` for Cloudflare R2).
+ * @property {string} storageEndpoint The S3 endpoint for a service other than AWS (R2), or ''.
+ *   Credentials come from the standard AWS variables or files, never from this config.
  */
 
 /** Values written to a new config file on first run. The data dir is never stored in the file. */
@@ -44,6 +50,10 @@ export const DEFAULTS = Object.freeze({
   mailFrom: 'RM Live <no-reply@axti.me>',
   sesRegion: 'us-west-2',
   sourceUrl: 'https://github.com/axtime-old/rm-live',
+  storage: 'disk',
+  storageBucket: '',
+  storageRegion: 'us-west-2',
+  storageEndpoint: '',
 });
 
 const PortSchema = v.pipe(
@@ -78,6 +88,22 @@ const FileSchema = v.object({
   sourceUrl: v.optional(
     v.pipe(v.string('must be text'), v.regex(/^https:\/\/\S+$/, 'must be an https:// address')),
   ),
+  storage: v.optional(v.picklist(['disk', 's3'], 'must be disk or s3')),
+  storageBucket: v.optional(
+    v.pipe(
+      v.string('must be text'),
+      v.regex(/^([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])?$/, 'must be a bucket name'),
+    ),
+  ),
+  storageRegion: v.optional(
+    v.pipe(
+      v.string('must be text'),
+      v.regex(/^(auto|[a-z]{2}(-[a-z]+)+-\d)$/, 'must be a region or auto'),
+    ),
+  ),
+  storageEndpoint: v.optional(
+    v.pipe(v.string('must be text'), v.regex(/^(https:\/\/\S+)?$/, 'must be an https:// address')),
+  ),
 });
 
 /** Environment variable for each setting. */
@@ -93,6 +119,10 @@ const ENV_NAMES = {
   mailFrom: 'RMLIVE_MAIL_FROM',
   sesRegion: 'RMLIVE_SES_REGION',
   sourceUrl: 'RMLIVE_SOURCE_URL',
+  storage: 'RMLIVE_STORAGE',
+  storageBucket: 'RMLIVE_STORAGE_BUCKET',
+  storageRegion: 'RMLIVE_STORAGE_REGION',
+  storageEndpoint: 'RMLIVE_STORAGE_ENDPOINT',
 };
 
 /** Thrown for any config problem; the message is written for the person running the server. */
@@ -155,12 +185,16 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
     );
   }
 
-  return /** @type {Config} */ ({
+  const config = /** @type {Config} */ ({
     ...DEFAULTS,
     ...parsedFile.output,
     ...parsedEnv.output,
     dataDir,
   });
+  if (config.storage === 's3' && !config.storageBucket) {
+    throw new ConfigError('storage is s3, so storageBucket (RMLIVE_STORAGE_BUCKET) must be set');
+  }
+  return config;
 }
 
 /**

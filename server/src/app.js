@@ -11,6 +11,8 @@ import { errorBody, HttpError } from './api/errors.js';
 import { eventsRouter } from './api/events.js';
 import { healthRouter } from './api/health.js';
 import { ingestBodyParser, ingestRouter } from './api/ingest.js';
+import { liveRouter } from './api/live.js';
+import { reportsRouter } from './api/reports.js';
 import { rm2Router } from './api/rm2.js';
 import { siteRouter } from './api/site.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
@@ -30,8 +32,8 @@ export const DEFAULT_WEB_DIST = fileURLToPath(new URL('../../web/dist', import.m
 
 // Only our own origin: the web app bundles its own fonts and icons and loads nothing from
 // outside hosts. 'self' covers same-origin WebSocket connections for socket.io, and data: images
-// cover small assets that Vite inlines. Posted RM 2.3 reports are served from a separate origin
-// (chunk L5), never under this policy.
+// cover small assets that Vite inlines. Posted RM 2.3 reports are served under their own
+// sandbox policy instead (api/reports.js), in a sandboxed frame.
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "img-src 'self' data:",
@@ -41,6 +43,16 @@ const CONTENT_SECURITY_POLICY = [
   "form-action 'self'",
   "frame-ancestors 'self'",
 ].join('; ');
+
+// The embed pages on a club's address (/embed, /embed/e/<event>) are made to be framed by the
+// club's own website, which can be anywhere. They are read-only and show only public results,
+// and the session cookie is SameSite=Lax, so a framing site never acts as a signed-in person.
+const EMBED_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replace(
+  "frame-ancestors 'self'",
+  'frame-ancestors *',
+);
+// Exactly the two embed routes (an event address as in api/schemas/events.js), nothing under them.
+const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
 
 /**
  * Build the Express app. It does not listen; `index.js` (or a test) does that.
@@ -60,6 +72,8 @@ const CONTENT_SECURITY_POLICY = [
  * @param {(slug: string) => import('./tenant/host.js').TenantClub | null} [deps.findClub]
  *   Looks a club up by slug. With `db`, the clubs table is used instead.
  * @param {string} [deps.sourceUrl] Where the source is published (linked from every page).
+ * @param {import('./storage/storage.js').Storage} [deps.storage] Where files go; needed for RM 2.3's
+ *   posted reports.
  * @param {string} [deps.webDist] Folder with the built web app.
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
@@ -79,6 +93,7 @@ export function createApp({
   findClub = () => null,
   webDist = DEFAULT_WEB_DIST,
   sourceUrl = DEFAULT_SOURCE_URL,
+  storage,
   mountApi,
 }) {
   const startedAt = clock();
@@ -93,8 +108,10 @@ export function createApp({
   app.locals.hub = hub;
   app.locals.findClub = directory ? directory.find : findClub;
   app.locals.directory = directory;
+  app.locals.storage = storage;
   app.use(securityHeaders);
   app.use(tenantFromHost({ baseDomain, findClub: directory ? directory.find : findClub }));
+  app.use(embedHeaders);
   app.use(compression());
   app.use((req, res, next) => {
     const start = performance.now();
@@ -105,6 +122,15 @@ export function createApp({
     next();
   });
 
+  const port = publicPort ? `:${publicPort}` : '';
+  /** @param {string} path */
+  const platformUrl = (path) => `${publicScheme}://live.${baseDomain}${port}${path}`;
+  /** @type {import('./api/clubs.js').Urls} */
+  const urls = {
+    platform: platformUrl,
+    club: (slug, path) => `${publicScheme}://${slug}.${baseDomain}${port}${path}`,
+    clubHost: (slug) => `${slug}.${baseDomain}`,
+  };
   const api = express.Router();
   const ingestLimit = createRateLimiter({ limit: 600, windowMs: 60 * 1000, clock });
   if (db) api.use(ingestBodyParser({ db, ingestLimit }));
@@ -115,15 +141,6 @@ export function createApp({
   if (db) {
     if (!mailer) throw new Error('createApp needs a mailer with a database');
     const secure = publicScheme === 'https';
-    const port = publicPort ? `:${publicPort}` : '';
-    /** @param {string} path */
-    const platformUrl = (path) => `${publicScheme}://live.${baseDomain}${port}${path}`;
-    /** @type {import('./api/clubs.js').Urls} */
-    const urls = {
-      platform: platformUrl,
-      club: (slug, path) => `${publicScheme}://${slug}.${baseDomain}${port}${path}`,
-      clubHost: (slug) => `${slug}.${baseDomain}`,
-    };
     const day = 24 * 60 * 60 * 1000;
     api.use(requireSameOrigin);
     api.use(loadSession(db, { secure }));
@@ -166,12 +183,14 @@ export function createApp({
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, log }));
     api.use(ingestRouter({ db, urls, ingestLimit, hub }));
     api.use(eventsRouter({ db }));
+    api.use(reportsRouter({ db, storage }));
+    api.use(liveRouter({ db, urls }));
   }
   mountApi?.(api);
   app.use('/api/v1', api);
 
   // RM 2.3's calls, at the paths it uses (L4, D-02).
-  if (db && hub) app.use('/api', rm2Router({ db, ingestLimit, hub, log }));
+  if (db) app.use('/api', rm2Router({ db, ingestLimit, hub, log, storage, urls }));
 
   // Anything else under /api is an unknown endpoint, never the SPA.
   app.use('/api', (_req, _res, next) => {
@@ -257,6 +276,20 @@ function securityHeaders(_req, res, next) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  next();
+}
+
+/**
+ * Once the host is known: a club's embed pages may be framed by any site.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ */
+function embedHeaders(req, res, next) {
+  if (req.tenant?.kind === 'club' && EMBED_PATH.test(req.path)) {
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Content-Security-Policy', EMBED_CONTENT_SECURITY_POLICY);
+  }
   next();
 }
 

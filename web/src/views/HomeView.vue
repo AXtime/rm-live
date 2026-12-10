@@ -1,8 +1,9 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- The home page for whichever site this is: a club's events on its address. The platform's
-     home (today's events from every club, the club list) comes in L5b. -->
+<!-- The home page for whichever site this is: a club's events on its address, and today's
+     events, recent results and the clubs on the platform. -->
 <script setup>
 import ClubEvents from '../components/ClubEvents.vue';
+import PlatformHome from '../components/PlatformHome.vue';
 import { useSiteStore } from '../stores/site.js';
 
 const site = useSiteStore();
@@ -25,7 +26,7 @@ const site = useSiteStore();
     <template v-else>
       <h1>RM Live</h1>
       <p>Live autocross results from clubs using AXti.me RM.</p>
-      <p class="muted">The new RM Live is being built. Today's events and the club list come soon.</p>
+      <PlatformHome />
     </template>
   </section>
 </template>

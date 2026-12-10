@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+/**
+ * A posted results report. The HTML is in file storage.
+ * @typedef {object} Report
+ * @property {string} id
+ * @property {number} clubId
+ * @property {string} rmEventId
+ * @property {string} name
+ * @property {string} season
+ * @property {number} eventNumber
+ * @property {string} eventDate YYYY-MM-DD or ''.
+ * @property {string} storageKey
+ * @property {number} size
+ * @property {number} createdAt
+ * @property {number} updatedAt
+ */
+
+const COLUMNS = `id, club_id, rm_event_id, name, season, event_number, event_date, storage_key, size,
+  created_at, updated_at`;
+
+/** @param {Record<string, any>} row @returns {Report} */
+function toReport(row) {
+  return {
+    id: String(row.id),
+    clubId: Number(row.club_id),
+    rmEventId: String(row.rm_event_id),
+    name: String(row.name),
+    season: String(row.season),
+    eventNumber: Number(row.event_number),
+    eventDate: String(row.event_date),
+    storageKey: String(row.storage_key),
+    size: Number(row.size),
+    createdAt: Number(row.created_at),
+    updatedAt: Number(row.updated_at),
+  };
+}
+
+/** @param {import('../sqlite.js').Db} db */
+export function reportsRepo(db) {
+  return {
+    /** @param {number} clubId @param {string} rmEventId @returns {Report | null} */
+    forEvent(clubId, rmEventId) {
+      const row = db
+        .prepare(`SELECT ${COLUMNS} FROM reports WHERE club_id = ? AND rm_event_id = ?`)
+        .get(clubId, rmEventId);
+      return row ? toReport(row) : null;
+    },
+
+    /** One of the club's reports. @param {number} clubId @param {string} id @returns {Report | null} */
+    get(clubId, id) {
+      const row = db
+        .prepare(`SELECT ${COLUMNS} FROM reports WHERE club_id = ? AND id = ?`)
+        .get(clubId, id);
+      return row ? toReport(row) : null;
+    },
+
+    /**
+     * Add a report, or update the club's report for the same RM event (keeping its id).
+     * @param {Omit<Report, 'createdAt' | 'updatedAt'>} r
+     * @returns {Report}
+     */
+    save(r) {
+      const now = db.clock();
+      db.prepare(
+        `INSERT INTO reports (id, club_id, rm_event_id, name, season, event_number, event_date,
+           storage_key, size, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (club_id, rm_event_id) DO UPDATE SET name = excluded.name,
+           season = excluded.season, event_number = excluded.event_number,
+           event_date = excluded.event_date, storage_key = excluded.storage_key,
+           size = excluded.size, updated_at = excluded.updated_at`,
+      ).run(
+        r.id,
+        r.clubId,
+        r.rmEventId,
+        r.name,
+        r.season,
+        r.eventNumber,
+        r.eventDate,
+        r.storageKey,
+        r.size,
+        now,
+        now,
+      );
+      return /** @type {Report} */ (this.forEvent(r.clubId, r.rmEventId));
+    },
+
+    /**
+     * The club's reports, newest first.
+     * @param {number} clubId
+     * @param {number} limit
+     * @returns {Report[]}
+     */
+    listForClub(clubId, limit) {
+      return db
+        .prepare(
+          `SELECT ${COLUMNS} FROM reports WHERE club_id = ?
+           ORDER BY updated_at DESC, id LIMIT ?`,
+        )
+        .all(clubId, limit)
+        .map(toReport);
+    },
+
+    /**
+     * Reports of active clubs posted since a time, newest first, with their club.
+     * @param {number} since Epoch ms.
+     * @param {number} limit
+     * @returns {(Report & { clubSlug: string, clubName: string })[]}
+     */
+    recent(since, limit) {
+      return db
+        .prepare(
+          `SELECT ${COLUMNS.split(',')
+            .map((c) => `r.${c.trim()}`)
+            .join(', ')}, c.slug AS club_slug, c.name AS club_name
+           FROM reports r JOIN clubs c ON c.id = r.club_id
+           WHERE c.status = 'active' AND r.updated_at >= ?
+           ORDER BY r.updated_at DESC, r.id LIMIT ?`,
+        )
+        .all(since, limit)
+        .map((row) => ({
+          ...toReport(row),
+          clubSlug: String(row.club_slug),
+          clubName: String(row.club_name),
+        }));
+    },
+
+    /**
+     * Delete a report only while it still points at `storageKey`.
+     * @param {number} clubId @param {string} id @param {string} storageKey
+     * @returns {boolean} Whether it was deleted.
+     */
+    removeIfFile(clubId, id, storageKey) {
+      return (
+        db
+          .prepare('DELETE FROM reports WHERE club_id = ? AND id = ? AND storage_key = ?')
+          .run(clubId, id, storageKey).changes > 0
+      );
+    },
+
+    /** @param {number} clubId @param {string} id @returns {boolean} Whether it existed. */
+    remove(clubId, id) {
+      return (
+        db.prepare('DELETE FROM reports WHERE club_id = ? AND id = ?').run(clubId, id).changes > 0
+      );
+    },
+  };
+}

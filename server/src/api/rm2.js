@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { unzipSync } from 'node:zlib';
+import { randomBytes } from 'node:crypto';
+import { gzipSync, unzipSync } from 'node:zlib';
 import express from 'express';
 import * as v from 'valibot';
 import { hashClubKey } from '../clubs/keys.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { clubsRepo } from '../db/repos/clubs.js';
+import { reportsRepo } from '../db/repos/reports.js';
 import { applyRm2, LegacyIdSchema, PAYLOADS, RM2_TYPES } from '../ingest/rm2.js';
 import { HttpError } from './errors.js';
 import { MAX_JSON_BYTES, MAX_WIRE_BYTES, readBody } from './ingest.js';
@@ -13,6 +15,8 @@ import { MAX_JSON_BYTES, MAX_WIRE_BYTES, readBody } from './ingest.js';
 // - POST /api/olr?cloudkey=…           live results (SY-01..07)
 // - POST /api/version/latest           version check on start (UP-01; no key)
 // - GET  /api/upgrade?cloudkey=…       upgrade list (UP-02)
+// - POST /api/results?cloudkey=…       post the event's HTML results report (PR-01)
+// - DELETE /api/result/<id>?cloudkey=… delete one of the club's reports (PR-02)
 // RM 2.3 reads `{ success, message }` answers, so errors here take that shape, not the API's.
 // The key is in the query string because that's what RM 2.3 sends; `logPath` keeps query
 // strings out of the logs. Only RM 2.3 keys (kind rm2-legacy) work here, never RM 3 keys.
@@ -21,6 +25,31 @@ import { MAX_JSON_BYTES, MAX_WIRE_BYTES, readBody } from './ingest.js';
 export const RM2_LATEST = '2.3.7';
 
 const LEGACY_KEY = /^[A-Za-z0-9_-]{8,64}$/;
+
+/** Most bytes a posted report may take on the wire. */
+export const MAX_REPORT_BYTES = 10 * 1024 * 1024;
+
+const REPORT_ID = /^[A-Za-z0-9_-]{6,20}$/;
+
+const optionalText = (/** @type {number} */ max) =>
+  v.optional(v.pipe(v.string(), v.trim(), v.maxLength(max)), '');
+
+/** The fields RM 2.3 posts with a report. */
+const ReportSchema = v.object({
+  eventId: LegacyIdSchema,
+  htmlData: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_REPORT_BYTES)),
+  eventName: optionalText(200),
+  season: optionalText(50),
+  eventNumber: v.optional(
+    v.pipe(
+      v.string(),
+      v.regex(/^\d{0,6}$/),
+      v.transform((n) => Number(n || 0)),
+    ),
+    '0',
+  ),
+  eventDateInt: v.optional(v.pipe(v.string(), v.regex(/^(\d{8})?$/)), ''),
+});
 
 /**
  * The club whose RM 2.3 key the request carries in `?cloudkey=`. Throws 404 off the platform
@@ -71,6 +100,20 @@ async function readForm(req, max) {
       throw new HttpError('validation', 'The body is not valid JSON');
     }
   }
+  if (type === 'multipart/form-data') {
+    // RM 2.3 posts reports as multipart; the web platform's parser reads it.
+    try {
+      const data = await new Response(raw, {
+        headers: { 'content-type': String(req.headers['content-type']) },
+      }).formData();
+      /** @type {Map<string, string>} */
+      const fields = new Map();
+      for (const [k, value] of data) if (typeof value === 'string') fields.set(k, value);
+      return fields;
+    } catch {
+      throw new HttpError('validation', 'The form could not be read');
+    }
+  }
   if (type !== 'application/x-www-form-urlencoded') {
     throw new HttpError('validation', 'Send a form', { status: 415 });
   }
@@ -95,9 +138,11 @@ function legacyErrors(err, _req, res, next) {
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.ingestLimit
  * @param {import('../realtime/hub.js').Hub} deps.hub
  * @param {import('../log.js').Logger} [deps.log]
+ * @param {import('../storage/storage.js').Storage} [deps.storage] For posted reports.
+ * @param {import('./clubs.js').Urls} deps.urls
  * @returns {import('express').Router}
  */
-export function rm2Router({ db, ingestLimit, hub, log }) {
+export function rm2Router({ db, ingestLimit, hub, log, storage, urls }) {
   const router = express.Router();
 
   router.post('/olr', async (req, res) => {
@@ -173,6 +218,72 @@ export function rm2Router({ db, ingestLimit, hub, log }) {
   router.get('/upgrade', (req, res) => {
     legacyClub(db, ingestLimit, req, res);
     res.json({ success: true, builds: [] });
+  });
+
+  // PR-01: one report per club and RM event; posting it again replaces the HTML and keeps the
+  // address. The HTML is kept gzipped in file storage and shown from L5b, in a sandboxed frame.
+  router.post('/results', async (req, res) => {
+    const { club, keyId } = legacyClub(db, ingestLimit, req, res);
+    if (!storage) throw new HttpError('internal', 'Reports are not set up on this server');
+    const form = await readForm(req, MAX_REPORT_BYTES);
+    const parsed = v.safeParse(ReportSchema, Object.fromEntries(form));
+    if (!parsed.success) throw new HttpError('validation', 'The results report could not be read.');
+    const r = parsed.output;
+    const reports = reportsRepo(db);
+    // Each post writes its own file, then the row is pointed at it in one step. Posts of the same
+    // event that overlap all land on one row (the first one's id), and each replaced file is
+    // removed, so no file is left untracked and every answer names the stored report.
+    const storageKey = `reports/${club.id}/${randomBytes(12).toString('base64url')}.html.gz`;
+    const html = Buffer.from(r.htmlData, 'utf8');
+    await storage.put(storageKey, gzipSync(html), { contentType: 'application/gzip' });
+    let saved;
+    let replaced;
+    try {
+      ({ saved, replaced } = db.transaction(() => {
+        const before = reports.forEvent(club.id, r.eventId);
+        const row = reports.save({
+          id: before?.id ?? randomBytes(9).toString('base64url'),
+          clubId: club.id,
+          rmEventId: r.eventId,
+          name: r.eventName,
+          season: r.season,
+          eventNumber: r.eventNumber,
+          eventDate: r.eventDateInt
+            ? `${r.eventDateInt.slice(0, 4)}-${r.eventDateInt.slice(4, 6)}-${r.eventDateInt.slice(6, 8)}`
+            : '',
+          storageKey,
+          size: html.length,
+        });
+        clubKeysRepo(db).touch(keyId);
+        return { saved: row, replaced: before?.storageKey };
+      }));
+    } catch (err) {
+      await storage.remove(storageKey).catch(() => {});
+      throw err;
+    }
+    if (replaced && replaced !== storageKey) {
+      await storage.remove(replaced).catch((/** @type {unknown} */ e) => {
+        log?.warn('Could not remove a replaced report file', { key: replaced, error: String(e) });
+      });
+    }
+    const id = saved.id;
+    res.json({ success: true, message: '', url: urls.club(club.slug, `/results/${id}`) });
+  });
+
+  // PR-02: only the club's own reports (the old server let any club delete any report).
+  router.delete('/result/:id', async (req, res) => {
+    const { club } = legacyClub(db, ingestLimit, req, res);
+    const reports = reportsRepo(db);
+    const report = REPORT_ID.test(req.params.id) ? reports.get(club.id, req.params.id) : null;
+    if (!report) throw new HttpError('not_found', 'No such results report.');
+    if (!storage) throw new HttpError('internal', 'Reports are not set up on this server');
+    // The file first: if that fails, the row stays so a retry can finish the job.
+    await storage.remove(report.storageKey);
+    // A post of the same event while the file was being removed replaced it: keep that one.
+    if (!reports.removeIfFile(club.id, report.id, report.storageKey)) {
+      throw new HttpError('conflict', 'The report was posted again while it was being deleted.');
+    }
+    res.json({ success: true, message: '' });
   });
 
   router.use(legacyErrors);

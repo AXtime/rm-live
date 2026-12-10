@@ -35,3 +35,14 @@ Connect on the club's own address; any other host is refused with `not_found`. S
 4. A snapshot whose `seq` is below the highest `seq` you've seen (from an update or a join) is already out of date: load again. A join answered `not_found` means the event was removed.
 
 The car queue is the runs with `status: 'Q'`, in run order.
+
+## Posted results reports (club address)
+- `GET /api/v1/reports?limit=` lists the club's posted results reports, newest first: `{ reports: [{ id, name, season, eventNumber, eventDate, postedAt }] }`.
+- `GET /api/v1/reports/<id>` returns one: `{ report }`.
+- `GET /api/v1/reports/<id>/html` returns the HTML exactly as RM made it, under `Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'`. Show it in an `<iframe sandbox>`.
+
+## Platform lists (live.axti.me)
+- `GET /api/v1/live/today` lists events live today in every active club, today being each club's own day in its time zone: `{ events: [{ club: { slug, name }, name, seasonName, eventNumber, locationName, date, url }] }`.
+- `GET /api/v1/live/results` lists the latest 20 posted reports from every active club. With `?days=7&limit=5` it lists the last week's 5. Each has `club` and `url`.
+- `GET /api/v1/live/clubs` lists the active clubs: `{ clubs: [{ slug, name, shortName, url }] }`.
+
