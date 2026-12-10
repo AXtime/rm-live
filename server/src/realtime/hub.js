@@ -9,6 +9,9 @@ import { EventEmitter } from 'node:events';
  * @property {(eventId: number, update: import('../ingest/apply.js').Update) => void} publish
  * @property {(listener: (eventId: number, update: import('../ingest/apply.js').Update) => void) => () => void} subscribe
  *   Returns a function that unsubscribes.
+ * @property {(clubId: number) => void} clubGone A club was suspended, merged away or deleted
+ *   (L9): its viewers are let go.
+ * @property {(listener: (clubId: number) => void) => () => void} onClubGone
  */
 
 /** @returns {Hub} */
@@ -22,6 +25,13 @@ export function createHub() {
     subscribe(listener) {
       emitter.on('update', listener);
       return () => emitter.off('update', listener);
+    },
+    clubGone(clubId) {
+      emitter.emit('club-gone', clubId);
+    },
+    onClubGone(listener) {
+      emitter.on('club-gone', listener);
+      return () => emitter.off('club-gone', listener);
     },
   };
 }

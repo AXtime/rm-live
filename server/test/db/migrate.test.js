@@ -44,6 +44,7 @@ test('the real migrations apply to an empty database, once', (t) => {
     'event_legacy_ids',
     'event_rows',
     'events',
+    'file_removals',
     'invitations',
     'login_handoffs',
     'memberships',

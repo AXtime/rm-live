@@ -8,13 +8,15 @@ import { sessionStore } from '../auth/sessions.js';
 import { giveOldBackups } from '../backups/oldBackups.js';
 import { approvalsRepo } from '../db/repos/approvals.js';
 import { auditRepo } from '../db/repos/audit.js';
-import { clubFiles, mergeClubs } from '../db/repos/clubMerge.js';
+import { clubFiles, forgetClaimedOldBackups, mergeClubs } from '../db/repos/clubMerge.js';
 import { clubsRepo } from '../db/repos/clubs.js';
+import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
 import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
 import * as templates from '../mail/templates.js';
+import { removePendingFiles } from '../storage/removals.js';
 import { HttpError } from './errors.js';
 import { TokenSchema } from './schemas/auth.js';
 import { DecisionSchema, IdParamSchema, SlugSchema } from './schemas/clubs.js';
@@ -76,9 +78,10 @@ const UnsubscribeSchema = v.object({ token: TokenSchema });
  * @param {import('../storage/storage.js').Storage | null} [deps.storage] To remove a deleted
  *   club's files.
  * @param {import('../log.js').Logger} deps.log
+ * @param {import('../realtime/hub.js').Hub} deps.hub
  * @returns {import('express').Router}
  */
-export function siteAdminRouter({ db, mailer, urls, directory, storage = null, log }) {
+export function siteAdminRouter({ db, mailer, urls, directory, storage = null, log, hub }) {
   const router = Router();
   const approvals = approvalsRepo(db);
   const clubs = clubsRepo(db);
@@ -190,12 +193,8 @@ export function siteAdminRouter({ db, mailer, urls, directory, storage = null, l
     return club;
   }
 
-  /** @param {string[]} keys */
-  async function removeFiles(keys) {
-    for (const key of keys) {
-      await storage?.remove(key).catch((err) => log.warn('File not removed', { err, key }));
-    }
-  }
+  /** Remove the files queued for removal; any storage won't remove are tried again later. */
+  const removeFiles = () => removePendingFiles({ db, storage, log });
 
   /** @param {number} clubId @param {string} clubName @param {string} what */
   async function tellAdmins(clubId, clubName, what) {
@@ -237,6 +236,7 @@ export function siteAdminRouter({ db, mailer, urls, directory, storage = null, l
     });
     if (club) {
       directory.refresh();
+      if (status === 'suspended') hub.clubGone(club.id);
       log.info(`Club ${status}`, { slug });
       await tellAdmins(
         club.id,
@@ -284,10 +284,12 @@ export function siteAdminRouter({ db, mailer, urls, directory, storage = null, l
         },
         ip: req.ip,
       });
+      fileRemovalsRepo(db).add(result.dropFiles);
       return { from, kept, result };
     });
     directory.refresh();
-    await removeFiles(result.dropFiles);
+    hub.clubGone(from.id);
+    await removeFiles();
     log.info('Clubs merged', { from: from.slug, into: kept.slug });
     await tellAdmins(
       kept.id,
@@ -309,12 +311,13 @@ export function siteAdminRouter({ db, mailer, urls, directory, storage = null, l
         fields: { confirm: 'Type the club’s address to delete it' },
       });
     }
-    const files = db.transaction(() => {
+    const gone = db.transaction(() => {
       const club = clubBySlug(slug);
       if (club.status !== 'suspended') {
         throw new HttpError('conflict', 'Suspend the club before deleting it');
       }
-      const files = clubFiles(db, club.id);
+      fileRemovalsRepo(db).add(clubFiles(db, club.id));
+      forgetClaimedOldBackups(db, club.id);
       clubs.remove(club.id);
       audit.add({
         clubId: null,
@@ -323,10 +326,11 @@ export function siteAdminRouter({ db, mailer, urls, directory, storage = null, l
         detail: { name: club.name, slug: club.slug },
         ip: req.ip,
       });
-      return files;
+      return club;
     });
     directory.refresh();
-    await removeFiles(files);
+    hub.clubGone(gone.id);
+    await removeFiles();
     log.info('Club deleted', { slug });
     res.status(204).end();
   });

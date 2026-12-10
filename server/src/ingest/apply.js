@@ -69,9 +69,13 @@ export function applyIngest(db, clubId, body) {
         });
       } else if (event.epoch !== body.epoch) {
         events.restart(event.id, body.epoch);
-      } else if (snapshotId < event.maxMark || snapshotId === events.snapshotMark(event.id)) {
+      } else if (
+        snapshotId < event.maxMark ||
+        (snapshotId === events.snapshotMark(event.id) && !event.resyncRequested)
+      ) {
         // An older snapshot that arrived late (newer changes already came), or a retry of the
-        // snapshot already applied: nothing changes, so viewers aren't told to reload.
+        // snapshot already applied: nothing changes, so viewers aren't told to reload. A retry
+        // that answers a club's resync request is applied, which ends the wait.
         outcomes.push({
           liveId: sent.liveId,
           pathId: event.pathId,

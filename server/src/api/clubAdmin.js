@@ -92,7 +92,8 @@ export function clubAdminRouter({ db, storage, hub, mailer, urls, directory, log
           },
           others,
         );
-        if (match.kind !== 'none') {
+        // A site admin may give a club a name that needs approval: they are the approval.
+        if (match.kind !== 'none' && !(match.club === null && auth.user.isSiteAdmin)) {
           const message = match.club
             ? `That looks too much like ${match.club.name} (${match.reason}). Ask the site admin if this club really should have it.`
             : 'Names like this one need the site admin’s approval. Please ask them to change it.';

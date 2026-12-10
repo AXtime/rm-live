@@ -103,8 +103,20 @@ export function mergeClubs(db, fromId, intoId) {
  * @returns {string[]}
  */
 export function clubFiles(db, clubId) {
-  return [
+  const keys = [
     ...db.prepare('SELECT storage_key FROM reports WHERE club_id = ?').all(clubId),
     ...db.prepare('SELECT storage_key FROM backups WHERE club_id = ?').all(clubId),
+    // Old backups it claimed whose file name it already had: they are on no backup row.
+    ...db.prepare('SELECT storage_key FROM old_backups WHERE claimed_club_id = ?').all(clubId),
   ].map((r) => String(r.storage_key));
+  return [...new Set(keys)];
+}
+
+/**
+ * Forget the old site's backups a club claimed, when the club is deleted with its files.
+ * @param {import('../sqlite.js').Db} db
+ * @param {number} clubId
+ */
+export function forgetClaimedOldBackups(db, clubId) {
+  db.prepare('DELETE FROM old_backups WHERE claimed_club_id = ?').run(clubId);
 }

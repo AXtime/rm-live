@@ -2,10 +2,15 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { io as connect } from 'socket.io-client';
 import { auditRepo } from '../../src/db/repos/audit.js';
 import { clubsRepo } from '../../src/db/repos/clubs.js';
+import { fileRemovalsRepo } from '../../src/db/repos/fileRemovals.js';
 import { membershipsRepo } from '../../src/db/repos/memberships.js';
+import { oldBackupsRepo } from '../../src/db/repos/oldBackups.js';
+import { reportsRepo } from '../../src/db/repos/reports.js';
 import { usersRepo } from '../../src/db/repos/users.js';
+import { removePendingFiles } from '../../src/storage/removals.js';
 import { apiClient } from '../helpers/client.js';
 import { addClub, EVENT, rm } from '../helpers/rm.js';
 import { startTestServer, tokenFromMail } from '../helpers/server.js';
@@ -201,4 +206,73 @@ test('announcements reach every club’s Admins once, each with a link that stop
   assert.equal(sent.at(-1)?.to, 'pat@example.com');
   // Pressing the link again is harmless.
   assert.equal((await anyone.post('/unsubscribe', { token })).status, 200);
+});
+
+test('a suspended club’s viewers are let go', async (t) => {
+  const { url, boss } = await setup(t);
+  const socket = connect(url, {
+    transports: ['websocket'],
+    extraHeaders: { host: 'nwr.axti.test' },
+    reconnection: false,
+    forceNew: true,
+  });
+  t.after(() => socket.close());
+  await new Promise((resolve) => socket.on('connect', () => resolve(null)));
+  const gone = new Promise((resolve) => socket.on('disconnect', (reason) => resolve(reason)));
+  await boss.patch('/admin/clubs/nwr', { status: 'suspended' });
+  assert.equal(await gone, 'io server disconnect');
+});
+
+test('a file storage would not remove stays queued and is removed later', async (t) => {
+  const { db, boss, nwr, running } = await setup(t);
+  const storage = running.app.locals.storage;
+  await storage.put('reports/test.html.gz', Buffer.from('x'), { contentType: 'application/gzip' });
+  reportsRepo(db).save({
+    id: 'report0001',
+    clubId: nwr.club.id,
+    rmEventId: 'e1',
+    name: 'Event 1',
+    season: '2027',
+    eventNumber: 1,
+    eventDate: '2027-04-11',
+    storageKey: 'reports/test.html.gz',
+    size: 1,
+  });
+  // An old backup it claimed with a file name it already had: on no backup row, still its file.
+  oldBackupsRepo(db).insert({
+    id: 'oldbk0001',
+    keyHash: 'f'.repeat(64),
+    oldClubId: 'a'.repeat(24),
+    clubName: 'Test',
+    label: 'season',
+    fileName: 'axtime-backup_season_20270411-1200.zip',
+    size: 1,
+    sha256: 'e'.repeat(64),
+    storageKey: 'old-backups/test.zip.rmlb',
+    madeAt: 0,
+  });
+  oldBackupsRepo(db).markClaimed('oldbk0001', nwr.club.id);
+  await boss.patch('/admin/clubs/nwr', { status: 'suspended' });
+  const remove = storage.remove;
+  storage.remove = async () => {
+    throw new Error('storage is down');
+  };
+  t.after(() => {
+    storage.remove = remove;
+  });
+  assert.equal((await boss.del('/admin/clubs/nwr', { confirm: 'nwr' })).status, 204);
+  assert.deepEqual(fileRemovalsRepo(db).pending(10).sort(), [
+    'old-backups/test.zip.rmlb',
+    'reports/test.html.gz',
+  ]);
+  assert.notEqual(await storage.get('reports/test.html.gz'), null);
+
+  storage.remove = remove;
+  const log = { warn() {} };
+  assert.deepEqual(await removePendingFiles({ db, storage, log: /** @type {any} */ (log) }), {
+    removed: 2,
+    failed: 0,
+  });
+  assert.deepEqual(fileRemovalsRepo(db).pending(10), []);
+  assert.equal(await storage.get('reports/test.html.gz'), null);
 });
