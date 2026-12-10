@@ -21,7 +21,7 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  * @property {'http'|'https'} publicScheme How browsers reach the site; `https` also makes the
  *   session cookie Secure.
  * @property {number} publicPort The port in links sent by email; 0 for the scheme's default
- *   (production), 5173 under `npm run dev`.
+ *   (production), the web port (5180) under `npm run dev`.
  * @property {'log'|'ses'} mailTransport `log` writes mail to `<dataDir>/mail/` (development);
  *   `ses` sends through Amazon SES (production).
  * @property {string} mailFrom The From address.

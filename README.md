@@ -9,4 +9,30 @@ The site is being rebuilt from the 2015 version. Start with:
 - [conversion/sync-protocol.md](conversion/sync-protocol.md): the API that RM 3 uses
 - [conversion/feature-parity.md](conversion/feature-parity.md): every legacy feature, with IDs
 
+## Running it on your machine
+
+You need Node 24.
+
+```bash
+npm ci
+npm run dev
+```
+
+Run `npm run dev` from the repo root. It starts both halves together, and Ctrl+C stops both:
+
+- the API server on port 3000, restarting when server code changes;
+- the pages (Vite) on port 5180, which forward `/api` and live updates to the API server.
+
+Open `http://live.localhost:5180` for the platform. A club is at `http://<slug>.localhost:5180`, after you register it on the platform. Browsers send `*.localhost` to your own machine, so no hosts file is needed.
+
+If a port is taken, choose others:
+
+```bash
+RMLIVE_WEB_PORT=5190 RMLIVE_PORT=3010 npm run dev
+```
+
+Vite allows one dev server per checkout, so stop any other `npm run dev` here first. Running `npm run dev` inside `web/` on its own starts only the pages, so every API call fails until the API server is running too. Emails in development are written to `data/mail/` instead of being sent.
+
+`npm test` runs the tests and `npm run check` runs everything CI runs. [AGENTS.md](AGENTS.md) has the rest of the commands and settings.
+
 License: [AGPL-3.0-only](LICENSE). If you run a changed copy of RM Live for others, the license asks you to offer them its source. Contributions need a DCO sign-off: see [CONTRIBUTING.md](CONTRIBUTING.md).

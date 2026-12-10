@@ -9,10 +9,14 @@ import { defineConfig } from 'vite';
 const target =
   process.env.RMLIVE_DEV_PROXY_TARGET || `http://localhost:${process.env.RMLIVE_PORT || '3000'}`;
 
+// 5180 rather than Vite's usual 5173, which other projects' dev servers tend to hold.
+// RMLIVE_WEB_PORT picks another; scripts/dev.js passes it in.
+export const WEB_PORT = Number(process.env.RMLIVE_WEB_PORT || 5180);
+
 export default defineConfig({
   plugins: [vue()],
   server: {
-    port: 5173,
+    port: WEB_PORT,
     strictPort: true,
     // live.localhost and every club's <slug>.localhost.
     allowedHosts: ['.localhost'],

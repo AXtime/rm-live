@@ -24,12 +24,14 @@ function main() {
     readFileSync(new URL('../web/package.json', import.meta.url), 'utf8'),
   );
 
+  // The pages' port (Vite). Links in emails point there, where the pages are.
+  const webPort = process.env.RMLIVE_WEB_PORT || '5180';
   /** @type {NodeJS.ProcessEnv} */
-  // Links in emails point at the Vite dev server, where the pages are.
   const env = {
     ...process.env,
     RMLIVE_DEV: '1',
-    RMLIVE_PUBLIC_PORT: process.env.RMLIVE_PUBLIC_PORT ?? '5173',
+    RMLIVE_WEB_PORT: webPort,
+    RMLIVE_PUBLIC_PORT: process.env.RMLIVE_PUBLIC_PORT ?? webPort,
   };
   try {
     const target = proxyTarget(loadConfig());
@@ -80,6 +82,9 @@ function main() {
     children.push(child);
   }
 
+  console.log(
+    `[dev] Open http://live.localhost:${webPort} (a club: http://<slug>.localhost:${webPort}). The API server runs on ${env.RMLIVE_DEV_PROXY_TARGET ?? 'its configured port'} behind it.`,
+  );
   process.on('SIGINT', () => stopAll(0));
   process.on('SIGTERM', () => stopAll(0));
 }
