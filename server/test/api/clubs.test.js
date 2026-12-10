@@ -108,6 +108,7 @@ test('a registered club is live on its subdomain at once, with a key shown once'
       slug: 'nwr',
       name: CLUB.name,
       status: 'active',
+      unclaimed: false,
       role: 'admin',
       url: 'http://nwr.axti.test/',
     },

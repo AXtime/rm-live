@@ -19,6 +19,9 @@
 const COLUMNS = `id, club_id, rm_event_id, name, season, event_number, event_date, storage_key, size,
   created_at, updated_at`;
 
+/** Not from the old site, unless its club chose to show that (L11). */
+const PUBLIC = `(imported = 0 OR club_id IN (SELECT id FROM clubs WHERE old_results_shown = 1))`;
+
 /** @param {Record<string, any>} row @returns {Report} */
 function toReport(row) {
   return {
@@ -87,6 +90,34 @@ export function reportsRepo(db) {
     },
 
     /**
+     * One of the club's reports, if the public may see it (L11: not from the old site unless
+     * the club chose to show that).
+     * @param {number} clubId @param {string} id @returns {Report | null}
+     */
+    getPublic(clubId, id) {
+      const row = db
+        .prepare(`SELECT ${COLUMNS} FROM reports WHERE club_id = ? AND id = ? AND ${PUBLIC}`)
+        .get(clubId, id);
+      return row ? toReport(row) : null;
+    },
+
+    /**
+     * The club's reports the public may see, newest first.
+     * @param {number} clubId
+     * @param {number} limit
+     * @returns {Report[]}
+     */
+    listPublic(clubId, limit) {
+      return db
+        .prepare(
+          `SELECT ${COLUMNS} FROM reports WHERE club_id = ? AND ${PUBLIC}
+           ORDER BY updated_at DESC, id LIMIT ?`,
+        )
+        .all(clubId, limit)
+        .map(toReport);
+    },
+
+    /**
      * The club's reports, newest first.
      * @param {number} clubId
      * @param {number} limit
@@ -115,7 +146,8 @@ export function reportsRepo(db) {
             .map((c) => `r.${c.trim()}`)
             .join(', ')}, c.slug AS club_slug, c.name AS club_name
            FROM reports r JOIN clubs c ON c.id = r.club_id
-           WHERE c.status = 'active' AND r.updated_at >= ?
+           WHERE c.status = 'active' AND (r.imported = 0 OR c.old_results_shown = 1)
+             AND r.updated_at >= ?
            ORDER BY r.updated_at DESC, r.id LIMIT ?`,
         )
         .all(since, limit)

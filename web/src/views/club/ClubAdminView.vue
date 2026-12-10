@@ -23,6 +23,7 @@ import ClubEventsAdmin from '../../components/ClubEventsAdmin.vue';
 import ClubReportsAdmin from '../../components/ClubReportsAdmin.vue';
 import FormField from '../../components/FormField.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
+import OldResults from '../../components/OldResults.vue';
 import PageHeader from '../../components/PageHeader.vue';
 import RmSetup from '../../components/RmSetup.vue';
 import { useForm } from '../../composables/useForm.js';
@@ -46,6 +47,9 @@ const ACTIONS = {
   'report.deleted': 'deleted the posted results for',
   'backup.claimed': 'brought over the backups from the old site',
   'backup.assigned': 'gave the club backups from the old site',
+  'club.claimed': 'claimed the club from the old site',
+  'old_results.shown': 'showed the results from the old site',
+  'old_results.hidden': 'hid the results from the old site',
   'invitation.sent': 'invited',
   'invitation.withdrawn': 'withdrew the invitation for',
   'person.joined': 'joined',
@@ -320,6 +324,8 @@ function describe(e) {
           {{ rm2Info ? 'Make a new RM 2.3 key' : 'Make an RM 2.3 key' }}
         </button>
       </section>
+
+      <OldResults v-if="isAdmin" />
 
       <ClubBackups :is-admin="isAdmin" @claimed="onClaimed" />
 

@@ -52,6 +52,7 @@ web/src/       api/ stores/ layouts/ views/ components/ styles/
 | Type check | `npm run typecheck` |
 | Everything CI runs | `npm run check` |
 | Build and run | `npm run build && npm start` (`http://live.localhost:3000`) |
+| Import the old site's database (a `mongodump` folder) | `npm run import:old-site -- <folder> [--dry-run]` (holds real accounts and keys: never commit or quote it) |
 | Import the old site's RM 2.3 backups | `npm run import:old-backups -- <folder> [--dry-run]` (a copy of the old bucket; same settings as the server) |
 | Database copy, restore, first site admin | `npm run db -- backup`, `npm run db -- fetch <YYYY-MM-DD> <file>`, `npm run db -- site-admin <email>` (production: [docs/deploy.md](docs/deploy.md)) |
 | Load test | `node scripts/load-test.js [--clubs 10] [--viewers 50] [--seconds 60]` |

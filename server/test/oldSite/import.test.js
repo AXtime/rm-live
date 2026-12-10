@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { request } from 'node:http';
+import path from 'node:path';
+import { test } from 'node:test';
+import { deflateSync } from 'node:zlib';
+import { clubsRepo } from '../../src/db/repos/clubs.js';
+import { usersRepo } from '../../src/db/repos/users.js';
+import { importOldSite } from '../../src/oldSite/import.js';
+import { writeBson } from '../helpers/bson.js';
+import { apiClient } from '../helpers/client.js';
+import { addClub } from '../helpers/rm.js';
+import { startTestServer, tokenFromMail } from '../helpers/server.js';
+import { tempDir } from '../helpers/tmp.js';
+
+// The old live.axti.me's data (L11), made up here in the shape its database had. Nothing is
+// public until a club is claimed and an Admin chooses to show its old results.
+
+const oid = (/** @type {number} */ n) => n.toString(16).padStart(24, '0');
+const CLUB_A = oid(0xa1);
+const CLUB_B = oid(0xb1);
+const CLUB_C = oid(0xc1);
+const EVENT = oid(0xe1);
+const KEY_B = 'old-cloud-key-of-club-b-0001';
+const KEY_C = 'old-cloud-key-of-club-c-0001';
+const PASSWORD = 'a long test password';
+
+/** @param {number} n @param {string} club @param {string} first */
+const participant = (n, club, first) => ({
+  _id: oid(0x500 + n),
+  club,
+  clubEventId: EVENT,
+  clubParticipantId: oid(n),
+  event: oid(0x600),
+  memberId: oid(900 + n),
+  driver: {
+    name: `${first} Example`,
+    firstName: first,
+    lastName: 'Example',
+    carNumber: String(10 + n),
+    car: { description: 'Red Miata', make: 'Mazda', model: 'Miata', year: 1999, color: 'Red' },
+    currentEmail: `${first.toLowerCase()}@example.com`,
+  },
+  axClass: { name: 'SS', paxClass: '', index: 0.833, isLadies: false, category: 'Street' },
+  runGroup: { name: 'Heat 1', color: 'red', label: 'H1' },
+  paid: true,
+  bestTime: n === 1 ? 45.123 : 0,
+  rankOverall: n === 1 ? 1 : 0,
+});
+
+/** @param {string} club */
+const dump = (club) => ({
+  events: [
+    {
+      _id: oid(0x600),
+      club,
+      clubEventId: EVENT,
+      date: new Date(Date.UTC(2019, 5, 2)),
+      dateInt: 20190602,
+      eventNumber: 3,
+      location: 'Packwood',
+      name: '',
+      season: 2019,
+    },
+  ],
+  participants: [participant(1, club, 'Ann'), participant(2, club, 'Bo')],
+  runs: [
+    {
+      _id: oid(0x700),
+      club,
+      clubEventId: EVENT,
+      clubRunId: oid(101),
+      clubParticipantId: oid(1),
+      participantId: oid(0x501),
+      memberId: oid(901),
+      runNumber: 1,
+      driverRunNumber: 1,
+      session: 1,
+      status: 'F',
+      rawTime: 45.123,
+      totalTime: 45.123,
+      paxTime: 37.587,
+      cones: 0,
+      isDnf: false,
+      getsRerun: false,
+      isOff: false,
+      coneHits: [],
+    },
+  ],
+});
+
+/** Write a made-up dump folder. @param {import('node:test').TestContext} t */
+function makeDump(t) {
+  const dir = tempDir(t);
+  const a = dump(CLUB_A);
+  const write = (/** @type {string} */ name, /** @type {any[]} */ docs) =>
+    writeFileSync(path.join(dir, `${name}.bson`), writeBson(docs));
+  write('clubs', [
+    {
+      _id: CLUB_A,
+      id: 'clubAid',
+      name: 'Tri Rivers Region',
+      shortName: 'TRR',
+      website: 'https://tr.example.org',
+      active: true,
+    },
+    {
+      _id: CLUB_B,
+      id: 'clubBid',
+      name: 'Basin Autocross',
+      shortName: 'BAX',
+      cloudKey: KEY_B,
+      active: true,
+    },
+    {
+      _id: CLUB_C,
+      id: 'clubCid',
+      name: 'Coast Sports Cars',
+      shortName: 'CSC',
+      cloudKey: KEY_C,
+      active: true,
+    },
+  ]);
+  write('events', a.events);
+  write('participants', a.participants);
+  write('runs', a.runs);
+  write('resultfiles', [
+    {
+      _id: oid(0x800),
+      id: 'oldRpt01',
+      club: CLUB_A,
+      eventId: EVENT,
+      name: 'Event 3',
+      season: '2019',
+      eventNumber: 3,
+      eventDateInt: '20190602',
+      data: deflateSync(Buffer.from('<html><body>Results sheet</body></html>')).toString('base64'),
+      dateUploaded: new Date(Date.UTC(2019, 5, 2, 20)),
+    },
+  ]);
+  write('users', [
+    {
+      _id: oid(0x900),
+      email: 'Old.Admin@example.com',
+      name: 'Old Admin',
+      password: 'not-a-real-hash',
+      role: 'club admin',
+      club: CLUB_A,
+      enabled: true,
+      emailVerified: true,
+      mobile: '555-0100',
+    },
+    { _id: oid(0x901), email: 'gone@example.com', name: 'Gone', role: 'user', enabled: false },
+  ]);
+  return dir;
+}
+
+/** GET a page (not the API) with a Host header. @param {string} url @param {string} host @param {string} p */
+function page(url, host, p) {
+  const base = new URL(url);
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { hostname: base.hostname, port: base.port, path: p, method: 'GET', headers: { host } },
+      (res) => {
+        res.resume();
+        res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }));
+      },
+    );
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+/** @param {{ url: string, sent: any[] }} server @param {string} email */
+async function person({ url, sent }, email) {
+  const api = apiClient(url);
+  await api.post('/auth/signup', { name: email.split('@')[0], email, password: PASSWORD });
+  await api.post('/auth/verify', {
+    token: tokenFromMail(sent, email, '/verify'),
+    password: PASSWORD,
+  });
+  return api;
+}
+
+/** @param {string} url @param {any} platform @param {string} slug */
+async function onClub(url, platform, slug) {
+  const res = await platform.post('/auth/handoff', { slug });
+  assert.equal(res.status, 200);
+  const api = apiClient(url, { host: `${slug}.axti.test` });
+  await api.post('/auth/handoff/redeem', { token: new URL(res.body.url).hash.slice(1) });
+  return api;
+}
+
+async function setup(/** @type {import('node:test').TestContext} */ t) {
+  const server = await startTestServer(t);
+  const { db } = server.running;
+  const storage = server.running.app.locals.storage;
+  // Club C is already here: it claimed its old backups with its old key (L7).
+  const here = addClub(db, 'coast');
+  const { clubKeysRepo } = await import('../../src/db/repos/clubKeys.js');
+  const { hashClubKey } = await import('../../src/clubs/keys.js');
+  clubKeysRepo(db).replace({
+    clubId: here.club.id,
+    kind: 'rm2-legacy',
+    keyHash: hashClubKey(KEY_C),
+    prefix: KEY_C.slice(0, 6),
+    createdBy: null,
+  });
+  // An RM 2.3 backup club A saved to the old site (L7), filed under its old id.
+  const { oldBackupsRepo } = await import('../../src/db/repos/oldBackups.js');
+  oldBackupsRepo(db).insert({
+    id: 'oldbk0001',
+    keyHash: 'f'.repeat(64),
+    oldClubId: CLUB_A,
+    clubName: 'Tri Rivers Region',
+    label: 'season',
+    fileName: 'axtime-backup_season_20190602-1200.zip',
+    size: 10,
+    sha256: 'e'.repeat(64),
+    storageKey: 'old-backups/test.zip.rmlb',
+    madeAt: Date.UTC(2019, 5, 2, 12),
+  });
+  const dir = makeDump(t);
+  const summary = await importOldSite({ db, storage, dir });
+  server.running.app.locals.directory.refresh();
+  return { ...server, db, storage, dir, summary, here };
+}
+
+test('imports clubs, keys, events, results and accounts, once, without private data', async (t) => {
+  const { db, storage, dir, summary, here } = await setup(t);
+  assert.deepEqual(summary.clubs, { added: 2, linked: 1, already: 0 });
+  assert.deepEqual(summary.events, { added: 1, already: 0, empty: 0 });
+  assert.deepEqual(summary.reports, { added: 1, already: 0 });
+  assert.deepEqual(summary.users, { added: 1, existing: 0, memberships: 1 });
+  assert.deepEqual(summary.skipped, []);
+
+  const clubs = clubsRepo(db);
+  const a = /** @type {any} */ (clubs.getBySlug('trr'));
+  assert.equal(a.status, 'pending');
+  assert.equal(a.unclaimed, true);
+  assert.equal(a.oldResultsShown, false);
+  assert.equal(/** @type {any} */ (clubs.getById(here.club.id)).unclaimed, false);
+
+  const user = /** @type {any} */ (usersRepo(db).getByEmail('old.admin@example.com'));
+  assert.equal(user.emailVerifiedAt, null);
+  assert.equal(usersRepo(db).getByEmail('gone@example.com'), null);
+
+  // Nothing private was kept: no member ids, contact details or phone numbers.
+  const everything = JSON.stringify(
+    db
+      .prepare(
+        `SELECT (SELECT json_group_array(data) FROM event_rows) AS rows,
+           (SELECT json_group_array(json_object('e', email, 'p', password_hash)) FROM users) AS u`,
+      )
+      .get(),
+  );
+  for (const secret of [
+    'memberId',
+    oid(901),
+    'ann@example.com',
+    '555-0100',
+    'not-a-real-hash',
+    KEY_B,
+  ]) {
+    assert.ok(!everything.includes(secret), secret);
+  }
+
+  // Run again: nothing new.
+  const again = await importOldSite({ db, storage, dir });
+  assert.deepEqual(again.clubs, { added: 0, linked: 0, already: 3 });
+  assert.equal(again.events.added + again.reports.added + again.users.added, 0);
+  assert.equal(again.users.memberships, 0);
+});
+
+test('nothing shows until the club is claimed and an Admin opts in', async (t) => {
+  const server = await setup(t);
+  const { url, sent } = server;
+  const tr = apiClient(url, { host: 'trr.axti.test' });
+  assert.equal((await tr.get('/events')).status, 404);
+  assert.equal((await page(url, 'live.axti.test', `/club/${CLUB_A}`)).status !== 301, true);
+
+  // The old Admin takes the account back with a reset link: the old password never works.
+  const owner = apiClient(url);
+  const email = 'old.admin@example.com';
+  assert.equal((await owner.post('/auth/login', { email, password: PASSWORD })).status, 401);
+  await owner.post('/auth/password-reset', { email });
+  const reset = await owner.post('/auth/password-reset/confirm', {
+    token: tokenFromMail(sent, email, '/reset-password'),
+    password: PASSWORD,
+  });
+  assert.equal(reset.status, 200);
+  const mine = await owner.get('/my/clubs');
+  assert.deepEqual(
+    mine.body.clubs.map((/** @type {any} */ c) => [c.slug, c.status, c.unclaimed, c.role]),
+    [['trr', 'pending', true, 'admin']],
+  );
+
+  // Claiming needs a login, a valid body, and to be the club's Admin or hold its key.
+  const anon = apiClient(url);
+  assert.equal(
+    (await anon.post('/clubs/claim', { slug: 'trr', timeZone: 'America/Denver' })).status,
+    401,
+  );
+  const stranger = await person(server, 'stranger@example.com');
+  assert.equal(
+    (await stranger.post('/clubs/claim', { slug: 'trr', timeZone: 'Nowhere/Here' })).status,
+    400,
+  );
+  assert.equal((await stranger.post('/clubs/claim', { timeZone: 'UTC' })).status, 400);
+  assert.equal((await stranger.post('/clubs/claim', { slug: 'trr', timeZone: 'UTC' })).status, 403);
+  assert.equal(
+    (await stranger.post('/clubs/claim', { key: 'wrong-key-123', timeZone: 'UTC' })).status,
+    404,
+  );
+  // A club already here holds its key already: it can't be claimed again.
+  assert.equal((await stranger.post('/clubs/claim', { key: KEY_C, timeZone: 'UTC' })).status, 404);
+
+  const claimed = await owner.post('/clubs/claim', { slug: 'trr', timeZone: 'America/Denver' });
+  assert.equal(claimed.status, 201);
+  assert.equal(claimed.body.club.url, 'http://trr.axti.test/');
+  assert.match(claimed.body.key, /\S{20,}/);
+  assert.equal((await owner.post('/clubs/claim', { slug: 'trr', timeZone: 'UTC' })).status, 403);
+
+  // Live now, but its old events and results stay hidden.
+  assert.deepEqual((await tr.get('/events')).body.events, []);
+  assert.deepEqual((await tr.get('/reports')).body.reports, []);
+  assert.equal((await tr.get('/reports/oldRpt01')).status, 404);
+  assert.notEqual((await page(url, 'live.axti.test', '/results/oldRpt01')).status, 301);
+
+  // The opt-in: Admins only, with a valid body.
+  const admin = await onClub(url, owner, 'trr');
+  // Its old backups came with it.
+  const backups = await admin.get('/club/backups');
+  assert.deepEqual(
+    backups.body.items.map((/** @type {any} */ b) => b.fileName),
+    ['axtime-backup_season_20190602-1200.zip'],
+  );
+  assert.equal((await tr.patch('/club/old-results', { shown: true })).status, 401);
+  const strangerOnClub = await onClub(url, stranger, 'trr');
+  assert.equal((await strangerOnClub.patch('/club/old-results', { shown: true })).status, 403);
+  assert.equal((await admin.patch('/club/old-results', { shown: 'yes' })).status, 400);
+  assert.deepEqual((await admin.get('/club/old-results')).body, {
+    events: 1,
+    reports: 1,
+    shown: false,
+  });
+  const shown = await admin.patch('/club/old-results', { shown: true });
+  assert.equal(shown.status, 200);
+  assert.equal(shown.body.shown, true);
+
+  const events = (await tr.get('/events')).body.events;
+  assert.equal(events.length, 1);
+  assert.equal(events[0].date, '2019-06-02');
+  const event = await tr.get(`/events/${events[0].pathId}`);
+  assert.equal(event.status, 200);
+  assert.ok(!JSON.stringify(event.body).includes('example.com'));
+  assert.equal((await tr.get('/reports')).body.reports.length, 1);
+  assert.equal((await tr.get('/reports/oldRpt01')).status, 200);
+
+  // Old links now lead to the club.
+  assert.deepEqual(await page(url, 'live.axti.test', '/results/oldRpt01'), {
+    status: 301,
+    location: 'http://trr.axti.test/results/oldRpt01',
+  });
+  assert.deepEqual(await page(url, 'live.axti.test', `/club/${CLUB_A}`), {
+    status: 301,
+    location: 'http://trr.axti.test/',
+  });
+  assert.deepEqual(await page(url, 'live.axti.test', `/live/${CLUB_A}/${EVENT}`), {
+    status: 301,
+    location: `http://trr.axti.test/e/${events[0].pathId}`,
+  });
+
+  // Hiding them again works the same way.
+  await admin.patch('/club/old-results', { shown: false });
+  assert.deepEqual((await tr.get('/events')).body.events, []);
+});
+
+test('anyone with the old cloud key can claim a club nobody has', async (t) => {
+  const server = await setup(t);
+  const pat = await person(server, 'pat@example.com');
+  const res = await pat.post('/clubs/claim', {
+    key: ` ${KEY_B} `,
+    timeZone: 'America/Los_Angeles',
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.club.slug, 'bax');
+  const mine = await pat.get('/my/clubs');
+  assert.deepEqual(
+    mine.body.clubs.map((/** @type {any} */ c) => [c.slug, c.status, c.role]),
+    [['bax', 'active', 'admin']],
+  );
+  assert.equal((await apiClient(server.url, { host: 'bax.axti.test' }).get('/events')).status, 200);
+});
+
+test('registering a club from the old site suggests claiming it', async (t) => {
+  const server = await setup(t);
+  const pat = await person(server, 'pat@example.com');
+  const club = {
+    name: 'Basin Autocross',
+    shortName: 'BAX2',
+    slug: 'basin',
+    timeZone: 'America/Los_Angeles',
+  };
+  const res = await pat.post('/clubs', club);
+  assert.equal(res.status, 409);
+  assert.equal(res.body.error.fields.claim, 'bax');
+  const anyway = await pat.post('/clubs', { ...club, confirmDifferent: true });
+  assert.equal(anyway.status, 202);
+});

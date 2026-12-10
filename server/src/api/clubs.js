@@ -98,7 +98,23 @@ export function clubsRouter({ db, mailer, urls, directory, registerLimit, log })
     const result = db.transaction(() => {
       const problem = slugProblem(body.slug);
       if (problem) throw new HttpError('conflict', problem, { fields: { slug: problem } });
-      const match = matchClub(body, clubs.listForMatching());
+      let match = matchClub(body, clubs.listForMatching());
+      // A club from the old site that nobody has claimed (L11): claiming it keeps its history,
+      // so say so; registering anyway goes to the site admin, who can merge the two.
+      const oldClub = match.kind !== 'none' && match.club ? clubs.getById(match.club.id) : null;
+      if (oldClub?.unclaimed && match.kind !== 'none' && match.club) {
+        match = {
+          kind: 'near',
+          club: match.club,
+          reason: 'a club from the old site, not claimed yet',
+        };
+        if (!body.confirmDifferent) {
+          const message = `${oldClub.name} was on the old live.axti.me, and its history is waiting here. If you have its cloud key from RM 2.3's settings, claim it instead and keep that history. Otherwise confirm, and the site admin will check.`;
+          throw new HttpError('conflict', message, {
+            fields: { confirmDifferent: message, claim: oldClub.slug },
+          });
+        }
+      }
       if (match.kind === 'clear') {
         const message = `${match.club.name} is already on RM Live (${match.reason}). Ask one of its Admins to invite you.`;
         throw new HttpError('conflict', message, {
@@ -194,6 +210,7 @@ export function clubsRouter({ db, mailer, urls, directory, registerLimit, log })
         slug: c.slug,
         name: c.name,
         status: c.status,
+        unclaimed: c.unclaimed,
         role: c.role,
         url: urls.club(c.slug, '/'),
       })),

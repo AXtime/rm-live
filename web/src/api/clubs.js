@@ -3,7 +3,7 @@ import { del, get, patch, post } from './client.js';
 
 /**
  * @typedef {'admin' | 'manager' | 'member'} Role
- * @typedef {{ id: number, slug: string, name: string, status: 'pending' | 'active' | 'suspended', role: Role, url: string }} MyClub
+ * @typedef {{ id: number, slug: string, name: string, status: 'pending' | 'active' | 'suspended', unclaimed?: boolean, role: Role, url: string }} MyClub
  * @typedef {{ slug: string, available: boolean, reason: string | null, suggestions: string[] }} SlugCheck
  * @typedef {{ name: string, shortName: string, slug: string, website: string | null, nationalBody: string | null, timeZone: string, confirmDifferent?: boolean }} NewClub
  * @typedef {{ userId: number, name: string, email: string, role: Role, since: number }} Person
@@ -28,6 +28,14 @@ export function checkSlug({ slug, name = '', shortName = '' }, signal) {
 
 /** @param {NewClub} body @returns {Promise<{ club: MyClub, key: string | null }>} */
 export const registerClub = (body) => post('/clubs', body);
+
+/**
+ * Claim a club from the old live.axti.me (L11): one the person was an Admin of, or with its old
+ * RM 2.3 cloud key.
+ * @param {{ slug: string, timeZone: string } | { key: string, timeZone: string }} body
+ * @returns {Promise<{ club: MyClub, key: string }>}
+ */
+export const claimClub = (body) => post('/clubs/claim', body);
 
 /** @param {string} slug @returns {Promise<{ url: string }>} */
 export const startHandoff = (slug) => post('/auth/handoff', { slug });

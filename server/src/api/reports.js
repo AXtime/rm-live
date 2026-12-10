@@ -53,12 +53,12 @@ export function reportsRouter({ db, storage }) {
     const club = tenantClub(req);
     const { limit } = parseBody(EventListQuerySchema, req.query);
     res.set('Cache-Control', 'no-cache');
-    res.json({ reports: reportsRepo(db).listForClub(club.id, Number(limit)).map(reportSummary) });
+    res.json({ reports: reportsRepo(db).listPublic(club.id, Number(limit)).map(reportSummary) });
   });
 
   router.get('/reports/:id', (req, res) => {
     const club = tenantClub(req);
-    const report = reportsRepo(db).get(club.id, parseBody(ReportIdSchema, req.params.id));
+    const report = reportsRepo(db).getPublic(club.id, parseBody(ReportIdSchema, req.params.id));
     if (!report) throw new HttpError('not_found', 'No such results report');
     res.set('Cache-Control', 'no-cache');
     res.json({ report: reportSummary(report) });
@@ -66,7 +66,7 @@ export function reportsRouter({ db, storage }) {
 
   router.get('/reports/:id/html', async (req, res) => {
     const club = tenantClub(req);
-    const report = reportsRepo(db).get(club.id, parseBody(ReportIdSchema, req.params.id));
+    const report = reportsRepo(db).getPublic(club.id, parseBody(ReportIdSchema, req.params.id));
     const stored = report && storage ? await storage.get(report.storageKey) : null;
     if (!report || !stored) throw new HttpError('not_found', 'No such results report');
     res.set({

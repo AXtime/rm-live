@@ -55,6 +55,12 @@ export const routes = [
     meta: { layout: 'public', auth: 'required', title: 'Your account' },
   },
   {
+    path: '/clubs/claim',
+    name: 'claim-club',
+    component: () => import('./views/clubs/ClaimClubView.vue'),
+    meta: { layout: 'public', auth: 'required', site: 'platform', title: 'Claim a club' },
+  },
+  {
     path: '/clubs/new',
     name: 'register-club',
     component: () => import('./views/clubs/RegisterClubView.vue'),

@@ -30,6 +30,12 @@ export const SlugSchema = v.pipe(
   ),
 );
 
+/** An IANA time zone this server knows. */
+export const TimeZoneSchema = v.pipe(
+  v.string('Choose a time zone'),
+  v.check((s) => TIME_ZONES.has(s), 'Choose a time zone from the list'),
+);
+
 export const RegisterClubSchema = v.object({
   name: v.pipe(
     v.string('Enter the club’s name'),
@@ -57,10 +63,7 @@ export const RegisterClubSchema = v.object({
     null,
   ),
   nationalBody: optionalText(60, 'Enter the sanctioning body'),
-  timeZone: v.pipe(
-    v.string('Choose a time zone'),
-    v.check((s) => TIME_ZONES.has(s), 'Choose a time zone from the list'),
-  ),
+  timeZone: TimeZoneSchema,
   /** Set after the person was told the club looks like an existing one, and confirmed. */
   confirmDifferent: v.optional(v.boolean(), false),
 });
