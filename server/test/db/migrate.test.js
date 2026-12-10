@@ -38,6 +38,7 @@ test('the real migrations apply to an empty database, once', (t) => {
     'backups',
     'club_approvals',
     'club_keys',
+    'club_legacy_ids',
     'club_slug_history',
     'clubs',
     'email_tokens',

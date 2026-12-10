@@ -8,6 +8,7 @@ import { hashClubKey, newClubKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { clubsRepo } from '../db/repos/clubs.js';
+import { eventsRepo } from '../db/repos/events.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
 import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { oldSiteRepo } from '../db/repos/oldSite.js';
@@ -48,9 +49,10 @@ const NO_CLUB =
  * @param {import('../clubs/directory.js').ClubDirectory} deps.directory
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.claimLimit
  * @param {import('../log.js').Logger} deps.log
+ * @param {import('../realtime/hub.js').Hub} deps.hub
  * @returns {import('express').Router}
  */
-export function oldSiteRouter({ db, urls, directory, claimLimit, log }) {
+export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub }) {
   const router = Router();
   const clubs = clubsRepo(db);
   const keys = clubKeysRepo(db);
@@ -88,10 +90,10 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log }) {
       old.claim(club.id, body.timeZone);
       memberships.upsert(club.id, auth.user.id, 'admin');
       // The club's RM 2.3 backups from the old site (L7) come with it.
-      const legacyId = old.legacyIdOf(club.id);
-      const backups = legacyId
-        ? giveOldBackups(db, oldBackupsRepo(db).unclaimedByOldClub(legacyId), club.id)
-        : 0;
+      let backups = 0;
+      for (const legacyId of old.legacyIdsOf(club.id)) {
+        backups += giveOldBackups(db, oldBackupsRepo(db).unclaimedByOldClub(legacyId), club.id);
+      }
       audit.add({
         clubId: club.id,
         userId: auth.user.id,
@@ -136,7 +138,9 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log }) {
   router.patch('/club/old-results', (req, res) => {
     const { club, auth } = requireClubRole(db, req, 'admin');
     const { shown } = parseBody(ShowSchema, req.body);
-    db.transaction(() => {
+    const events = eventsRepo(db);
+    const gone = db.transaction(() => {
+      const before = clubs.getById(club.id)?.oldResultsShown ?? false;
       old.setOldResultsShown(club.id, shown);
       audit.add({
         clubId: club.id,
@@ -144,7 +148,21 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log }) {
         action: shown ? 'old_results.shown' : 'old_results.hidden',
         ip: req.ip,
       });
+      // Hidden again: anyone watching one of those events is told it is gone, as when one event
+      // is hidden, which also takes them out of its room.
+      if (shown || !before) return [];
+      return old.importedEvents(club.id).map((e) => ({ ...e, seq: events.bumpSeq(e.id) }));
     });
+    for (const e of gone) {
+      hub.publish(e.id, {
+        pathId: e.pathId,
+        seq: e.seq,
+        full: false,
+        removed: true,
+        event: null,
+        rows: [],
+      });
+    }
     res.json({ ...old.countOld(club.id), shown });
   });
 
@@ -181,6 +199,8 @@ export function oldLinks(db, urls) {
       if (club && pathId) to = urls.club(club.slug, `/e/${encodeURIComponent(pathId)}`);
     }
     if (!to) return next();
-    res.redirect(301, to);
+    // Temporary and not cached: hiding the old results again must stop the redirect.
+    res.setHeader('Cache-Control', 'no-store');
+    res.redirect(302, to);
   };
 }

@@ -5,10 +5,16 @@
 -- An imported club waits, unserved, until someone claims it (`unclaimed` = 1, status 'pending'):
 -- one of its old Admins after confirming their email, or anyone with its old cloud key. Even then
 -- nothing it brought from the old site is shown until an Admin chooses to (`old_results_shown`).
-ALTER TABLE clubs ADD COLUMN legacy_id TEXT;
 ALTER TABLE clubs ADD COLUMN unclaimed INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE clubs ADD COLUMN old_results_shown INTEGER NOT NULL DEFAULT 0;
-CREATE UNIQUE INDEX clubs_legacy_id ON clubs(legacy_id);
+
+-- The old site's id of each club (old links use it). A club can have more than one, when the
+-- site admin merges a club registered twice.
+CREATE TABLE club_legacy_ids (
+  legacy_id TEXT PRIMARY KEY,
+  club_id   INTEGER NOT NULL REFERENCES clubs(id) ON DELETE CASCADE
+);
+CREATE INDEX club_legacy_ids_club ON club_legacy_ids(club_id);
 
 ALTER TABLE events ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE reports ADD COLUMN imported INTEGER NOT NULL DEFAULT 0;

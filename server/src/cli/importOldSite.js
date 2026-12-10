@@ -37,12 +37,15 @@ export async function main(
   const copy = path.join(config.dataDir, `old-site-dry-run-${process.pid}.db`);
   let dbPath = live;
   if (dryRun) {
-    const source = openDatabase(live);
-    try {
-      migrate(source, { log });
-      copyDatabaseTo(source, copy);
-    } finally {
-      source.close();
+    // The live database is only read, never migrated: the copy is migrated instead. With no
+    // database yet, the dry run starts from an empty one.
+    if (existsSync(live)) {
+      const source = openDatabase(live, { readOnly: true });
+      try {
+        copyDatabaseTo(source, copy);
+      } finally {
+        source.close();
+      }
     }
     dbPath = copy;
   }

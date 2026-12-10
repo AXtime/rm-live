@@ -203,6 +203,7 @@ export function createApp({
         directory: clubDirectory,
         claimLimit: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
         log,
+        hub,
       }),
     );
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, storage, log, hub }));

@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { deflateSync } from 'node:zlib';
+import { io as connect } from 'socket.io-client';
+import { main } from '../../src/cli/importOldSite.js';
 import { clubsRepo } from '../../src/db/repos/clubs.js';
+import { oldSiteRepo } from '../../src/db/repos/oldSite.js';
 import { usersRepo } from '../../src/db/repos/users.js';
 import { importOldSite } from '../../src/oldSite/import.js';
 import { writeBson } from '../helpers/bson.js';
@@ -164,7 +167,13 @@ function page(url, host, p) {
       { hostname: base.hostname, port: base.port, path: p, method: 'GET', headers: { host } },
       (res) => {
         res.resume();
-        res.on('end', () => resolve({ status: res.statusCode, location: res.headers.location }));
+        res.on('end', () =>
+          resolve({
+            status: res.statusCode,
+            location: res.headers.location,
+            ...(res.headers.location ? { cache: res.headers['cache-control'] } : {}),
+          }),
+        );
       },
     );
     req.on('error', reject);
@@ -278,7 +287,7 @@ test('nothing shows until the club is claimed and an Admin opts in', async (t) =
   const { url, sent } = server;
   const tr = apiClient(url, { host: 'trr.axti.test' });
   assert.equal((await tr.get('/events')).status, 404);
-  assert.equal((await page(url, 'live.axti.test', `/club/${CLUB_A}`)).status !== 301, true);
+  assert.equal((await page(url, 'live.axti.test', `/club/${CLUB_A}`)).status !== 302, true);
 
   // The old Admin takes the account back with a reset link: the old password never works.
   const owner = apiClient(url);
@@ -326,7 +335,7 @@ test('nothing shows until the club is claimed and an Admin opts in', async (t) =
   assert.deepEqual((await tr.get('/events')).body.events, []);
   assert.deepEqual((await tr.get('/reports')).body.reports, []);
   assert.equal((await tr.get('/reports/oldRpt01')).status, 404);
-  assert.notEqual((await page(url, 'live.axti.test', '/results/oldRpt01')).status, 301);
+  assert.notEqual((await page(url, 'live.axti.test', '/results/oldRpt01')).status, 302);
 
   // The opt-in: Admins only, with a valid body.
   const admin = await onClub(url, owner, 'trr');
@@ -360,21 +369,67 @@ test('nothing shows until the club is claimed and an Admin opts in', async (t) =
 
   // Old links now lead to the club.
   assert.deepEqual(await page(url, 'live.axti.test', '/results/oldRpt01'), {
-    status: 301,
+    status: 302,
     location: 'http://trr.axti.test/results/oldRpt01',
+    cache: 'no-store',
   });
   assert.deepEqual(await page(url, 'live.axti.test', `/club/${CLUB_A}`), {
-    status: 301,
+    status: 302,
     location: 'http://trr.axti.test/',
+    cache: 'no-store',
   });
   assert.deepEqual(await page(url, 'live.axti.test', `/live/${CLUB_A}/${EVENT}`), {
-    status: 301,
+    status: 302,
     location: `http://trr.axti.test/e/${events[0].pathId}`,
+    cache: 'no-store',
   });
 
-  // Hiding them again works the same way.
+  // Hiding them again: off the pages, old links stop leading there, and viewers are let go.
+  const socket = connect(url, {
+    transports: ['websocket'],
+    extraHeaders: { host: 'trr.axti.test' },
+    reconnection: false,
+    forceNew: true,
+  });
+  t.after(() => socket.close());
+  await new Promise((resolve) => socket.on('connect', () => resolve(null)));
+  assert.equal((await socket.timeout(5000).emitWithAck('join', events[0].pathId)).ok, true);
+  const told = new Promise((resolve) => socket.on('update', (u) => resolve(u)));
   await admin.patch('/club/old-results', { shown: false });
+  assert.equal(/** @type {any} */ (await told).removed, true);
   assert.deepEqual((await tr.get('/events')).body.events, []);
+  assert.notEqual((await page(url, 'live.axti.test', `/club/${CLUB_A}`)).status, 302);
+});
+
+test('merging an old club into its new registration keeps its old links', async (t) => {
+  const server = await setup(t);
+  const { url, db } = server;
+  const boss = await person(server, 'boss@example.com');
+  usersRepo(db).setSiteAdmin(
+    /** @type {any} */ (usersRepo(db).getByEmail('boss@example.com')).id,
+    true,
+  );
+  const kept = addClub(db, 'newtrr');
+  server.running.app.locals.directory.refresh();
+  const merged = await boss.post('/admin/clubs/trr/merge', { into: 'newtrr', confirm: 'trr' });
+  assert.equal(merged.status, 200);
+  oldSiteRepo(db).setOldResultsShown(kept.club.id, true);
+  assert.deepEqual(await page(url, 'live.axti.test', `/club/${CLUB_A}`), {
+    status: 302,
+    location: 'http://newtrr.axti.test/',
+    cache: 'no-store',
+  });
+});
+
+test('a dry run leaves the live database as it was', async (t) => {
+  const dataDir = tempDir(t);
+  const dir = makeDump(t);
+  const out = /** @type {string[]} */ ([]);
+  const env = { RMLIVE_DATA_DIR: dataDir };
+  assert.equal(await main([dir, '--dry-run'], { env, out: (s) => out.push(s) }), 0);
+  assert.equal(existsSync(path.join(dataDir, 'rmlive.db')), false);
+  assert.ok(out.some((line) => line.startsWith('Clubs: 3 added')));
+  assert.equal(out.at(-1), 'Dry run: nothing was changed.');
 });
 
 test('anyone with the old cloud key can claim a club nobody has', async (t) => {

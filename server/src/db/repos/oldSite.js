@@ -12,14 +12,31 @@ export function oldSiteRepo(db) {
   return {
     /** @param {string} legacyId The old site's club id. @returns {number | null} */
     clubIdByLegacyId(legacyId) {
-      const row = db.prepare('SELECT id FROM clubs WHERE legacy_id = ?').get(legacyId);
-      return row ? Number(row.id) : null;
+      const row = db
+        .prepare('SELECT club_id FROM club_legacy_ids WHERE legacy_id = ?')
+        .get(legacyId);
+      return row ? Number(row.club_id) : null;
     },
 
-    /** @param {number} clubId @returns {string | null} The old site's id for the club. */
-    legacyIdOf(clubId) {
-      const row = db.prepare('SELECT legacy_id FROM clubs WHERE id = ?').get(clubId);
-      return row?.legacy_id == null ? null : String(row.legacy_id);
+    /** @param {number} clubId @returns {string[]} The old site's ids for the club. */
+    legacyIdsOf(clubId) {
+      return db
+        .prepare('SELECT legacy_id FROM club_legacy_ids WHERE club_id = ? ORDER BY legacy_id')
+        .all(clubId)
+        .map((r) => String(r.legacy_id));
+    },
+
+    /**
+     * The club's events from the old site, to let their viewers go when they are hidden again.
+     * @param {number} clubId @returns {{ id: number, pathId: string }[]}
+     */
+    importedEvents(clubId) {
+      return db
+        .prepare(
+          'SELECT id, path_id FROM events WHERE club_id = ? AND imported = 1 AND removed_at IS NULL',
+        )
+        .all(clubId)
+        .map((r) => ({ id: Number(r.id), pathId: String(r.path_id) }));
     },
 
     /**
@@ -27,11 +44,11 @@ export function oldSiteRepo(db) {
      * @param {number} clubId @param {string} legacyId @param {boolean} unclaimed
      */
     setLegacyClub(clubId, legacyId, unclaimed) {
-      db.prepare('UPDATE clubs SET legacy_id = ?, unclaimed = ? WHERE id = ?').run(
+      db.prepare('INSERT INTO club_legacy_ids (legacy_id, club_id) VALUES (?, ?)').run(
         legacyId,
-        unclaimed ? 1 : 0,
         clubId,
       );
+      db.prepare('UPDATE clubs SET unclaimed = ? WHERE id = ?').run(unclaimed ? 1 : 0, clubId);
     },
 
     /**
@@ -136,8 +153,8 @@ export function oldSiteRepo(db) {
     shownClub(legacyClubId) {
       const row = db
         .prepare(
-          `SELECT id, slug FROM clubs WHERE legacy_id = ? AND status = 'active'
-             AND old_results_shown = 1`,
+          `SELECT c.id, c.slug FROM club_legacy_ids l JOIN clubs c ON c.id = l.club_id
+           WHERE l.legacy_id = ? AND c.status = 'active' AND c.old_results_shown = 1`,
         )
         .get(legacyClubId);
       return row ? { id: Number(row.id), slug: String(row.slug) } : null;

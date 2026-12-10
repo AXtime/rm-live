@@ -82,6 +82,8 @@ export function mergeClubs(db, fromId, intoId) {
     fromId,
   );
   move('club_slug_history');
+  // The old site's ids (L11), so old links still find the club.
+  move('club_legacy_ids');
   const slug = String(
     /** @type {any} */ (db.prepare('SELECT slug FROM clubs WHERE id = ?').get(fromId)).slug,
   );

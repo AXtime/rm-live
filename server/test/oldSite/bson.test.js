@@ -42,4 +42,8 @@ test('a damaged or cut-short file is an error, not a guess', () => {
   const odd = Buffer.from(file);
   odd[4] = 0x13; // decimal128: never used by the old site
   assert.throws(() => [...readBson(odd)], /not supported/);
+  // A string whose length runs past its document, with the document's last byte still zero.
+  const long = writeBson([{ name: 'abc', n: 1 }]);
+  long.writeInt32LE(50, 4 + 1 + 5);
+  assert.throws(() => [...readBson(long)], /Damaged/);
 });
