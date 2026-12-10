@@ -36,21 +36,34 @@ const board = computed(() => {
   const b = String(route.query.board ?? '');
   return /** @type {BoardName} */ (BOARDS.some((x) => x.id === b) ? b : 'class');
 });
-const classFilter = computed(() => String(route.query.class ?? ''));
+/** The class in the address, if this season has it; another season's class means no filter. */
+const classFilter = computed(() => {
+  const c = String(route.query.class ?? '');
+  return data.value?.boards.class.some((e) => e.classKey === c) ? c : '';
+});
+
+/** Counts loads, so an answer for a season the person already left can't replace a newer one. */
+let loads = 0;
 
 async function load() {
+  const mine = ++loads;
   status.value = 'loading';
   try {
-    seasons.value = (await listSeasons()).seasons;
+    const list = (await listSeasons()).seasons;
+    if (mine !== loads) return;
+    seasons.value = list;
     const asked = Number(route.params.year);
     const year = route.params.year ? asked : seasons.value[0]?.year;
     if (!year) {
       status.value = 'none';
       return;
     }
-    data.value = await getStandings(year);
+    const got = await getStandings(year);
+    if (mine !== loads) return;
+    data.value = got;
     status.value = 'ready';
   } catch (err) {
+    if (mine !== loads) return;
     status.value = /** @type {any} */ (err)?.status === 404 ? 'missing' : 'error';
   }
 }
@@ -333,7 +346,8 @@ const pickSeason = (year) => router.push({ path: `/standings/${year}`, query: ro
   width: 4.5rem;
   min-width: 4.5rem;
 }
-.col-name {
+/* .table th sets nowrap; long names wrap here instead of widening the fixed column. */
+.table .col-name {
   left: 4.5rem;
   width: 14rem;
   min-width: 10rem;
