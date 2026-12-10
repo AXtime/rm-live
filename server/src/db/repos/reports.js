@@ -126,6 +126,19 @@ export function reportsRepo(db) {
         }));
     },
 
+    /**
+     * Delete a report only while it still points at `storageKey`.
+     * @param {number} clubId @param {string} id @param {string} storageKey
+     * @returns {boolean} Whether it was deleted.
+     */
+    removeIfFile(clubId, id, storageKey) {
+      return (
+        db
+          .prepare('DELETE FROM reports WHERE club_id = ? AND id = ? AND storage_key = ?')
+          .run(clubId, id, storageKey).changes > 0
+      );
+    },
+
     /** @param {number} clubId @param {string} id @returns {boolean} Whether it existed. */
     remove(clubId, id) {
       return (

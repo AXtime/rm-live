@@ -44,6 +44,16 @@ const CONTENT_SECURITY_POLICY = [
   "frame-ancestors 'self'",
 ].join('; ');
 
+// The embed pages on a club's address (/embed, /embed/e/<event>) are made to be framed by the
+// club's own website, which can be anywhere. They are read-only and show only public results,
+// and the session cookie is SameSite=Lax, so a framing site never acts as a signed-in person.
+const EMBED_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replace(
+  "frame-ancestors 'self'",
+  'frame-ancestors *',
+);
+// Exactly the two embed routes (an event address as in api/schemas/events.js), nothing under them.
+const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
+
 /**
  * Build the Express app. It does not listen; `index.js` (or a test) does that.
  *
@@ -101,6 +111,7 @@ export function createApp({
   app.locals.storage = storage;
   app.use(securityHeaders);
   app.use(tenantFromHost({ baseDomain, findClub: directory ? directory.find : findClub }));
+  app.use(embedHeaders);
   app.use(compression());
   app.use((req, res, next) => {
     const start = performance.now();
@@ -265,6 +276,20 @@ function securityHeaders(_req, res, next) {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  next();
+}
+
+/**
+ * Once the host is known: a club's embed pages may be framed by any site.
+ * @param {import('express').Request} req
+ * @param {import('express').Response} res
+ * @param {import('express').NextFunction} next
+ */
+function embedHeaders(req, res, next) {
+  if (req.tenant?.kind === 'club' && EMBED_PATH.test(req.path)) {
+    res.removeHeader('X-Frame-Options');
+    res.setHeader('Content-Security-Policy', EMBED_CONTENT_SECURITY_POLICY);
+  }
   next();
 }
 

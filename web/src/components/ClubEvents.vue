@@ -25,7 +25,6 @@ onMounted(async () => {
   }
 });
 
-/** Today in the club's own time zone, not the viewer's. */
 const today = clubToday(useSiteStore().club?.timeZone);
 const todays = computed(() => events.value.filter((e) => e.date === today));
 const earlier = computed(() => events.value.filter((e) => e.date !== today));
