@@ -11,6 +11,7 @@ import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
 // - A delta (not full) for an unknown event, or from another epoch, is ignored and answered with
 //   resync, so RM sends the event whole.
 // - A delta at or below the last whole send's id is ignored, even for a row the server never saw.
+// - A delta for an event whose club asked for a resync (L8) is ignored and answered with resync.
 // - Removing the event keeps a watermark (removed_at); changes at or below it are ignored.
 
 /**
@@ -68,9 +69,13 @@ export function applyIngest(db, clubId, body) {
         });
       } else if (event.epoch !== body.epoch) {
         events.restart(event.id, body.epoch);
-      } else if (snapshotId < event.maxMark || snapshotId === events.snapshotMark(event.id)) {
+      } else if (
+        snapshotId < event.maxMark ||
+        (snapshotId === events.snapshotMark(event.id) && !event.resyncRequested)
+      ) {
         // An older snapshot that arrived late (newer changes already came), or a retry of the
-        // snapshot already applied: nothing changes, so viewers aren't told to reload.
+        // snapshot already applied: nothing changes, so viewers aren't told to reload. A retry
+        // that answers a club's resync request is applied, which ends the wait.
         outcomes.push({
           liveId: sent.liveId,
           pathId: event.pathId,
@@ -84,6 +89,7 @@ export function applyIngest(db, clubId, body) {
       }
       rows.removeAll(event.id, snapshotId);
       events.setSnapshotMark(event.id, snapshotId);
+      events.setResync(event.id, false);
       for (const change of sent.changes) applyChange(change, event.id, true);
       events.raiseMaxMark(event.id, snapshotId);
       const seq = events.bumpSeq(event.id);
@@ -100,7 +106,10 @@ export function applyIngest(db, clubId, body) {
       continue;
     }
 
-    if (!event || event.epoch !== body.epoch) {
+    // A club asked for the event whole (L8): changes wait until RM sends it. RM can't send a
+    // deleted event whole, so its deletion still goes through (and ends the wait).
+    const deletion = sent.changes.filter((c) => c.kind === 'event' && c.deleted);
+    if (!event || event.epoch !== body.epoch || (event.resyncRequested && deletion.length === 0)) {
       outcomes.push({
         liveId: sent.liveId,
         pathId: event?.pathId ?? '',
@@ -113,6 +122,7 @@ export function applyIngest(db, clubId, body) {
       continue;
     }
     const current = event;
+    const changes = event.resyncRequested ? deletion : sent.changes;
     /** Changed rows, the latest change of each, by `kind:id` (a Map keeps it linear). */
     /** @type {Map<string, Update['rows'][number]>} */
     const changed = new Map();
@@ -121,7 +131,7 @@ export function applyIngest(db, clubId, body) {
     let removedNow = false;
     // A whole send covers every row, even ones it didn't hold: older changes are ignored.
     const snapshotMark = events.snapshotMark(current.id);
-    for (const change of sent.changes) {
+    for (const change of changes) {
       if (change.id <= snapshotMark) continue;
       // Re-read the event's removal mark: an earlier change in this batch may have set it.
       const removedAt = events.removedAt(current.id);
@@ -138,7 +148,8 @@ export function applyIngest(db, clubId, body) {
         changed.set(key, { kind: change.kind, id, data: change.deleted ? null : change.data });
       }
     }
-    const highest = Math.max(0, ...sent.changes.map((c) => c.id));
+    if (removedNow) events.setResync(current.id, false);
+    const highest = Math.max(0, ...changes.map((c) => c.id));
     events.raiseMaxMark(current.id, highest);
     const touched = changed.size > 0 || eventFields !== null || removedNow;
     const seq = touched ? events.bumpSeq(current.id) : current.seq;

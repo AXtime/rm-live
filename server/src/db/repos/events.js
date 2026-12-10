@@ -15,11 +15,12 @@
  * @property {string} name
  * @property {string} date
  * @property {boolean} hidden
+ * @property {boolean} resyncRequested A club asked RM to send it whole (L8).
  * @property {number} seq Update number (see ingest/apply.js).
  */
 
 const COLUMNS = `id, club_id, source, live_id, path_id, epoch, max_mark, event_mark, removed_at,
-  name, date, hidden, seq`;
+  name, date, hidden, resync_requested, seq`;
 
 /** @param {Record<string, any>} row @returns {EventRecord} */
 function toEvent(row) {
@@ -36,6 +37,7 @@ function toEvent(row) {
     name: String(row.name),
     date: String(row.date),
     hidden: row.hidden === 1,
+    resyncRequested: row.resync_requested === 1,
     seq: Number(row.seq),
   };
 }
@@ -154,7 +156,7 @@ export function eventsRepo(db) {
       db.prepare('DELETE FROM event_rows WHERE event_id = ?').run(id);
       db.prepare(
         `UPDATE events SET epoch = ?, max_mark = 0, event_mark = 0, snapshot_mark = 0,
-           removed_at = NULL,
+           removed_at = NULL, resync_requested = 0,
            updated_at = ? WHERE id = ?`,
       ).run(epoch, db.clock(), id);
     },
@@ -291,6 +293,62 @@ export function eventsRepo(db) {
           clubName: String(row.club_name),
           clubTimeZone: String(row.club_tz),
         }));
+    },
+
+    /**
+     * Every event of the club that RM hasn't taken down, hidden ones too, for its admin page.
+     * @param {number} clubId
+     * @returns {{ pathId: string, name: string, date: string, source: 'rm3' | 'rm2', hidden: boolean, resyncRequested: boolean, updatedAt: number }[]}
+     */
+    listForAdmin(clubId) {
+      return db
+        .prepare(
+          `SELECT path_id, name, date, source, hidden, resync_requested, updated_at FROM events
+           WHERE club_id = ? AND removed_at IS NULL ORDER BY date DESC, id DESC`,
+        )
+        .all(clubId)
+        .map((r) => ({
+          pathId: String(r.path_id),
+          name: String(r.name),
+          date: String(r.date),
+          source: r.source === 'rm2' ? 'rm2' : 'rm3',
+          hidden: r.hidden === 1,
+          resyncRequested: r.resync_requested === 1,
+          updatedAt: Number(r.updated_at),
+        }));
+    },
+
+    /**
+     * One of the club's events, by its address, whether hidden or not.
+     * @param {number} clubId
+     * @param {string} pathId
+     * @returns {EventRecord | null}
+     */
+    byPath(clubId, pathId) {
+      const row = db
+        .prepare(
+          `SELECT ${COLUMNS} FROM events WHERE club_id = ? AND path_id = ? AND removed_at IS NULL`,
+        )
+        .get(clubId, pathId);
+      return row ? toEvent(row) : null;
+    },
+
+    /** @param {number} id @param {boolean} hidden */
+    setHidden(id, hidden) {
+      db.prepare('UPDATE events SET hidden = ? WHERE id = ?').run(hidden ? 1 : 0, id);
+    },
+
+    /** @param {number} id @param {boolean} requested */
+    setResync(id, requested) {
+      db.prepare('UPDATE events SET resync_requested = ? WHERE id = ?').run(requested ? 1 : 0, id);
+    },
+
+    /**
+     * Delete an event and its results.
+     * @param {number} id
+     */
+    remove(id) {
+      db.prepare('DELETE FROM events WHERE id = ?').run(id);
     },
 
     /** @param {number} id @param {number} mark */

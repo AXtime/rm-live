@@ -85,7 +85,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | LV-22..24 | Dropped |
 | SY-01..09 | L3 (RM 3), L4 (RM 2.3). L3a done for RM 3: Bearer key, gzip, validation that keeps only results-sheet fields, per-row and removal marks, epochs, full sends, resync (SY-09), per-key rate limit. The car queue is the runs with status `Q` (no queue kind). Events get a readable address (`/e/<date>-<name>`) kept across renames. SY-08 upload metrics are not kept (RM's version and last-seen time only, Q-07). L4a done for RM 2.3: `POST /api/olr` (all seven types) into the same tables with source `rm2` (RM 2.3's Mongo ids mapped to row ids per event; times in seconds kept as ms; stats worked out from places and counts; member ids, emails and paid state dropped); a change for an unknown event, or one that can't be read, answers `action: 'full'` so RM 2.3 sends the event whole |
 | SY-10, SY-13 | Dropped |
-| SY-11 | L8 |
+| SY-11 | L8 done: an Admin deletes an event and its results (`DELETE /api/v1/club/events/<event>`, own club only, fixing the old crash); a Manager can hide it from the pages or ask RM to send it whole (`resync`, answered to RM 3 as `resync: true` and to RM 2.3 as `action: 'full'`) |
 | SY-12 | L3b done: `GET /api/v1/events` and `/events/<pathId>` on the club's address, results-sheet fields only ([docs/public-api.md](../docs/public-api.md)) |
 | PR-01, PR-02 | L4b done: `POST /api/results` (multipart, as RM 2.3 sends it) keeps one report per club and RM event, gzipped in file storage, and answers with its permanent address `<club>/results/<id>`; `DELETE /api/result/<id>` deletes only the club's own reports (fixes SEC-05). Viewing in L5b, managing in L8 |
 | BK-01..04 | L6 done: RM 2.3's `POST/GET /api/backup`, `GET/DELETE /api/backup/<file name>` with `?cloudkey=`, its RM 2.3 zips only, by file name (uploading a name again replaces it). RM 3's `POST/GET /api/v1/backups`, `GET/DELETE /api/v1/backups/<id>` with the club key, both formats. Files are encrypted (AES-256-GCM, `RMLIVE_BACKUP_KEY`) in the storage interface. Limits: 200 MB per RM 3 backup, 50 MB per RM 2.3 zip, 500 backups or 10 GB per club |
@@ -94,7 +94,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | UP-03..06 | Dropped (D-04) |
 | CA-01, CA-02, CA-05 | Dropped (D-04) |
 | CA-03 | L6 done: a Cloud backups section on the club admin page for Admins and Managers (list, download, delete, with the club's usage); deleting is in the club history |
-| CA-04 | L8 |
+| CA-04 | L8 done: the club admin page lists every event (hidden ones too) with Hide/Show, Resync and Delete, the posted results with Delete, the club's details (Admins change them; name, short name and website are checked against other clubs; changes emailed to Admins) and how to connect RM 3 and RM 2.3 |
 | US-01, US-03 | L1, done (sign-up, profile name, password change and reset) |
 | US-02 | Future (SMS, NR-14) |
 | US-04 | Future (alerts by email or SMS wait for member accounts, NR-14) |

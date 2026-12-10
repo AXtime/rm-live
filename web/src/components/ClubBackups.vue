@@ -120,9 +120,3 @@ const when = (ms) => new Date(ms).toLocaleString();
   </section>
 </template>
 
-<style scoped>
-.row-actions {
-  display: flex;
-  gap: var(--space-2);
-}
-</style>

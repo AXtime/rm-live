@@ -5,14 +5,12 @@ import * as v from 'valibot';
 import { requireClubRole } from '../auth/clubAccess.js';
 import { giveOldBackups } from '../backups/oldBackups.js';
 import { backupItem, MAX_BACKUP_BYTES } from '../backups/store.js';
+import { recordClubChange } from '../clubs/changes.js';
 import { hashClubKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { backupsRepo } from '../db/repos/backups.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
-import { membershipsRepo } from '../db/repos/memberships.js';
 import { oldBackupsRepo } from '../db/repos/oldBackups.js';
-import { notify } from '../mail/notify.js';
-import * as templates from '../mail/templates.js';
 import { HttpError } from './errors.js';
 import { authorize, readBody } from './ingest.js';
 import { parseBody } from './validate.js';
@@ -238,17 +236,15 @@ export function clubBackupsRouter({ db, store, claimLimit, mailer, urls, log }) 
     });
     // Like any RM 2.3 key change, every Admin is told: the key laptops used stopped working.
     if (result.keySet) {
-      await notify(
-        { mailer, log },
-        membershipsRepo(db)
-          .admins(club.id)
-          .map((a) => a.email),
-        templates.clubChanged({
-          clubName: club.name,
-          change: `The old site's backups were brought over, and the club's old RM 2.3 cloud key is its RM 2.3 key again (${key.slice(0, 6)}…); any other RM 2.3 key stopped working`,
-          by: `${auth.user.name} <${auth.user.email}>`,
-          link: urls.club(club.slug, '/admin'),
-        }),
+      await recordClubChange(
+        { db, mailer, urls, log },
+        {
+          club,
+          actor: auth.user,
+          action: 'backup.claimed',
+          summary: `The old site's backups were brought over, and the club's old RM 2.3 cloud key is its RM 2.3 key again (${key.slice(0, 6)}…); any other RM 2.3 key stopped working`,
+          audited: true,
+        },
       );
     }
     res.json(result);

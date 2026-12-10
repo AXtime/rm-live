@@ -84,6 +84,8 @@ export function attachSockets(httpServer, { db, hub, baseDomain, findClub, log }
         reply({ ok: false, error: 'not_found' });
         return;
       }
+      // Rooms of events that were hidden or deleted were left for us; forget them.
+      for (const [p, id] of watching) if (!socket.rooms.has(room(id))) watching.delete(p);
       if (!watching.has(pathId) && watching.size >= MAX_ROOMS) {
         reply({ ok: false, error: 'too_many_events' });
         return;
@@ -104,6 +106,8 @@ export function attachSockets(httpServer, { db, hub, baseDomain, findClub, log }
 
   const unsubscribe = hub.subscribe((eventId, update) => {
     io.to(room(eventId)).emit('update', update);
+    // A hidden or deleted event: nobody stays subscribed (its id may even be reused).
+    if (update.removed) io.in(room(eventId)).socketsLeave(room(eventId));
   });
 
   log.debug('Live updates listening on /socket.io');

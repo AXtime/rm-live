@@ -71,9 +71,3 @@ const year = (ms) => new Date(ms).getUTCFullYear();
   </section>
 </template>
 
-<style scoped>
-.row-actions {
-  display: flex;
-  gap: var(--space-2);
-}
-</style>

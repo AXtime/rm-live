@@ -129,6 +129,29 @@ export function clubsRepo(db) {
       );
     },
 
+    /**
+     * Change a club's details (L8). The slug stays: it is the club's address.
+     * @param {number} id
+     * @param {Pick<Club, 'name' | 'shortName' | 'website' | 'nationalBody' | 'timeZone' | 'nameKey' | 'shortNameKey' | 'websiteHost'>} d
+     */
+    updateDetails(id, d) {
+      db.prepare(
+        `UPDATE clubs SET name = ?, short_name = ?, website = ?, national_body = ?, time_zone = ?,
+           name_key = ?, short_name_key = ?, website_host = ?, updated_at = ? WHERE id = ?`,
+      ).run(
+        d.name,
+        d.shortName,
+        d.website,
+        d.nationalBody,
+        d.timeZone,
+        d.nameKey,
+        d.shortNameKey,
+        d.websiteHost,
+        db.clock(),
+        id,
+      );
+    },
+
     /** @param {number} id @param {ClubStatus} status */
     setStatus(id, status) {
       db.prepare('UPDATE clubs SET status = ?, updated_at = ? WHERE id = ?').run(
