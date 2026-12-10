@@ -32,7 +32,8 @@ const EntrySchema = v.object({
   totalWithDropsE3: count,
   eventCount: count,
   qualified: v.boolean('must be true or false'),
-  // Points at each counting event, in `events` order; null where the driver didn't score there.
+  // Points at each counting event, in `events` order: 0 where the driver entered but scored
+  // nothing, null where they didn't enter.
   points: v.pipe(v.array(v.nullable(count)), v.maxLength(MAX_EVENTS)),
   // Indexes into `events` of the attended events left out of the total with drops.
   dropped: v.optional(v.pipe(v.array(count), v.maxLength(MAX_EVENTS)), []),
