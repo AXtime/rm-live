@@ -205,7 +205,7 @@ export function createApp({
         log,
       }),
     );
-    api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, storage, log }));
+    api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, storage, log, hub }));
     api.use(ingestRouter({ db, urls, ingestLimit, hub }));
     api.use(eventsRouter({ db }));
     api.use(reportsRouter({ db, storage }));

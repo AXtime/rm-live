@@ -52,9 +52,10 @@ async function finish() {
   const result = await page.run(() =>
     action === 'merge' ? mergeClub(slug, into, confirm) : deleteClub(slug, confirm),
   );
-  if (!result) return;
+  // A delete answers 204, which arrives as null; only undefined means it failed.
+  if (result === undefined) return;
   note.value =
-    action === 'merge'
+    action === 'merge' && result
       ? `Merged ${slug} into ${into}: ${result.people} people, ${result.events} events, ${result.reports} posted results and ${result.backups} backups moved; ${result.dropped} duplicates dropped.`
       : `Deleted ${slug}.`;
   pending.action = '';

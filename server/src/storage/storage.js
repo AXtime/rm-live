@@ -61,18 +61,23 @@ export function diskStorage(root) {
 }
 
 /**
- * Files in an S3-compatible bucket. Credentials come from the AWS SDK's usual places
- * (environment, shared files or the instance role), never from RM Live's config.
- * @param {{ bucket: string, region: string, endpoint?: string }} options
+ * Files in an S3-compatible bucket. Credentials come from `credentials` when given (the
+ * bucket's own, such as R2's, which mail through SES can't use), else from the AWS SDK's usual
+ * places (environment, shared files or the instance role); never from RM Live's config.
+ * @param {{ bucket: string, region: string, endpoint?: string, credentials?: { accessKeyId: string, secretAccessKey: string } }} options
  * @returns {Storage}
  */
-export function s3Storage({ bucket, region, endpoint }) {
+export function s3Storage({ bucket, region, endpoint, credentials }) {
   /** @type {Promise<{ client: any, s3: typeof import('@aws-sdk/client-s3') }> | undefined} */
   let loading;
   const load = () => {
     loading ??= import('@aws-sdk/client-s3').then((s3) => ({
       s3,
-      client: new s3.S3Client({ region, ...(endpoint ? { endpoint } : {}) }),
+      client: new s3.S3Client({
+        region,
+        ...(endpoint ? { endpoint } : {}),
+        ...(credentials ? { credentials } : {}),
+      }),
     }));
     return loading;
   };
@@ -104,16 +109,22 @@ export function s3Storage({ bucket, region, endpoint }) {
 }
 
 /**
- * The storage the config asks for.
+ * The storage the config asks for. The bucket's own credentials, when it has its own (R2), come
+ * from `RMLIVE_STORAGE_ACCESS_KEY_ID` and `RMLIVE_STORAGE_SECRET_ACCESS_KEY` in the environment,
+ * so the standard AWS variables stay free for SES.
  * @param {Pick<import('../config.js').Config, 'storage' | 'storageBucket' | 'storageRegion' | 'storageEndpoint' | 'dataDir'>} config
+ * @param {Record<string, string | undefined>} [env]
  * @returns {Storage}
  */
-export function createStorage(config) {
+export function createStorage(config, env = process.env) {
   if (config.storage === 's3') {
+    const accessKeyId = env.RMLIVE_STORAGE_ACCESS_KEY_ID;
+    const secretAccessKey = env.RMLIVE_STORAGE_SECRET_ACCESS_KEY;
     return s3Storage({
       bucket: config.storageBucket,
       region: config.storageRegion,
       endpoint: config.storageEndpoint || undefined,
+      credentials: accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : undefined,
     });
   }
   return diskStorage(path.join(config.dataDir, 'files'));
