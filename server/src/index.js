@@ -12,6 +12,7 @@ import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
 import { createMailer } from './mail/mailer.js';
 import { attachSockets } from './realtime/sockets.js';
+import { createStorage } from './storage/storage.js';
 import { VERSION } from './version.js';
 
 /**
@@ -98,6 +99,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     mailer: appMailer,
     getDbInfo: () => ({ path: dbPath, schemaVersion }),
     sourceUrl: config.sourceUrl,
+    storage: createStorage(config),
   });
   const server = http.createServer(app);
   const sockets = attachSockets(server, {
