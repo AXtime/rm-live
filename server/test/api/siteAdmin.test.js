@@ -85,6 +85,25 @@ test('merging folds a duplicate club into the other; the kept club wins duplicat
   assert.equal(shared.status, 200);
   await rm(url, dup.key).full(randomUUID(), 1); // the same event, sent to both
   await rm(url, dup.key).full(randomUUID(), 1, [], { ...EVENT, name: 'Points 2' });
+  // Standings: both clubs have 2027 (the kept club's stays); only the duplicate has 2026.
+  /** @param {string} key @param {number} year @param {string} name */
+  const standings = (key, year, name) =>
+    apiClient(url).post(
+      '/standings',
+      {
+        protocol: 1,
+        epoch: randomUUID(),
+        seq: 1,
+        year,
+        season: { name },
+        events: [],
+        boards: { class: [], pax: [] },
+      },
+      { authorization: `Bearer ${key}` },
+    );
+  assert.equal((await standings(nwr.key, 2027, 'Kept 2027')).status, 200);
+  assert.equal((await standings(dup.key, 2027, 'Dup 2027')).status, 200);
+  assert.equal((await standings(dup.key, 2026, 'Dup 2026')).status, 200);
 
   assert.equal(
     (await alex.post('/admin/clubs/nwrdup/merge', { into: 'nwr', confirm: 'nwrdup' })).status,
@@ -120,6 +139,14 @@ test('merging folds a duplicate club into the other; the kept club wins duplicat
   // The merged club's address stays taken; its key went with it (the kept club had its own).
   assert.equal((await boss.get('/clubs/slug-check?slug=nwrdup')).body.available, false);
   assert.equal((await rm(url, dup.key).full(randomUUID(), 3)).status, 401);
+  const seasons = (await apiClient(url, { host: 'nwr.axti.test' }).get('/standings')).body.seasons;
+  assert.deepEqual(
+    seasons.map((/** @type {any} */ x) => [x.year, x.name]),
+    [
+      [2027, 'Kept 2027'],
+      [2026, 'Dup 2026'],
+    ],
+  );
   const history = auditRepo(db).listForClub(nwr.club.id);
   assert.equal(history[0].action, 'club.merged');
 });

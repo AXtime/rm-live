@@ -55,6 +55,7 @@ test('the real migrations apply to an empty database, once', (t) => {
     'rm_installs',
     'rm_links',
     'schema_migrations',
+    'season_standings',
     'sessions',
     'settings',
     'users',

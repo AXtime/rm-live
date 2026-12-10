@@ -20,6 +20,7 @@ import { reportsRouter } from './api/reports.js';
 import { rm2Router } from './api/rm2.js';
 import { siteRouter } from './api/site.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
+import { standingsRouter } from './api/standings.js';
 import { requireJsonWrites } from './api/validate.js';
 import { loadSession, requireSameOrigin } from './auth/middleware.js';
 import { createRateLimiter } from './auth/rateLimit.js';
@@ -233,6 +234,7 @@ export function createApp({
     }
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, storage, log, hub }));
     api.use(ingestRouter({ db, urls, ingestLimit, hub }));
+    api.use(standingsRouter({ db, urls, ingestLimit }));
     api.use(eventsRouter({ db }));
     api.use(reportsRouter({ db, storage }));
     api.use(liveRouter({ db, urls }));

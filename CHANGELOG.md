@@ -5,6 +5,7 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
+- L14 season standings (server): RM 3 sends each season's standings whole (`POST /api/v1/standings`, `DELETE /api/v1/standings/<year>`, gzip allowed, an older send never wins), and the club's address serves them (`GET /api/v1/standings`, `/standings/<year>`). Names and points only.
 - A new live.axti.me home page: a welcome banner with the AXti.me car, a badge for today's events, counts, live and recent-result tiles, how it works, a searchable club list and a sign-up box for clubs, laid out for phones, tablets and laptops.
 - Laptop and tablet layouts: live results show as a table (place, driver and car, number, class, places, time) with the watch list and top times beside it; events, recent results and clubs are tiles; the club admin, site admin and account pages put their panels in two columns. Phones keep the one-column layout.
 - Connecting RM is a step-by-step flow: a step header (Your account, Confirm your email, Your club, Connect RM) sits above sign-up, login, the confirmation pages, club registration and the Connect page, which share one centred column.
