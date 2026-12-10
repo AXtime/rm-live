@@ -65,8 +65,9 @@ async function readBackupUpload(req) {
   if (data.length > MAX_RM2_BACKUP_BYTES) {
     throw new HttpError('validation', 'The backup file is too large.', { status: 413 });
   }
-  // A zip starts PK\x03\x04 (or PK\x05\x06 when empty).
-  if (data.length < 4 || data[0] !== 0x50 || data[1] !== 0x4b) {
+  // A zip starts with a local file header, PK\x03\x04 (or PK\x05\x06 when empty).
+  const signature = data.subarray(0, 4).toString('latin1');
+  if (signature !== 'PK\x03\x04' && signature !== 'PK\x05\x06') {
     throw new HttpError('validation', 'The backup file is not a zip.');
   }
   return { name: file.name, data };
@@ -340,10 +341,12 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, backups, urls })
   router.post('/backup', async (req, res) => {
     const { club, keyId } = legacyClub(db, ingestLimit, req, res);
     const store = needBackups();
-    const { name, data } = await readBackupUpload(req);
-    const match = RM2_BACKUP_NAME.exec(name);
-    if (!match) throw new HttpError('validation', 'The backup file name is not one RM makes.');
-    await store.save({ clubId: club.id, format: 'rm2', label: match[1], fileName: name, data });
+    await store.upload(async () => {
+      const { name, data } = await readBackupUpload(req);
+      const match = RM2_BACKUP_NAME.exec(name);
+      if (!match) throw new HttpError('validation', 'The backup file name is not one RM makes.');
+      await store.save({ clubId: club.id, format: 'rm2', label: match[1], fileName: name, data });
+    });
     clubKeysRepo(db).touch(keyId);
     res.json({ success: true, message: '' });
   });

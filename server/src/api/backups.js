@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { randomBytes } from 'node:crypto';
 import express from 'express';
 import * as v from 'valibot';
 import { requireClubRole } from '../auth/clubAccess.js';
@@ -35,7 +36,9 @@ const UploadHeadersSchema = v.object({
 function fileNameFor(label, ms) {
   const safe = label.replace(/[^A-Za-z0-9-]+/g, '_').slice(0, 60) || 'backup';
   const d = new Date(ms).toISOString();
-  return `axtime-backup_${safe}_${d.slice(0, 10)}-${d.slice(11, 13)}-${d.slice(14, 16)}-${d.slice(17, 19)}.axtbak`;
+  const stamp = `${d.slice(0, 10)}-${d.slice(11, 13)}-${d.slice(14, 16)}-${d.slice(17, 19)}`;
+  // A random part, so two uploads with one label in one second never replace each other.
+  return `axtime-backup_${safe}_${stamp}_${randomBytes(4).toString('hex')}.axtbak`;
 }
 
 /**
@@ -45,9 +48,10 @@ function fileNameFor(label, ms) {
  * @param {Buffer} data
  */
 export function sendBackup(res, backup, data) {
+  // attachment() encodes any file name safely (RFC 6266), Unicode labels included.
+  res.attachment(backup.fileName);
   res.set({
     'Content-Type': backup.format === 'rm2' ? 'application/zip' : 'application/octet-stream',
-    'Content-Disposition': `attachment; filename="${backup.fileName.replace(/["\\]/g, '_')}"`,
     'Cache-Control': 'no-store',
   });
   res.send(data);
@@ -66,19 +70,32 @@ export function backupsRouter({ db, store, ingestLimit }) {
 
   router.post('/backups', async (req, res) => {
     const { club, keyId } = authorize(db, ingestLimit, req, res);
+    // RM 3 URL-encodes the label, so any text fits in a header.
+    let label = req.headers['x-backup-label'];
+    if (typeof label === 'string') {
+      try {
+        label = decodeURIComponent(label);
+      } catch {
+        throw new HttpError('validation', 'X-Backup-Label is not valid URL encoding', {
+          fields: { 'x-backup-label': 'is not valid URL encoding' },
+        });
+      }
+    }
     const headers = parseBody(UploadHeadersSchema, {
-      'x-backup-label': req.headers['x-backup-label'],
+      'x-backup-label': label,
       'x-backup-format': req.headers['x-backup-format'],
     });
-    const data = await readBody(req, MAX_BACKUP_BYTES);
-    if (!data.length) throw new HttpError('validation', 'The backup file is empty');
-    const label = headers['x-backup-label'];
-    const saved = await store.save({
-      clubId: club.id,
-      format: 'axtbak',
-      label,
-      fileName: fileNameFor(label, db.clock()),
-      data,
+    const saved = await store.upload(async () => {
+      const data = await readBody(req, MAX_BACKUP_BYTES);
+      if (!data.length) throw new HttpError('validation', 'The backup file is empty');
+      const name = headers['x-backup-label'];
+      return store.save({
+        clubId: club.id,
+        format: 'axtbak',
+        label: name,
+        fileName: fileNameFor(name, db.clock()),
+        data,
+      });
     });
     clubKeysRepo(db).touch(keyId);
     res.status(201).json({ item: backupItem(saved) });
@@ -102,7 +119,7 @@ export function backupsRouter({ db, store, ingestLimit }) {
     const backup = backupsRepo(db).get(club.id, parseBody(BackupIdSchema, req.params.id));
     if (!backup) throw new HttpError('not_found', 'No such backup');
     await store.remove(backup);
-    res.status(204).end();
+    res.json({ ok: true });
   });
 
   return router;

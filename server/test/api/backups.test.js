@@ -87,7 +87,13 @@ async function setup(/** @type {import('node:test').TestContext} */ t) {
   /** RM 3's calls. */
   const rm3 = (/** @type {string} */ key) => ({
     /** @param {Buffer} data @param {Record<string, string>} [headers] */
-    upload: (data, headers = { 'x-backup-label': 'After event 3', 'x-backup-format': 'axtbak' }) =>
+    upload: (
+      data,
+      headers = {
+        'x-backup-label': encodeURIComponent('After event 3'),
+        'x-backup-format': 'axtbak',
+      },
+    ) =>
       call(url, 'POST', '/api/v1/backups', {
         body: data,
         headers: {
@@ -148,7 +154,7 @@ test('RM 3 uploads, lists, downloads and deletes its club’s backups, stored en
   assert.deepEqual(got.bytes, data);
   assert.match(
     String(got.headers['content-disposition']),
-    /^attachment; filename="axtime-backup_After_event_3_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\.axtbak"$/,
+    /^attachment; filename="?axtime-backup_After_event_3_\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}_[0-9a-f]{8}\.axtbak"?$/,
   );
 
   // On disk the file is encrypted.
@@ -163,7 +169,7 @@ test('RM 3 uploads, lists, downloads and deletes its club’s backups, stored en
   assert.equal((await rm3(b.key).get(item.id)).status, 404);
   assert.equal((await rm3(b.key).del(item.id)).status, 404);
 
-  assert.equal((await rm3(a.key).del(item.id)).status, 204);
+  assert.deepEqual((await rm3(a.key).del(item.id)).body, { ok: true });
   assert.deepEqual((await rm3(a.key).list()).body.items, []);
   assert.deepEqual(await readdir(dir), []);
 });
@@ -182,6 +188,11 @@ test('RM 3 backup calls check the key, the headers and the host', async (t) => {
   });
   assert.equal(wrongFormat.status, 400);
   assert.equal((await rm3(a.key).upload(Buffer.alloc(0))).status, 400);
+  const badEncoding = await rm3(a.key).upload(data, {
+    'x-backup-label': '%E0%A4%A',
+    'x-backup-format': 'axtbak',
+  });
+  assert.equal(badEncoding.status, 400);
   assert.equal((await rm3(a.key).get('../../etc')).status, 404);
   const onClubHost = await call(url, 'GET', '/api/v1/backups', {
     host: 'nwr.axti.test',
@@ -225,6 +236,7 @@ test('RM 2.3 backup calls check the key, the file name and the file', async (t) 
   assert.equal((await rm2().upload('evil/../x.zip', zip('x'))).status, 400);
   assert.equal((await rm2().upload('axtime-backup_x_today.zip', zip('x'))).status, 400);
   assert.equal((await rm2().upload(name, Buffer.from('not a zip'))).status, 400);
+  assert.equal((await rm2().upload(name, Buffer.from('PKnot-a-zip'))).status, 400);
 
   // Another club's RM 2.3 key can't reach this club's backup.
   await rm2().upload(name, zip('x'));
@@ -240,6 +252,28 @@ test('RM 2.3 backup calls check the key, the file name and the file', async (t) 
   assert.equal((await rm2(other.key).get(name)).status, 404);
   assert.equal((await rm2(other.key).del(name)).status, 404);
   assert.equal((await rm2().get(name)).status, 200);
+});
+
+test('labels can be any text, and uploads never replace each other by accident', async (t) => {
+  const { a, rm2, rm3 } = await setup(t);
+  const headers = {
+    'x-backup-label': encodeURIComponent('Saison été 春'),
+    'x-backup-format': 'axtbak',
+  };
+  const [one, two] = await Promise.all([
+    rm3(a.key).upload(Buffer.from('one'), headers),
+    rm3(a.key).upload(Buffer.from('two'), headers),
+  ]);
+  assert.equal(one.body.item.label, 'Saison été 春');
+  assert.equal((await rm3(a.key).list()).body.items.length, 2, 'both kept');
+  assert.deepEqual((await rm3(a.key).get(two.body.item.id)).bytes, Buffer.from('two'));
+
+  // An RM 2.3 zip with a Unicode label still downloads.
+  const name = 'axtime-backup_春季_2027-04-11-07-30-00.zip';
+  await rm2().upload(name, zip('spring'));
+  const got = await rm2().get(encodeURIComponent(name));
+  assert.equal(got.status, 200);
+  assert.match(String(got.headers['content-disposition']), /filename\*=UTF-8''/);
 });
 
 test('a damaged backup file is refused, not restored', async (t) => {

@@ -14,8 +14,8 @@ export const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
 export const CLUB_LIMITS = { count: 500, bytes: 10 * 1024 * 1024 * 1024 };
 
 /**
- * At most `n` callers at once; the rest wait their turn. Backups are held in memory while they
- * are encrypted, so this bounds the memory a burst of uploads can take.
+ * At most `n` callers at once; the rest wait their turn, before reading anything. Uploads are
+ * held in memory while they are read and encrypted, so this bounds the memory a burst can take.
  * @param {number} n
  */
 function createGate(n) {
@@ -51,13 +51,24 @@ export function createBackupStore({ db, storage, key, limits = CLUB_LIMITS, log 
 
   return {
     /**
-     * Store a backup. A backup with the same file name in the same club is replaced.
+     * Run an upload (reading its body and saving it) holding one of the two upload permits, so a
+     * burst of uploads never holds more than two files in memory.
+     * @template T
+     * @param {() => Promise<T>} fn
+     * @returns {Promise<T>}
+     */
+    upload(fn) {
+      return gate.run(fn);
+    },
+
+    /**
+     * Store a backup. Call it inside `upload()` when the data comes from a request. A backup with the same file name in the same club is replaced.
      * Throws 409 when the club would go over its limits.
      * @param {{ clubId: number, format: 'axtbak' | 'rm2', label: string, fileName: string, data: Buffer }} b
      * @returns {Promise<import('../db/repos/backups.js').Backup>}
      */
     save(b) {
-      return gate.run(async () => {
+      return (async () => {
         const storageKey = `backups/${b.clubId}/${randomBytes(12).toString('base64url')}.bin`;
         const sha256 = createHash('sha256').update(b.data).digest('hex');
         await storage.put(storageKey, encrypt(key, b.data), {
@@ -103,7 +114,7 @@ export function createBackupStore({ db, storage, key, limits = CLUB_LIMITS, log 
           });
         }
         return saved;
-      });
+      })();
     },
 
     /**
