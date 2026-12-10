@@ -149,3 +149,25 @@
   max-width: 30rem;
   margin-inline: auto;
 }
+
+/* A list of items, each a line with its actions at the end (admin pages). */
+.rows {
+  display: grid;
+  gap: var(--space-3);
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}

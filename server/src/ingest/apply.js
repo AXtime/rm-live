@@ -11,6 +11,7 @@ import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
 // - A delta (not full) for an unknown event, or from another epoch, is ignored and answered with
 //   resync, so RM sends the event whole.
 // - A delta at or below the last whole send's id is ignored, even for a row the server never saw.
+// - A delta for an event whose club asked for a resync (L8) is ignored and answered with resync.
 // - Removing the event keeps a watermark (removed_at); changes at or below it are ignored.
 
 /**
@@ -84,6 +85,7 @@ export function applyIngest(db, clubId, body) {
       }
       rows.removeAll(event.id, snapshotId);
       events.setSnapshotMark(event.id, snapshotId);
+      events.setResync(event.id, false);
       for (const change of sent.changes) applyChange(change, event.id, true);
       events.raiseMaxMark(event.id, snapshotId);
       const seq = events.bumpSeq(event.id);
@@ -100,7 +102,8 @@ export function applyIngest(db, clubId, body) {
       continue;
     }
 
-    if (!event || event.epoch !== body.epoch) {
+    // A club asked for the event whole (L8): changes wait until RM sends it.
+    if (!event || event.epoch !== body.epoch || event.resyncRequested) {
       outcomes.push({
         liveId: sent.liveId,
         pathId: event?.pathId ?? '',

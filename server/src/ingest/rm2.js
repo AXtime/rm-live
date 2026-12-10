@@ -250,7 +250,7 @@ export function applyRm2(db, clubId, type, liveId, data) {
     // An RM 3 event can't take RM 2.3 changes; RM 3 ids never look like RM 2.3's anyway.
     return { needFull: false, eventId: 0, pathId: '', update: null };
   }
-  if (type !== 'full' && (!event || event.removedAt !== null)) {
+  if (type !== 'full' && (!event || event.removedAt !== null || event.resyncRequested)) {
     return { needFull: true, eventId: 0, pathId: '', update: null };
   }
 

@@ -18,9 +18,13 @@ import {
   withdrawInvitation,
 } from '../../api/clubs.js';
 import ClubBackups from '../../components/ClubBackups.vue';
+import ClubDetails from '../../components/ClubDetails.vue';
+import ClubEventsAdmin from '../../components/ClubEventsAdmin.vue';
+import ClubReportsAdmin from '../../components/ClubReportsAdmin.vue';
 import FormField from '../../components/FormField.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
 import PageHeader from '../../components/PageHeader.vue';
+import RmSetup from '../../components/RmSetup.vue';
 import { useForm } from '../../composables/useForm.js';
 import { useAuthStore } from '../../stores/auth.js';
 import { useSiteStore } from '../../stores/site.js';
@@ -34,6 +38,12 @@ const ACTIONS = {
   'rm2key.created': 'made the RM 2.3 key',
   'rm2key.rotated': 'made a new RM 2.3 key',
   'backup.deleted': 'deleted a cloud backup',
+  'club.details_changed': 'changed the club’s details',
+  'event.hidden': 'hid the event',
+  'event.shown': 'showed the event',
+  'event.resync': 'asked RM to resend the event',
+  'event.deleted': 'deleted the event',
+  'report.deleted': 'deleted the posted results for',
   'backup.claimed': 'brought over the backups from the old site',
   'backup.assigned': 'gave the club backups from the old site',
   'invitation.sent': 'invited',
@@ -49,6 +59,7 @@ const site = useSiteStore();
 /** @param {string} text */
 const escapeHtml = (text) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const clubAddress = window.location.origin;
 const embedCode = `<iframe src="${window.location.origin}/embed" title="${escapeHtml(site.club?.name ?? 'Club')} live results" width="100%" height="480" style="border:0" loading="lazy"></iframe>`;
 const router = useRouter();
 /** @type {import('vue').Ref<import('../../api/clubs.js').Role | null>} */
@@ -196,7 +207,7 @@ function describe(e) {
 
 <template>
   <section class="stack" data-testid="club-admin">
-    <PageHeader :title="site.club?.name ?? 'Club'" description="People, keys, backups and history" />
+    <PageHeader :title="site.club?.name ?? 'Club'" description="Details, events, people, keys, backups and history" />
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
 
     <p v-if="loaded && !page.error.value && !canSee" class="alert" role="status">
@@ -205,6 +216,10 @@ function describe(e) {
 
     <template v-if="canSee">
       <p v-if="act.error.value" class="alert" role="alert">{{ act.error.value }}</p>
+
+      <ClubDetails :is-admin="isAdmin" @changed="loadAll" />
+      <ClubEventsAdmin :is-admin="isAdmin" />
+      <ClubReportsAdmin />
 
       <section class="card stack" aria-labelledby="people-h">
         <h2 id="people-h">People</h2>
@@ -275,6 +290,8 @@ function describe(e) {
         </template>
       </section>
 
+      <RmSetup :club-address="clubAddress" />
+
       <section class="card stack" aria-labelledby="key-h">
         <h2 id="key-h">Club key</h2>
         <p class="muted">RM uses this key to publish results and keep cloud backups here.</p>
@@ -335,24 +352,6 @@ function describe(e) {
   white-space: pre-wrap;
   word-break: break-all;
   margin: 0;
-}
-.rows {
-  display: grid;
-  gap: var(--space-3);
-  padding: 0;
-  list-style: none;
-}
-.row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  align-items: center;
-  justify-content: space-between;
-}
-.row-actions {
-  display: flex;
-  gap: var(--space-2);
-  align-items: center;
 }
 .field {
   display: grid;

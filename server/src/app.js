@@ -7,6 +7,7 @@ import express from 'express';
 import { authRouter } from './api/auth.js';
 import { backupsRouter, clubBackupsRouter } from './api/backups.js';
 import { clubRouter } from './api/club.js';
+import { clubAdminRouter } from './api/clubAdmin.js';
 import { clubsRouter } from './api/clubs.js';
 import { errorBody, HttpError } from './api/errors.js';
 import { eventsRouter } from './api/events.js';
@@ -191,6 +192,7 @@ export function createApp({
         log,
       }),
     );
+    api.use(clubAdminRouter({ db, storage, hub, mailer, urls, directory: clubDirectory, log }));
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, log }));
     api.use(ingestRouter({ db, urls, ingestLimit, hub }));
     api.use(eventsRouter({ db }));
