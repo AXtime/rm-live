@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { test } from 'node:test';
+import { io as connect } from 'socket.io-client';
 import { clubsRepo } from '../../src/db/repos/clubs.js';
 import { membershipsRepo } from '../../src/db/repos/memberships.js';
 import { reportsRepo } from '../../src/db/repos/reports.js';
@@ -43,6 +44,11 @@ async function onClub(url, platform, slug) {
   const api = apiClient(url, { host: `${slug}.axti.test` });
   await api.post('/auth/handoff/redeem', { token: new URL(res.body.url).hash.slice(1) });
   return api;
+}
+
+/** @param {() => boolean} ok */
+async function waitFor(ok) {
+  for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20));
 }
 
 async function setup(/** @type {import('node:test').TestContext} */ t) {
@@ -218,4 +224,73 @@ test('posted reports are listed and deleted from the admin page', async (t) => {
   assert.equal(await storage.get(storageKey), null);
   assert.equal((await publicSite.get('/reports/Rep0rt1')).status, 404);
   assert.equal((await admin.del('/club/reports/Rep0rt1')).status, 404);
+});
+
+test('viewers of an event are let go when it is hidden', async (t) => {
+  const { url, manager, client } = await setup(t);
+  const liveId = randomUUID();
+  await client.full(liveId, 5, [{ kind: 'participant', rowId: 1, data: driver('Ann', 45000) }]);
+  const [event] = (await manager.get('/club/events')).body.events;
+  const socket = connect(url, {
+    transports: ['websocket'],
+    extraHeaders: { host: 'nwr.axti.test' },
+    reconnection: false,
+    forceNew: true,
+  });
+  t.after(() => socket.close());
+  /** @type {any[]} */
+  const updates = [];
+  socket.on('update', (u) => updates.push(u));
+  assert.equal((await socket.timeout(2000).emitWithAck('join', event.pathId)).ok, true);
+
+  await manager.patch(`/club/events/${event.pathId}`, { hidden: true });
+  await waitFor(() => updates.length === 1);
+  assert.equal(updates[0].removed, true);
+  // RM keeps updating it; the old viewer hears nothing more.
+  await client.delta(liveId, [
+    { id: 6, kind: 'participant', rowId: 2, deleted: false, data: driver('Bo', 46000) },
+  ]);
+  await new Promise((r) => setTimeout(r, 100));
+  assert.equal(updates.length, 1);
+  // Shown again, it can be watched again.
+  await manager.patch(`/club/events/${event.pathId}`, { hidden: false });
+  assert.equal((await socket.timeout(2000).emitWithAck('join', event.pathId)).ok, true);
+});
+
+test('RM deleting an event goes through while a resync waits', async (t) => {
+  const { manager, client, publicSite } = await setup(t);
+  const liveId = randomUUID();
+  await client.full(liveId, 5, [{ kind: 'participant', rowId: 1, data: driver('Ann', 45000) }]);
+  const [event] = (await manager.get('/club/events')).body.events;
+  await manager.post(`/club/events/${event.pathId}/resync`);
+  const res = await client.delta(liveId, [
+    { id: 6, kind: 'participant', rowId: 2, deleted: false, data: driver('Bo', 46000) },
+    { id: 7, kind: 'event', rowId: 0, deleted: true, data: null },
+  ]);
+  assert.equal(res.body.events[0].resync, false);
+  assert.equal((await publicSite.get(`/events/${event.pathId}`)).status, 404);
+  assert.deepEqual((await manager.get('/club/events')).body.events, []);
+});
+
+test('an unchanged name or address never blocks another change', async (t) => {
+  const { url, sent, db, running } = await setup(t);
+  // A brand-name address, approved by the site admin when it was registered.
+  const porsche = addClub(db, 'porsche');
+  running.app.locals.directory.refresh();
+  const kim = await person({ url, sent }, 'kim@example.com');
+  membershipsRepo(db).upsert(
+    porsche.club.id,
+    /** @type {any} */ (usersRepo(db).getByEmail('kim@example.com')).id,
+    'admin',
+  );
+  const admin = await onClub(url, kim, 'porsche');
+  const { club } = (await admin.get('/club/details')).body;
+  delete club.slug;
+  const res = await admin.patch('/club/details', {
+    ...club,
+    website: 'https://porsche-club.example.org',
+    timeZone: 'America/Denver',
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.club.timeZone, 'America/Denver');
 });

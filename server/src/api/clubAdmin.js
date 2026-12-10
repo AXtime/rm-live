@@ -81,7 +81,17 @@ export function clubAdminRouter({ db, storage, hub, mailer, urls, directory, log
       );
       if (changed.some((k) => k === 'name' || k === 'shortName' || k === 'website')) {
         const others = clubs.listForMatching().filter((c) => c.id !== club.id);
-        const match = matchClub({ ...body, slug: club.slug }, others);
+        // Only what changed is checked: an unchanged name or the fixed address never blocks an
+        // edit (blank values match nothing).
+        const match = matchClub(
+          {
+            name: changed.includes('name') ? body.name : '',
+            shortName: changed.includes('shortName') ? body.shortName : '',
+            website: changed.includes('website') ? body.website : null,
+            slug: '',
+          },
+          others,
+        );
         if (match.kind !== 'none') {
           const message = match.club
             ? `That looks too much like ${match.club.name} (${match.reason}). Ask the site admin if this club really should have it.`
