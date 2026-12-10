@@ -4,6 +4,8 @@
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { confirmPasswordReset } from '../../api/auth.js';
+import { linkCodeOf } from '../../api/link.js';
+import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
 import { safeNext } from '../../router.js';
@@ -35,6 +37,7 @@ async function submit() {
 </script>
 
 <template>
+  <ConnectSteps v-if="linkCodeOf(next)" :current="2" centered />
   <section class="stack auth-card card">
     <h1>Choose a new password</h1>
     <p v-if="error || fields.token" class="alert" role="alert">
