@@ -41,9 +41,10 @@ export const HANDOFF_TTL_MS = 60 * 1000;
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.registerLimit
  *   Per user.
  * @param {import('../log.js').Logger} deps.log
+ * @param {import('../clubs/seal.js').KeySealer | null} [deps.sealer] Seals new RM 3 keys (L12).
  * @returns {import('express').Router}
  */
-export function clubsRouter({ db, mailer, urls, directory, registerLimit, log }) {
+export function clubsRouter({ db, mailer, urls, directory, registerLimit, log, sealer = null }) {
   const router = Router();
   const clubs = clubsRepo(db);
   const keys = clubKeysRepo(db);
@@ -165,6 +166,7 @@ export function clubsRouter({ db, mailer, urls, directory, registerLimit, log })
           keyHash: made.hash,
           prefix: made.prefix,
           createdBy: auth.user.id,
+          sealed: sealer?.seal(made.key) ?? null,
         });
         audit.add({ clubId: club.id, userId: auth.user.id, action: 'key.created', ip: req.ip });
         key = made.key;

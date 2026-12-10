@@ -8,6 +8,7 @@ import { loadBackupKey } from './backups/crypto.js';
 import { ConfigError, loadConfig } from './config.js';
 import { MigrationError, migrate } from './db/migrate.js';
 import { emailTokensRepo } from './db/repos/emailTokens.js';
+import { linksRepo } from './db/repos/links.js';
 import { loginHandoffsRepo } from './db/repos/loginHandoffs.js';
 import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
@@ -76,6 +77,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
       sessions.purgeExpired();
       emailTokens.purge(openDb.clock());
       handoffs.purge(openDb.clock());
+      linksRepo(openDb).purge(openDb.clock());
     },
     60 * 60 * 1000,
   );

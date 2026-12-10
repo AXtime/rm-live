@@ -50,9 +50,10 @@ const NO_CLUB =
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.claimLimit
  * @param {import('../log.js').Logger} deps.log
  * @param {import('../realtime/hub.js').Hub} deps.hub
+ * @param {import('../clubs/seal.js').KeySealer | null} [deps.sealer] Seals new RM 3 keys (L12).
  * @returns {import('express').Router}
  */
-export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub }) {
+export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, sealer = null }) {
   const router = Router();
   const clubs = clubsRepo(db);
   const keys = clubKeysRepo(db);
@@ -109,6 +110,7 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub }) {
         keyHash: made.hash,
         prefix: made.prefix,
         createdBy: auth.user.id,
+        sealed: sealer?.seal(made.key) ?? null,
       });
       audit.add({ clubId: club.id, userId: auth.user.id, action: 'key.created', ip: req.ip });
       return { club, key: made.key };

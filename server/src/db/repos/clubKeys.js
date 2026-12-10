@@ -32,20 +32,21 @@ export function clubKeysRepo(db) {
   return {
     /**
      * Revoke the club's live keys of this kind and store a new one.
-     * @param {{ clubId: number, kind: 'rm3' | 'rm2-legacy', keyHash: string, prefix: string, createdBy: number | null }} k
+     * @param {{ clubId: number, kind: 'rm3' | 'rm2-legacy', keyHash: string, prefix: string, createdBy: number | null, sealed?: Buffer | null }} k
+     *   `sealed`: the key itself, sealed (L12), so it can go to the club's next computer.
      * @returns {ClubKey}
      */
-    replace({ clubId, kind, keyHash, prefix, createdBy }) {
+    replace({ clubId, kind, keyHash, prefix, createdBy, sealed = null }) {
       const now = db.clock();
       db.prepare(
         `UPDATE club_keys SET revoked_at = ? WHERE club_id = ? AND kind = ? AND revoked_at IS NULL`,
       ).run(now, clubId, kind);
       const { lastInsertRowid } = db
         .prepare(
-          `INSERT INTO club_keys (club_id, kind, key_hash, prefix, created_by, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO club_keys (club_id, kind, key_hash, prefix, created_by, created_at,
+             key_sealed) VALUES (?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(clubId, kind, keyHash, prefix, createdBy, now);
+        .run(clubId, kind, keyHash, prefix, createdBy, now, sealed);
       return toKey(
         /** @type {any} */ (
           db.prepare(`SELECT ${COLUMNS} FROM club_keys WHERE id = ?`).get(Number(lastInsertRowid))
@@ -105,6 +106,23 @@ export function clubKeysRepo(db) {
         `UPDATE club_keys SET revoked_at = ? WHERE club_id = ? AND kind = ? AND revoked_at IS NULL`,
       ).run(db.clock(), row.club_id, row.kind);
       db.prepare('UPDATE club_keys SET revoked_at = NULL WHERE id = ?').run(id);
+    },
+
+    /**
+     * The club's live RM 3 key, sealed, if live kept it (keys made before L12 are only hashed).
+     * @param {number} clubId
+     * @returns {{ id: number, sealed: Buffer } | null}
+     */
+    sealedRm3(clubId) {
+      const row = db
+        .prepare(
+          `SELECT id, key_sealed FROM club_keys
+           WHERE club_id = ? AND kind = 'rm3' AND revoked_at IS NULL AND key_sealed IS NOT NULL`,
+        )
+        .get(clubId);
+      return row
+        ? { id: Number(row.id), sealed: Buffer.from(/** @type {Uint8Array} */ (row.key_sealed)) }
+        : null;
     },
 
     /** @param {number} id */
