@@ -134,6 +134,22 @@ export function reportsRepo(db) {
     },
 
     /**
+     * How many reports the public lists would show since a time, with no limit (the home page's
+     * "results this week").
+     * @param {number} since @returns {number}
+     */
+    countRecent(since) {
+      const row = db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM reports r JOIN clubs c ON c.id = r.club_id
+           WHERE c.status = 'active' AND (r.imported = 0 OR c.old_results_shown = 1)
+             AND r.updated_at >= ?`,
+        )
+        .get(since);
+      return Number(row?.n ?? 0);
+    },
+
+    /**
      * Reports of active clubs posted since a time, newest first, with their club.
      * @param {number} since Epoch ms.
      * @param {number} limit

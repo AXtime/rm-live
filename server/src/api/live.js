@@ -69,6 +69,7 @@ export function liveRouter({ db, urls }) {
   router.get('/live/results', (req, res) => {
     platformOnly(req);
     // The latest 20 of any age, or with ?days=7&limit=5 the last week's 5 (the home page).
+    // `total` counts every report in the same window, without the limit.
     const since = req.query.days === '7' ? db.clock() - 7 * DAY : 0;
     const limit = req.query.limit === '5' ? 5 : 20;
     const reports = reportsRepo(db)
@@ -78,8 +79,9 @@ export function liveRouter({ db, urls }) {
         club: { slug: r.clubSlug, name: r.clubName },
         url: urls.club(r.clubSlug, `/results/${r.id}`),
       }));
+    const total = reportsRepo(db).countRecent(since);
     res.set('Cache-Control', 'no-cache');
-    res.json({ reports });
+    res.json({ reports, total });
   });
 
   router.get('/live/clubs', (req, res) => {

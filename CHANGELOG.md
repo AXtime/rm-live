@@ -5,7 +5,7 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Added
-- A new live.axti.me home page: a welcome banner with the AXti.me car, a live-now badge, counts, live and recent-result tiles, how it works, a searchable club list and a sign-up box for clubs, laid out for phones, tablets and laptops.
+- A new live.axti.me home page: a welcome banner with the AXti.me car, a badge for today's events, counts, live and recent-result tiles, how it works, a searchable club list and a sign-up box for clubs, laid out for phones, tablets and laptops.
 - Laptop and tablet layouts: live results show as a table (place, driver and car, number, class, places, time) with the watch list and top times beside it; events, recent results and clubs are tiles; the club admin, site admin and account pages put their panels in two columns. Phones keep the one-column layout.
 - Connecting RM is a step-by-step flow: a step header (Your account, Confirm your email, Your club, Connect RM) sits above sign-up, login, the confirmation pages, club registration and the Connect page, which share one centred column.
 - L13 connecting RM (pages): `/link/<code>` on live.axti.me, where an Admin checks the computer RM named and connects it to one of their clubs (or claims the old-site club its old cloud key belongs to); registering a club from there is prefilled from RM and leads back. The club admin page lists the computers running RM, with Remove, and makes connect codes.

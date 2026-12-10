@@ -7,6 +7,7 @@ import { clubDirectory, recentResults, todayEvents } from '../api/live.js';
 const today = ref([]);
 /** @type {import('vue').Ref<import('../api/live.js').PostedReport[]>} */
 const reports = ref([]);
+const reportsTotal = ref(0);
 /** @type {import('vue').Ref<import('../api/live.js').ClubListing[]>} */
 const clubs = ref([]);
 const status = ref('loading');
@@ -21,6 +22,7 @@ onMounted(async () => {
     ]);
     today.value = t.events;
     reports.value = r.reports;
+    reportsTotal.value = r.total ?? r.reports.length;
     clubs.value = c.clubs;
     status.value = 'ready';
   } catch {
@@ -76,7 +78,7 @@ const shownClubs = computed(() => {
       <div class="hero-text">
         <a v-if="today.length" class="live-pill" href="#today-h">
           <span class="live-dot" aria-hidden="true"></span>
-          {{ count(today.length, 'event', 'events') }} live right now
+          {{ count(today.length, 'event', 'events') }} on today
         </a>
         <p v-else class="eyebrow">AXti.me RM Live</p>
         <h1 id="hero-h">Autocross results, <span class="hero-accent">live from the grid.</span></h1>
@@ -109,8 +111,8 @@ const shownClubs = computed(() => {
           <span class="stat-label">{{ today.length === 1 ? 'event' : 'events' }} today</span>
         </li>
         <li class="stat">
-          <span class="stat-n">{{ reports.length }}</span>
-          <span class="stat-label">{{ reports.length === 1 ? 'result' : 'results' }} this week</span>
+          <span class="stat-n">{{ reportsTotal }}</span>
+          <span class="stat-label">{{ reportsTotal === 1 ? 'result' : 'results' }} this week</span>
         </li>
         <li class="stat">
           <span class="stat-n">{{ clubs.length }}</span>
@@ -119,7 +121,7 @@ const shownClubs = computed(() => {
       </ul>
 
       <section class="section" aria-labelledby="today-h">
-        <h2 id="today-h">Live today</h2>
+        <h2 id="today-h">Today's events</h2>
         <div v-if="!today.length" class="empty">
           <span class="empty-icon" aria-hidden="true">🏁</span>
           <p>No club is on course today. Recent results are just below.</p>
@@ -127,7 +129,7 @@ const shownClubs = computed(() => {
         <ul v-else class="tile-grid">
           <li v-for="e in today" :key="e.url">
             <a class="card tile tile-live" :href="e.url">
-              <span class="badge-live"><span class="live-dot" aria-hidden="true"></span>Live</span>
+              <span class="badge-live"><span class="live-dot" aria-hidden="true"></span>Today</span>
               <strong class="tile-title">{{ label(e) }}</strong>
               <span class="muted">{{ e.club.name }}<template v-if="e.locationName"> · {{ e.locationName }}</template></span>
               <span class="tile-go" aria-hidden="true">Watch →</span>
