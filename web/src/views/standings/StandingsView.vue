@@ -123,7 +123,7 @@ const pickSeason = (year) => router.push({ path: `/standings/${year}`, query: ro
     <div v-else-if="status === 'missing'" class="empty">
       <p>There are no standings for that season.</p>
       <p v-if="seasons.length">
-        <RouterLink :to="`/standings/${seasons[0].year}`">See {{ seasons[0].name || seasons[0].year }}</RouterLink>
+        <RouterLink :to="`/standings/${seasons[0].year}`">See {{ seasons[0].name || `${seasons[0].year} season` }}</RouterLink>
       </p>
     </div>
 
@@ -132,7 +132,7 @@ const pickSeason = (year) => router.push({ path: `/standings/${year}`, query: ro
         <label v-if="seasons.length > 1" class="season-pick">
           <span class="visually-hidden">Season</span>
           <select :value="data.year" @change="pickSeason(Number(/** @type {HTMLSelectElement} */ ($event.target).value))">
-            <option v-for="s in seasons" :key="s.year" :value="s.year">{{ s.name || s.year }}</option>
+            <option v-for="s in seasons" :key="s.year" :value="s.year">{{ s.name || `${s.year} season` }}</option>
           </select>
         </label>
         <div class="board-tabs" role="tablist" aria-label="Board">
