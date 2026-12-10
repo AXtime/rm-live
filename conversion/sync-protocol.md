@@ -54,6 +54,38 @@ The car queue is the runs with status `Q` in run order, so RM doesn't send the o
 ### Reply
 `200 { ok: true, events: [{ liveId, url, resync }] }`: `url` is the event's public page (RM shows it), `resync: true` asks RM to send that event whole next time (for example after the server lost it).
 
+## Season standings
+RM works the standings out (Phase 7) and sends each season whole; live only stores and shows them. Added 2026-12-10 (live L14).
+
+`POST /api/v1/standings`, the club key, JSON, gzip allowed, the same size limits as ingest:
+
+```json
+{
+  "protocol": 1,
+  "rmVersion": "3.1.0",
+  "epoch": "b7e2…",
+  "seq": 1765400000000,
+  "year": 2027,
+  "season": { "name": "2027 Championship", "classMaxEvents": 8, "paxMaxEvents": 8, "eventsToQualify": 4 },
+  "events": [{ "liveId": "3f1c…", "date": "2027-04-11", "name": "Season Opener", "eventNumber": 1 }],
+  "boards": {
+    "class": [{ "name": "Sam Driver", "classKey": "SS", "rank": 1, "priorRank": 2, "totalE3": 190000,
+                "totalWithDropsE3": 100000, "eventCount": 2, "qualified": true,
+                "points": [90000, null], "dropped": [0] }],
+    "pax": [], "ladies": [], "rookie": []
+  }
+}
+```
+
+- **year:** the season. Live keeps one standings per club and year.
+- **events:** the season's counting events in season order (at most 60). `liveId` is the event's live id when it was published, else `null`; live links the column to the event's page.
+- **boards:** `class` (grouped by `classKey`, each group in rank order), `pax`, `ladies` and `rookie` (left out or empty when nobody is on them), at most 5,000 entries each. An entry is what RM's standings show: `name` (as at the driver's latest event), `classKey` (`''` off the class board), `rank` (within the class group on the class board), `priorRank` (after the previous counting event, or `null`), `totalE3`, `totalWithDropsE3`, `eventCount`, `qualified`, `points` (one per event, in `events` order: points × 1000, `null` where the driver didn't score) and `dropped` (indexes into `events` left out of the total with drops). Never a member id or anything a results sheet doesn't show; live drops fields it doesn't know.
+- **epoch and seq:** the install's sync epoch, and a number that grows with each standings send (RM uses the time in ms). Live applies a send unless it holds one from the same epoch with an equal or higher `seq`; a different epoch always wins (a restore, or another of the club's computers).
+- Reply `200 { ok: true, applied, url }`: `applied: false` when the send was older than what live holds; `url` is the season's page on the club's address.
+- `DELETE /api/v1/standings/<year>`, the club key, `{ protocol: 1, epoch, seq }` → `200 { ok: true, applied }`: the season is gone from live (deleted in RM, or none of its events is published any more). An older send can't bring it back; a newer one can.
+- **When RM sends:** a season once at least one of its events is published, whenever its standings change (RM compares a hash of the body with the last one live took), after a restore or a key change, and a removal when it no longer qualifies. `400` means RM built a bad body: it logs it and doesn't retry that body.
+- Anyone reads them on the club's address: `GET /api/v1/standings` → `{ seasons: [{ year, name, updatedAt }] }`, newest first; `GET /api/v1/standings/<year>` → `{ year, season, events: [{ date, name, eventNumber, url }], boards, updatedAt }`.
+
 ## Cloud backups (P10.6)
 Same key; the server only ever shows the key's own club's backups.
 - `POST /api/v1/backups`: the raw backup file as the body, headers `X-Backup-Label` (URL-encoded, at most 100 characters once decoded) and `X-Backup-Format: axtbak`, at most 200 MB → `201 { item }`, the item as in the list.

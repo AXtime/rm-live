@@ -92,7 +92,9 @@ export function readBody(req, max) {
  */
 export function ingestBodyParser({ db, ingestLimit }) {
   return async (req, res, next) => {
-    if (req.path !== '/ingest' || req.method !== 'POST') return next();
+    // RM's two JSON sends that may be large and gzip'd: results, and season standings (L14).
+    if (req.method !== 'POST' || (req.path !== '/ingest' && req.path !== '/standings'))
+      return next();
     res.locals.ingest = authorize(db, ingestLimit, req, res);
     if (mediaType(req.headers['content-type']) !== 'application/json') {
       throw new HttpError('validation', 'Send JSON (Content-Type: application/json)', {

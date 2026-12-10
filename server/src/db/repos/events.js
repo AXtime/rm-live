@@ -239,6 +239,19 @@ export function eventsRepo(db) {
     },
 
     /**
+     * The address of each of the club's visible events, by RM's liveId (L14: the season
+     * standings link each event's column to its page).
+     * @param {number} clubId
+     * @returns {Map<string, string>}
+     */
+    visiblePathsByLiveId(clubId) {
+      const rows = db
+        .prepare(`SELECT live_id, path_id FROM events WHERE club_id = ? AND ${VISIBLE}`)
+        .all(clubId);
+      return new Map(rows.map((r) => [String(r.live_id).toLowerCase(), String(r.path_id)]));
+    },
+
+    /**
      * One visible event of the club, by its address.
      * @param {number} clubId
      * @param {string} pathId
