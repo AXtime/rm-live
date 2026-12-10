@@ -5,6 +5,7 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Changed
+- CI reports test coverage to Codecov: a coverage comment on each pull request and a badge in the README (`npm run test:coverage` writes the same report locally). It is informational for now and doesn't block merges.
 - The repo moved to the AXtime GitHub organization: the default source link is now https://github.com/AXtime/rm-live, and links to RM point at https://github.com/AXtime/axtime-rm.
 
 ### Added
