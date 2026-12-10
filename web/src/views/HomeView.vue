@@ -24,8 +24,6 @@ const site = useSiteStore();
       <p class="alert">RM Live can't be reached right now. Try again in a moment.</p>
     </template>
     <template v-else>
-      <h1>RM Live</h1>
-      <p class="readable">Live autocross results from clubs using AXti.me RM.</p>
       <PlatformHome />
     </template>
   </section>
