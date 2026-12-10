@@ -4,6 +4,7 @@ import express from 'express';
 import { clubFromKey } from '../auth/clubKey.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { clubsRepo } from '../db/repos/clubs.js';
+import { linksRepo } from '../db/repos/links.js';
 import { applyIngest } from '../ingest/apply.js';
 import { HttpError } from './errors.js';
 import { IngestSchema, MAX_CHANGES, PROTOCOL } from './schemas/ingest.js';
@@ -139,9 +140,12 @@ export function ingestRouter({ db, urls, ingestLimit, hub }) {
   router.get('/hello', (req, res) => {
     const { club } = authorize(db, ingestLimit, req, res);
     res.set('Cache-Control', 'no-store');
+    // L12: RM names its install, so its settings can show which computer this is on live.
+    const name = installOf(req) ? linksRepo(db).seenInstall(club.id, installOf(req)) : null;
     res.json({
       protocol: PROTOCOL,
       club: { name: club.name, slug: club.slug, url: urls.club(club.slug, '/') },
+      install: name ? { name } : null,
     });
   });
 
@@ -159,6 +163,7 @@ export function ingestRouter({ db, urls, ingestLimit, hub }) {
       const result = applyIngest(db, club.id, body);
       clubKeysRepo(db).touch(keyId);
       if (body.rmVersion) clubsRepo(db).seenRm(club.id, body.rmVersion);
+      if (installOf(req)) linksRepo(db).seenInstall(club.id, installOf(req));
       return result;
     });
     // Only after the commit, so viewers never see changes that were rolled back.
@@ -174,4 +179,15 @@ export function ingestRouter({ db, urls, ingestLimit, hub }) {
   });
 
   return router;
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The install id RM sends in `X-RM-Install` (L12), when it is one.
+ * @param {import('express').Request} req
+ */
+function installOf(req) {
+  const id = req.headers['x-rm-install'];
+  return typeof id === 'string' && UUID.test(id) ? id.toLowerCase() : '';
 }

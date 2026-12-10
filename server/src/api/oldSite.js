@@ -3,15 +3,14 @@ import { Router } from 'express';
 import * as v from 'valibot';
 import { mustBePlatform, requireClubRole } from '../auth/clubAccess.js';
 import { mustAuth, requireVerified } from '../auth/middleware.js';
-import { giveOldBackups } from '../backups/oldBackups.js';
 import { hashClubKey, newClubKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { clubsRepo } from '../db/repos/clubs.js';
 import { eventsRepo } from '../db/repos/events.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
-import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { oldSiteRepo } from '../db/repos/oldSite.js';
+import { claimOldClub } from '../oldSite/claim.js';
 import { HttpError } from './errors.js';
 import { SlugSchema, TimeZoneSchema } from './schemas/clubs.js';
 import { parseBody } from './validate.js';
@@ -50,9 +49,10 @@ const NO_CLUB =
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.claimLimit
  * @param {import('../log.js').Logger} deps.log
  * @param {import('../realtime/hub.js').Hub} deps.hub
+ * @param {import('../clubs/seal.js').KeySealer | null} [deps.sealer] Seals new RM 3 keys (L12).
  * @returns {import('express').Router}
  */
-export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub }) {
+export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, sealer = null }) {
   const router = Router();
   const clubs = clubsRepo(db);
   const keys = clubKeysRepo(db);
@@ -87,18 +87,11 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub }) {
           throw new HttpError('forbidden', 'You can’t claim that club. Try its cloud key.');
         }
       }
-      old.claim(club.id, body.timeZone);
-      memberships.upsert(club.id, auth.user.id, 'admin');
-      // The club's RM 2.3 backups from the old site (L7) come with it.
-      let backups = 0;
-      for (const legacyId of old.legacyIdsOf(club.id)) {
-        backups += giveOldBackups(db, oldBackupsRepo(db).unclaimedByOldClub(legacyId), club.id);
-      }
-      audit.add({
+      claimOldClub(db, {
         clubId: club.id,
         userId: auth.user.id,
-        action: 'club.claimed',
-        detail: { by: 'key' in body ? 'key' : 'account', backups },
+        timeZone: body.timeZone,
+        by: 'key' in body ? 'key' : 'account',
         ip: req.ip,
       });
       // RM 3 needs a key of its own; the old key stays as the club's RM 2.3 key.
@@ -109,6 +102,7 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub }) {
         keyHash: made.hash,
         prefix: made.prefix,
         createdBy: auth.user.id,
+        sealed: sealer?.seal(made.key) ?? null,
       });
       audit.add({ clubId: club.id, userId: auth.user.id, action: 'key.created', ip: req.ip });
       return { club, key: made.key };

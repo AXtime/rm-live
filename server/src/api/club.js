@@ -9,6 +9,7 @@ import { newClubKey, newLegacyKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { invitationsRepo } from '../db/repos/invitations.js';
+import { linksRepo } from '../db/repos/links.js';
 import { loginHandoffsRepo } from '../db/repos/loginHandoffs.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
 import { usersRepo } from '../db/repos/users.js';
@@ -46,9 +47,19 @@ const LAST_ADMIN = 'A club needs at least one Admin. Make someone else an Admin 
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.acceptLimit
  *   Accepting an invitation as a new account, per client address (it hashes a password).
  * @param {import('../log.js').Logger} deps.log
+ * @param {import('../clubs/seal.js').KeySealer | null} [deps.sealer] Seals new RM 3 keys (L12).
  * @returns {import('express').Router}
  */
-export function clubRouter({ db, mailer, urls, secure, inviteLimit, acceptLimit, log }) {
+export function clubRouter({
+  db,
+  mailer,
+  urls,
+  secure,
+  inviteLimit,
+  acceptLimit,
+  log,
+  sealer = null,
+}) {
   const router = Router();
   const users = usersRepo(db);
   const memberships = membershipsRepo(db);
@@ -415,7 +426,10 @@ export function clubRouter({ db, mailer, urls, secure, inviteLimit, acceptLimit,
           keyHash: made.hash,
           prefix: made.prefix,
           createdBy: auth.user.id,
+          sealed: kind === 'rm3' ? (sealer?.seal(made.key) ?? null) : null,
         });
+        // Connect codes and approved pairings from before the new key can't collect it (L12).
+        if (kind === 'rm3') linksRepo(db).revokeGrants(club.id);
         return had;
       });
       await recordChange(

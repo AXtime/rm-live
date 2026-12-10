@@ -13,6 +13,7 @@ import { errorBody, HttpError } from './api/errors.js';
 import { eventsRouter } from './api/events.js';
 import { healthRouter } from './api/health.js';
 import { ingestBodyParser, ingestRouter } from './api/ingest.js';
+import { linkRouter } from './api/link.js';
 import { liveRouter } from './api/live.js';
 import { oldLinks, oldSiteRouter } from './api/oldSite.js';
 import { reportsRouter } from './api/reports.js';
@@ -25,6 +26,7 @@ import { createRateLimiter } from './auth/rateLimit.js';
 import { createLoginThrottle } from './auth/throttle.js';
 import { createBackupStore } from './backups/store.js';
 import { createClubDirectory } from './clubs/directory.js';
+import { createKeySealer } from './clubs/seal.js';
 import { createHub } from './realtime/hub.js';
 import { tenantFromHost } from './tenant/host.js';
 
@@ -174,6 +176,8 @@ export function createApp({
       }),
     );
     const clubDirectory = /** @type {import('./clubs/directory.js').ClubDirectory} */ (directory);
+    // RM 3 keys are kept sealed too (L12), so a club's next computer can get the same key.
+    const sealer = backupKey ? createKeySealer(backupKey) : null;
     api.use(
       clubsRouter({
         db,
@@ -182,6 +186,7 @@ export function createApp({
         directory: clubDirectory,
         registerLimit: createRateLimiter({ limit: 5, windowMs: day, clock }),
         log,
+        sealer,
       }),
     );
     api.use(
@@ -193,6 +198,7 @@ export function createApp({
         inviteLimit: createRateLimiter({ limit: 50, windowMs: day, clock }),
         acceptLimit: createRateLimiter({ limit: 20, windowMs: 60 * 60 * 1000, clock }),
         log,
+        sealer,
       }),
     );
     api.use(clubAdminRouter({ db, storage, hub, mailer, urls, directory: clubDirectory, log }));
@@ -204,8 +210,27 @@ export function createApp({
         claimLimit: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
         log,
         hub,
+        sealer,
       }),
     );
+    if (sealer) {
+      api.use(
+        linkRouter({
+          db,
+          mailer,
+          urls,
+          sealer,
+          log,
+          directory: clubDirectory,
+          limits: {
+            start: createRateLimiter({ limit: 30, windowMs: 60 * 60 * 1000, clock }),
+            redeem: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
+            lookup: createRateLimiter({ limit: 20, windowMs: 60 * 60 * 1000, clock }),
+            oldKey: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
+          },
+        }),
+      );
+    }
     api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, storage, log, hub }));
     api.use(ingestRouter({ db, urls, ingestLimit, hub }));
     api.use(eventsRouter({ db }));
