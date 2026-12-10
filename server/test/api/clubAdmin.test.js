@@ -294,3 +294,36 @@ test('an unchanged name or address never blocks another change', async (t) => {
   assert.equal(res.status, 200);
   assert.equal(res.body.club.timeZone, 'America/Denver');
 });
+
+test('a resync answered by resending the last whole event ends the wait', async (t) => {
+  const { manager, client } = await setup(t);
+  const liveId = randomUUID();
+  const rows = [{ kind: 'participant', rowId: 1, data: driver('Ann', 45000) }];
+  await client.full(liveId, 5, rows);
+  const [{ pathId }] = (await manager.get('/club/events')).body.events;
+  await manager.post(`/club/events/${pathId}/resync`);
+  const again = await client.full(liveId, 5, rows);
+  assert.equal(again.body.events[0].resync, false);
+  assert.equal((await manager.get('/club/events')).body.events[0].resyncRequested, false);
+  const next = await client.delta(liveId, [
+    { id: 6, kind: 'participant', rowId: 2, deleted: false, data: driver('Bo', 46000) },
+  ]);
+  assert.equal(next.body.events[0].resync, false);
+});
+
+test('a site admin may give a club a name that needs approval; its Admins may not', async (t) => {
+  const { url, sent, db, admin } = await setup(t);
+  const { club } = (await admin.get('/club/details')).body;
+  delete club.slug;
+  const brand = { ...club, shortName: 'porsche' };
+  assert.equal((await admin.patch('/club/details', brand)).status, 409);
+  const boss = await person({ url, sent }, 'boss@example.com');
+  usersRepo(db).setSiteAdmin(
+    /** @type {any} */ (usersRepo(db).getByEmail('boss@example.com')).id,
+    true,
+  );
+  const onNwr = await onClub(url, boss, 'nwr');
+  const res = await onNwr.patch('/club/details', brand);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.club.shortName, 'porsche');
+});
