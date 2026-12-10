@@ -4,13 +4,14 @@
      then collects the club key by itself; this page never sees it. -->
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { approvePairing, cancelPairing, fetchPairing, previewPairing } from '../../api/link.js';
 import PageHeader from '../../components/PageHeader.vue';
 import { useForm } from '../../composables/useForm.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 const route = useRoute();
+const router = useRouter();
 const auth = useAuthStore();
 const code = computed(() => String(route.params.code ?? ''));
 const timeZones = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')];
@@ -46,7 +47,10 @@ const registerLink = computed(() => ({ path: '/clubs/new', query: { link: code.v
 
 onMounted(async () => {
   if (!auth.loggedIn) {
+    // Most people connecting RM are new to RM Live: start with sign-up (Chris, 2026-12-10),
+    // which offers logging in instead and comes back here either way.
     preview.value = await page.run(() => previewPairing(code.value));
+    if (preview.value) router.replace({ path: '/signup', query: back.value });
     return;
   }
   const result = await page.run(() => fetchPairing(code.value));
@@ -99,8 +103,8 @@ async function notMine() {
       </div>
       <p v-else-if="!page.busy.value && !page.error.value" class="muted">Log in, or create an account, to connect RM.</p>
       <div class="form-actions">
-        <RouterLink class="btn btn-primary" :to="{ path: '/login', query: back }">Log in</RouterLink>
-        <RouterLink class="btn" :to="{ path: '/signup', query: back }">Create an account</RouterLink>
+        <RouterLink class="btn btn-primary" :to="{ path: '/signup', query: back }">Create an account</RouterLink>
+        <RouterLink class="btn" :to="{ path: '/login', query: back }">Log in</RouterLink>
       </div>
     </template>
 

@@ -13,6 +13,9 @@ const form = reactive({ name: '', email: '', password: '' });
 const next = computed(() =>
   typeof route.query.next === 'string' && route.query.next.startsWith('/') ? route.query.next : '',
 );
+/** The computer being connected, when sign-up came from connecting RM. */
+/** @type {import('vue').Ref<Awaited<ReturnType<typeof previewPairing>> | null>} */
+const connecting = ref(null);
 const loginLink = computed(() => (next.value ? { path: '/login', query: { next: next.value } } : '/login'));
 
 onMounted(async () => {
@@ -20,7 +23,8 @@ onMounted(async () => {
   if (!code) return;
   try {
     // What RM sent when Connect was pressed.
-    const { contact } = await previewPairing(code);
+    connecting.value = await previewPairing(code);
+    const { contact } = connecting.value;
     if (!form.name) form.name = contact.name;
     if (!form.email) form.email = contact.email;
   } catch {
@@ -51,7 +55,14 @@ async function submit() {
     </template>
     <template v-else>
       <h1>Create an account</h1>
-      <p class="muted">For club admins and managers. You don't need an account to watch results.</p>
+      <template v-if="connecting">
+        <p>
+          To connect <strong>{{ connecting.install.name }}</strong>{{ connecting.clubName ? ` and ${connecting.clubName}` : '' }}
+          to RM Live, create your account. We filled in what RM sent.
+        </p>
+        <p class="muted">Already have an account? <RouterLink :to="loginLink">Log in</RouterLink> instead.</p>
+      </template>
+      <p v-else class="muted">For club admins and managers. You don't need an account to watch results.</p>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <form class="form" novalidate @submit.prevent="submit">
         <FormField v-model="form.name" label="Your name" autocomplete="name" :error="fields.name" required />
@@ -71,7 +82,7 @@ async function submit() {
           </button>
         </div>
       </form>
-      <p class="muted">Already have one? <RouterLink :to="loginLink">Log in</RouterLink></p>
+      <p v-if="!connecting" class="muted">Already have one? <RouterLink :to="loginLink">Log in</RouterLink></p>
     </template>
   </section>
 </template>
