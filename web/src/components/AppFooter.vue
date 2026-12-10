@@ -6,7 +6,7 @@ import { computed } from 'vue';
 import { useSiteStore } from '../stores/site.js';
 
 /** Used when the server couldn't say (for example on an unknown club's address). */
-const FALLBACK_SOURCE = 'https://github.com/axtime-old/rm-live';
+const FALLBACK_SOURCE = 'https://github.com/AXtime/rm-live';
 
 const site = useSiteStore();
 const sourceUrl = computed(() => site.source?.url ?? FALLBACK_SOURCE);

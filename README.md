@@ -1,6 +1,6 @@
 # RM Live
 
-The online companion to [AXti.me RM](https://github.com/SeeTrai/axtimerm): live and posted results for autocross clubs, club accounts and cloud backups, at live.axti.me.
+The online companion to [AXti.me RM](https://github.com/AXtime/axtime-rm): live and posted results for autocross clubs, club accounts and cloud backups, at live.axti.me.
 
 The site is being rebuilt from the 2015 version. Start with:
 

@@ -3,7 +3,7 @@
 Instructions for AI coding agents (Claude Code, Codex, Copilot and others) working in this repository. Human contributors may find it useful too. If something here conflicts with a direct instruction from the human you're working with, follow the human and mention the conflict.
 
 ## 1. What this project is
-**RM Live** (live.axti.me) is the online companion to [AXti.me RM](https://github.com/SeeTrai/axtimerm), the autocross registration and timing software. RM runs an event on a laptop with no internet needed. When the laptop is online, it pushes results to RM Live, so anyone can follow along. RM Live also hosts club accounts and cloud backups of RM's data.
+**RM Live** (live.axti.me) is the online companion to [AXti.me RM](https://github.com/AXtime/axtime-rm), the autocross registration and timing software. RM runs an event on a laptop with no internet needed. When the laptop is online, it pushes results to RM Live, so anyone can follow along. RM Live also hosts club accounts and cloud backups of RM's data.
 
 Each club is served on its own subdomain (`<slug>.axti.me`); the platform (sign-up, club directory, site admin, and the API RM calls) is `live.axti.me`.
 
@@ -20,7 +20,7 @@ Each club is served on its own subdomain (`<slug>.axti.me`); the platform (sign-
 8. **State changes go through the HTTP API**, never through socket messages. Sockets only push.
 9. **Secrets are hashed or encrypted at rest**: passwords with scrypt, club keys and email tokens as hashes, backups encrypted. Keys never go in URLs we design (RM 2.3's `?cloudkey=` is the one legacy exception, and `logPath` keeps it out of logs).
 10. **Dependencies:** prefer Node built-ins, then well-maintained libraries. Licenses must be compatible with AGPL-3.0-only (`npm run check:licenses`). Justify each new runtime dependency in the PR.
-11. **The RM 3 API is a contract.** Changes to `conversion/sync-protocol.md` must match `SeeTrai/axtimerm` `conversion/sync-protocol.md`.
+11. **The RM 3 API is a contract.** Changes to `conversion/sync-protocol.md` must match `AXtime/axtime-rm` `conversion/sync-protocol.md`.
 
 12. **License is AGPL-3.0-only.** Commits need a DCO `Signed-off-by` from a person ([CONTRIBUTING.md](CONTRIBUTING.md)); agents never sign off on someone's behalf.
 
@@ -30,7 +30,7 @@ Each club is served on its own subdomain (`<slug>.axti.me`); the platform (sign-
 | The plan, chunks and defaults | [conversion/plan.md](conversion/plan.md) |
 | What the old site did, feature IDs, decisions, open questions | [conversion/feature-parity.md](conversion/feature-parity.md), [docs/features.md](docs/features.md) |
 | The API RM 3 calls | [conversion/sync-protocol.md](conversion/sync-protocol.md) |
-| RM 3's conventions (this repo follows them) | `SeeTrai/axtimerm` `conversion/conventions.md` |
+| RM 3's conventions (this repo follows them) | `AXtime/axtime-rm` `conversion/conventions.md` |
 
 ```
 server/src/

@@ -94,7 +94,7 @@ test('GET /api/v1/site says which site the host is', async (t) => {
   const { base } = await start(t);
   const platform = await hostRequest(base, '/api/v1/site', 'live.axti.me');
   assert.equal(platform.status, 200);
-  const source = { url: 'https://github.com/axtime-old/rm-live', version: '9.9.9-test' };
+  const source = { url: 'https://github.com/AXtime/rm-live', version: '9.9.9-test' };
   assert.deepEqual(JSON.parse(platform.text), {
     kind: 'platform',
     name: 'RM Live',

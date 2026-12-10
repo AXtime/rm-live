@@ -5,7 +5,7 @@ How the new RM Live gets built, in chunks of one pull request each. Features and
 The legacy app (`legacy/rmlive`) is **reference only**: read it to learn what a feature did, then write new code. Never copy its code, and never copy the credentials found in it (SEC-01).
 
 ## Stack
-The stack is the same as RM 3 ([SeeTrai/axtimerm](https://github.com/SeeTrai/axtimerm)), so the same people and agents can work on both, and code can move between them.
+The stack is the same as RM 3 ([AXtime/axtime-rm](https://github.com/AXtime/axtime-rm)), so the same people and agents can work on both, and code can move between them.
 
 | Part | Choice |
 |---|---|
@@ -55,7 +55,7 @@ Each chunk is one PR, built on the one before. **IDs** are the feature-parity ID
 | **L13 Connecting RM (pages)** | **Done:** `/link/<code>` on live.axti.me (log in, check the computer and the code, pick one of your clubs, or the old-site club RM's old cloud key belongs to with a time zone, then Connect or Not my computer; with no club, register one prefilled from what RM sent and come back); the club admin page's "Computers running RM" card (the list, Remove, and connect codes); "Connecting RM" steps use the Connect button, and the club key card says it is only for pasting into RM by hand. | new (pairing plan) | L12 |
 | **L14 Season standings (server)** | Chris, 2026-12-10: "plan and build season standings (likely RM pushing and live displaying)". RM 3 works the standings out (its Phase 7) and sends each season whole; live stores and shows them, and never computes points. **Done:** "Season standings" in `conversion/sync-protocol.md`; migration 015 (`season_standings`, one per club and year, the validated JSON, a removal kept as a mark); `POST /api/v1/standings` (gzip allowed, the club key, epoch and seq so an older send never wins) and `DELETE /api/v1/standings/<year>`; `GET /api/v1/standings` and `/standings/<year>` on the club's address, each event linked to its page when it is on live. Names and points only. | new | L5 |
 | **L15 Season standings (pages)** | **Done:** `/standings` and `/standings/<year>` on a club's address: Class, PAX, Ladies and Rookies boards, place and how it moved, total with drops, events, each event's points with dropped ones struck through, drivers short of qualifying marked; linked from the club home and the platform home's feature list. | new | L14 |
-| **RM side** | RM 3 sends standings (SeeTrai/axtimerm, its own thread): build the body from its points service per season with a published event, send when its hash changes, remove when no event is published. | new | L14 |
+| **RM side** | RM 3 sends standings (AXtime/axtime-rm, its own thread): build the body from its points service per season with a published event, send when its hash changes, remove when no event is published. | new | L14 |
 
 L1 and L2 are the biggest. L2 is split: **L2a** the server, **L2b** the web pages. L3 is split too: **L3a** ingest (hello, ingest, the results tables), **L3b** the realtime streams and the public read API. If a PR grows past what reviews well, it splits into a server PR and a web PR with the same chunk ID (for example `L2a`, `L2b`).
 

@@ -34,7 +34,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
     mailTransport: 'log',
     mailFrom: 'RM Live <no-reply@axti.me>',
     sesRegion: 'us-west-2',
-    sourceUrl: 'https://github.com/axtime-old/rm-live',
+    sourceUrl: 'https://github.com/AXtime/rm-live',
     contactEmail: '',
     storage: 'disk',
     storageBucket: '',

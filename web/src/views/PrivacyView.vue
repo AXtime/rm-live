@@ -66,7 +66,7 @@ const site = useSiteStore();
     </p>
     <p>
       RM Live is free software; you can read exactly what it does in its
-      <a :href="site.source?.url ?? 'https://github.com/axtime-old/rm-live'" rel="noopener">source code</a>.
+      <a :href="site.source?.url ?? 'https://github.com/AXtime/rm-live'" rel="noopener">source code</a>.
     </p>
   </article>
 </template>
