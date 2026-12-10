@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { decrypt } from '../../src/backups/crypto.js';
@@ -13,7 +13,7 @@ import { diskStorage } from '../../src/storage/storage.js';
 import { testDb } from '../helpers/db.js';
 import { addClub } from '../helpers/rm.js';
 import { tempDir } from '../helpers/tmp.js';
-import { rm2Backup } from '../helpers/zip.js';
+import { makeZip, rm2Backup } from '../helpers/zip.js';
 
 const KEY_A = 'old-cloud-key-of-club-a-000000001';
 const KEY_B = 'old-cloud-key-of-club-b-000000002';
@@ -65,6 +65,13 @@ test('the importer files each backup under its key, encrypted, and skips what it
   put('club-c', noKey, rm2Backup({ name: noKey, clubName: 'Gamma' }));
   put('club-c', 'notes.zip', Buffer.from('PK\x03\x04'));
   put('club-c', name('broken', '2016-01-01-00-00-00'), Buffer.from('PK\x03\x04 cut short'));
+  put('club-c', name('empty', '2016-02-01-00-00-00'), makeZip({ 'readme.txt': 'hi' }));
+  // A file that can't be read is skipped, and the rest still import.
+  const canLock = process.platform !== 'win32' && process.getuid?.() !== 0;
+  if (canLock) {
+    put('club-c', name('locked', '2016-03-01-00-00-00'), Buffer.from('x'));
+    chmodSync(path.join(dir, 'club-c', name('locked', '2016-03-01-00-00-00')), 0);
+  }
 
   const dry = await importOldBackups({ db, storage, key, dir, dryRun: true });
   assert.equal(dry.imported, 3);
@@ -78,6 +85,8 @@ test('the importer files each backup under its key, encrypted, and skips what it
   assert.equal(summary.attached, 0);
   assert.deepEqual(summary.skipped.map((s) => s.file).sort(), [
     'club-c/axtime-backup_broken_2016-01-01-00-00-00.zip',
+    'club-c/axtime-backup_empty_2016-02-01-00-00-00.zip',
+    ...(canLock ? ['club-c/axtime-backup_locked_2016-03-01-00-00-00.zip'] : []),
     'club-c/notes.zip',
   ]);
   assert.equal(lines.length, 3);

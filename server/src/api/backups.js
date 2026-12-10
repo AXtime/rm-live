@@ -9,7 +9,10 @@ import { hashClubKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { backupsRepo } from '../db/repos/backups.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
+import { membershipsRepo } from '../db/repos/memberships.js';
 import { oldBackupsRepo } from '../db/repos/oldBackups.js';
+import { notify } from '../mail/notify.js';
+import * as templates from '../mail/templates.js';
 import { HttpError } from './errors.js';
 import { authorize, readBody } from './ingest.js';
 import { parseBody } from './validate.js';
@@ -145,9 +148,12 @@ export function backupsRouter({ db, store, ingestLimit }) {
  * @param {import('../backups/store.js').BackupStore} deps.store
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.claimLimit
  *   Claims per person, since each one tries a key.
+ * @param {import('../mail/mailer.js').Mailer} deps.mailer
+ * @param {import('./clubs.js').Urls} deps.urls
+ * @param {import('../log.js').Logger} deps.log
  * @returns {import('express').Router}
  */
-export function clubBackupsRouter({ db, store, claimLimit }) {
+export function clubBackupsRouter({ db, store, claimLimit, mailer, urls, log }) {
   const router = express.Router();
 
   router.get('/club/backups', (req, res) => {
@@ -183,7 +189,7 @@ export function clubBackupsRouter({ db, store, claimLimit }) {
   // The old site's RM 2.3 backups (L7, NR-12): an Admin enters the club's old cloud key, which
   // proves the backups are theirs. They join the club's backups, and the key becomes the club's
   // RM 2.3 key, so a laptop still set up with it keeps working.
-  router.post('/club/backups/claim', (req, res) => {
+  router.post('/club/backups/claim', async (req, res) => {
     const { club, auth } = requireClubRole(db, req, 'admin');
     const { key } = parseBody(ClaimSchema, req.body);
     const gate = claimLimit.hit(String(auth.user.id));
@@ -196,19 +202,23 @@ export function clubBackupsRouter({ db, store, claimLimit }) {
     const keyHash = hashClubKey(key);
     const keys = clubKeysRepo(db);
     const result = db.transaction(() => {
-      const owner = keys.findLive(keyHash);
-      if (owner && (owner.clubId !== club.id || owner.kind !== 'rm2-legacy')) {
+      // Key hashes stay unique after a key is revoked, so look at revoked keys too.
+      const known = keys.findAny(keyHash);
+      if (known && (known.clubId !== club.id || known.kind !== 'rm2-legacy')) {
         throw new HttpError('conflict', 'That key is already in use by another club.');
       }
+      const live = known !== null && !known.revoked;
       const rows = oldBackupsRepo(db).unclaimedByKey(keyHash);
-      if (!owner && !rows.length) {
+      if (!live && !rows.length) {
         throw new HttpError(
           'not_found',
           'No old backups were made with that key. Check the cloud key in RM 2.3’s settings.',
         );
       }
       const added = giveOldBackups(db, rows, club.id);
-      if (!owner) {
+      // The club's own key from before, rotated away since: entering it brings it back.
+      if (known && !live) keys.restore(known.id);
+      else if (!live) {
         keys.replace({
           clubId: club.id,
           kind: 'rm2-legacy',
@@ -221,11 +231,26 @@ export function clubBackupsRouter({ db, store, claimLimit }) {
         clubId: club.id,
         userId: auth.user.id,
         action: 'backup.claimed',
-        detail: { count: added, keySet: !owner },
+        detail: { count: added, keySet: !live },
         ip: req.ip,
       });
-      return { added, keySet: !owner };
+      return { added, keySet: !live };
     });
+    // Like any RM 2.3 key change, every Admin is told: the key laptops used stopped working.
+    if (result.keySet) {
+      await notify(
+        { mailer, log },
+        membershipsRepo(db)
+          .admins(club.id)
+          .map((a) => a.email),
+        templates.clubChanged({
+          clubName: club.name,
+          change: `The old site's backups were brought over, and the club's old RM 2.3 cloud key is its RM 2.3 key again (${key.slice(0, 6)}…); any other RM 2.3 key stopped working`,
+          by: `${auth.user.name} <${auth.user.email}>`,
+          link: urls.club(club.slug, '/admin'),
+        }),
+      );
+    }
     res.json(result);
   });
 

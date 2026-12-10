@@ -202,6 +202,9 @@ export function createApp({
           db,
           store: backups,
           claimLimit: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
+          mailer,
+          urls,
+          log,
         }),
       );
     }

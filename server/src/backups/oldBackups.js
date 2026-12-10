@@ -44,9 +44,11 @@ export function exportDocs(text) {
 export function readOldBackup(zip) {
   let cloudKey = null;
   let clubName = '';
+  let exports = 0;
   for (const file of ['clubs.json', 'settings.json']) {
     const bytes = readZipEntry(zip, file);
     if (!bytes) continue;
+    exports++;
     for (const doc of exportDocs(bytes.toString('utf8'))) {
       if (!clubName && file === 'clubs.json' && typeof doc.name === 'string') {
         clubName = doc.name.trim().slice(0, 200);
@@ -56,6 +58,7 @@ export function readOldBackup(zip) {
       }
     }
   }
+  if (!exports) throw new Error('no clubs.json or settings.json inside, so not an RM 2.3 backup');
   return { cloudKey, clubName };
 }
 
@@ -153,7 +156,16 @@ export async function importOldBackups({ db, storage, key, dir, dryRun = false, 
       summary.skipped.push({ file: shown, reason: 'not an RM 2.3 backup file name' });
       continue;
     }
-    const data = await readFile(file);
+    let data;
+    try {
+      data = await readFile(file);
+    } catch (err) {
+      summary.skipped.push({
+        file: shown,
+        reason: `can't read: ${/** @type {Error} */ (err).message}`,
+      });
+      continue;
+    }
     const sha256 = createHash('sha256').update(data).digest('hex');
     if (old.has(sha256)) {
       summary.already++;
@@ -170,20 +182,26 @@ export async function importOldBackups({ db, storage, key, dir, dryRun = false, 
       continue;
     }
     const keyHash = found.cloudKey ? hashClubKey(found.cloudKey) : null;
-    const owner = keyHash ? keys.findLive(keyHash) : null;
-    const claimedBy = owner?.kind === 'rm2-legacy' ? owner.clubId : null;
+    /** The club that has claimed this key, if any: asked again inside the transaction below. */
+    const claimedBy = () => {
+      const owner = keyHash ? keys.findLive(keyHash) : null;
+      return owner?.kind === 'rm2-legacy' ? owner.clubId : null;
+    };
     if (!keyHash) summary.withoutKey++;
     summary.imported++;
-    if (claimedBy !== null) summary.attached++;
-    report?.(
-      `${dryRun ? 'Would import' : 'Imported'} ${shown}${found.clubName ? ` (${found.clubName})` : ''}${keyHash ? '' : ', no cloud key inside'}${claimedBy !== null ? ', given to its club' : ''}`,
-    );
-    if (dryRun) continue;
+    const describe = `${shown}${found.clubName ? ` (${found.clubName})` : ''}${keyHash ? '' : ', no cloud key inside'}`;
+    if (dryRun) {
+      const club = claimedBy();
+      if (club !== null) summary.attached++;
+      report?.(`Would import ${describe}${club !== null ? ', given to its club' : ''}`);
+      continue;
+    }
 
     const storageKey = `backups/old/${randomBytes(12).toString('base64url')}.bin`;
     await storage.put(storageKey, encrypt(key, data), { contentType: 'application/octet-stream' });
+    let given = false;
     try {
-      db.transaction(() => {
+      given = db.transaction(() => {
         const row = old.insert({
           id: randomBytes(9).toString('base64url'),
           keyHash,
@@ -196,12 +214,16 @@ export async function importOldBackups({ db, storage, key, dir, dryRun = false, 
           storageKey,
           madeAt: madeAtFrom(match[2]),
         });
-        if (claimedBy !== null) giveOldBackups(db, [row], claimedBy);
+        const club = claimedBy();
+        if (club !== null) giveOldBackups(db, [row], club);
+        return club !== null;
       });
     } catch (err) {
       await storage.remove(storageKey).catch(() => {});
       throw err;
     }
+    if (given) summary.attached++;
+    report?.(`Imported ${describe}${given ? ', given to its club' : ''}`);
   }
   return summary;
 }

@@ -88,6 +88,12 @@ async function loadAll() {
   });
 }
 
+/** A claim made the old cloud key the RM 2.3 key, so a key shown here no longer works. */
+async function onClaimed() {
+  newRm2Key.value = '';
+  await loadAll();
+}
+
 onMounted(async () => {
   const m = await page.run(fetchMembership);
   loaded.value = true;
@@ -298,7 +304,7 @@ function describe(e) {
         </button>
       </section>
 
-      <ClubBackups :is-admin="isAdmin" @claimed="loadAll" />
+      <ClubBackups :is-admin="isAdmin" @claimed="onClaimed" />
 
       <section class="card stack" aria-labelledby="embed-h">
         <h2 id="embed-h">Live results on your website</h2>

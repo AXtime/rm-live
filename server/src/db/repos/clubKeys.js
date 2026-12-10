@@ -80,6 +80,33 @@ export function clubKeysRepo(db) {
       return row ? toKey(row) : null;
     },
 
+    /**
+     * The key with this hash, live or revoked (hashes are unique for good).
+     * @param {string} keyHash
+     * @returns {(ClubKey & { revoked: boolean }) | null}
+     */
+    findAny(keyHash) {
+      const row = db
+        .prepare(`SELECT ${COLUMNS}, revoked_at FROM club_keys WHERE key_hash = ?`)
+        .get(keyHash);
+      return row ? { ...toKey(row), revoked: row.revoked_at != null } : null;
+    },
+
+    /**
+     * Make a revoked key live again, revoking the club's other live keys of its kind.
+     * @param {number} id
+     */
+    restore(id) {
+      const row = /** @type {any} */ (
+        db.prepare('SELECT club_id, kind FROM club_keys WHERE id = ?').get(id)
+      );
+      if (!row) return;
+      db.prepare(
+        `UPDATE club_keys SET revoked_at = ? WHERE club_id = ? AND kind = ? AND revoked_at IS NULL`,
+      ).run(db.clock(), row.club_id, row.kind);
+      db.prepare('UPDATE club_keys SET revoked_at = NULL WHERE id = ?').run(id);
+    },
+
     /** @param {number} id */
     touch(id) {
       db.prepare('UPDATE club_keys SET last_used_at = ? WHERE id = ?').run(db.clock(), id);

@@ -113,12 +113,19 @@ async function setup(/** @type {import('node:test').TestContext} */ t) {
     zips[name] = rm2Backup({ name, cloudKey, clubName: `Old ${folder}` });
     writeFileSync(path.join(bucket, folder, name), zips[name]);
   }
-  await importOldBackups({
-    db,
-    storage: diskStorage(path.join(server.dataDir, 'files')),
-    key: loadBackupKey({ backupKey: '', storage: 'disk', dataDir: server.dataDir }),
-    dir: bucket,
-  });
+  const runImport = () =>
+    importOldBackups({
+      db,
+      storage: diskStorage(path.join(server.dataDir, 'files')),
+      key: loadBackupKey({ backupKey: '', storage: 'disk', dataDir: server.dataDir }),
+      dir: bucket,
+    });
+  await runImport();
+  /** Add a zip to the bucket and import again. @param {string} name @param {string} cloudKey */
+  const importMore = (name, cloudKey) => {
+    writeFileSync(path.join(bucket, 'club-a', name), rm2Backup({ name, cloudKey }));
+    return runImport();
+  };
 
   const alex = await person(server, 'alex@example.com');
   assert.equal((await alex.post('/clubs', clubBody('nwr', 'Northwest Region'))).status, 201);
@@ -127,11 +134,12 @@ async function setup(/** @type {import('node:test').TestContext} */ t) {
   const nwr = /** @type {import('../../src/db/repos/clubs.js').Club} */ (
     clubsRepo(db).getBySlug('nwr')
   );
-  return { ...server, db, zips, alex, sam, nwr };
+  return { ...server, db, zips, alex, sam, nwr, importMore };
 }
 
 test('an Admin claims the old backups with the old key, and RM 2.3 keeps working with it', async (t) => {
-  const { url, db, zips, alex, sam, nwr } = await setup(t);
+  const server = await setup(t);
+  const { url, db, zips, alex, sam, nwr } = server;
   const admin = await onClub(url, alex, 'nwr');
 
   const claimed = await admin.post('/club/backups/claim', { key: ` ${OLD_KEY} ` });
@@ -175,6 +183,11 @@ test('an Admin claims the old backups with the old key, and RM 2.3 keeps working
   });
   assert.deepEqual((await other.get('/club/backups')).body.items, [], 'nothing leaks across');
 
+  // Every Admin is told the RM 2.3 key changed, without the key.
+  const mail = server.sent.findLast((m) => m.to === 'alex@example.com');
+  assert.match(mail?.text ?? '', /old site's backups were brought over/);
+  assert.equal(mail?.text.includes(OLD_KEY), false);
+
   const claims = auditRepo(db)
     .listForClub(nwr.id)
     .filter((/** @type {any} */ e) => e.action === 'backup.claimed')
@@ -184,6 +197,20 @@ test('an Admin claims the old backups with the old key, and RM 2.3 keeps working
     { count: 2, keySet: true },
   ]);
   assert.equal(JSON.stringify(auditRepo(db).listForClub(nwr.id)).includes(OLD_KEY), false);
+});
+
+test('a club can claim again with its old key after making a new RM 2.3 key', async (t) => {
+  const { url, db, alex, nwr, importMore } = await setup(t);
+  const admin = await onClub(url, alex, 'nwr');
+  assert.equal((await admin.post('/club/backups/claim', { key: OLD_KEY })).status, 200);
+  // A new key replaces the old one; a backup made later with the old key arrives unclaimed.
+  assert.equal((await admin.post('/club/rm2-key')).status, 201);
+  const summary = await importMore('axtime-backup_Late_2020-02-02-02-02-02.zip', OLD_KEY);
+  assert.equal(summary.attached, 0);
+  const again = await admin.post('/club/backups/claim', { key: OLD_KEY });
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.body, { added: 1, keySet: true });
+  assert.equal(clubKeysRepo(db).current(nwr.id, 'rm2-legacy')?.prefix, OLD_KEY.slice(0, 6));
 });
 
 test('claiming needs an Admin, a key that looks like one, and a key that matches', async (t) => {
