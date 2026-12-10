@@ -16,6 +16,7 @@
     "dev": "node scripts/dev.js",
     "build": "npm run build --workspace web",
     "start": "node server/src/index.js",
+    "import:old-backups": "node server/src/cli/importOldBackups.js",
     "test": "node --test \"server/test/**/*.test.js\" \"web/test/**/*.test.js\"",
     "lint": "biome check .",
     "format": "biome check --write .",

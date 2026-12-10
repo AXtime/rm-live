@@ -34,6 +34,8 @@ const ACTIONS = {
   'rm2key.created': 'made the RM 2.3 key',
   'rm2key.rotated': 'made a new RM 2.3 key',
   'backup.deleted': 'deleted a cloud backup',
+  'backup.claimed': 'brought over the backups from the old site',
+  'backup.assigned': 'gave the club backups from the old site',
   'invitation.sent': 'invited',
   'invitation.withdrawn': 'withdrew the invitation for',
   'person.joined': 'joined',
@@ -296,7 +298,7 @@ function describe(e) {
         </button>
       </section>
 
-      <ClubBackups />
+      <ClubBackups :is-admin="isAdmin" @claimed="loadAll" />
 
       <section class="card stack" aria-labelledby="embed-h">
         <h2 id="embed-h">Live results on your website</h2>

@@ -3,10 +3,13 @@ import { randomBytes } from 'node:crypto';
 import express from 'express';
 import * as v from 'valibot';
 import { requireClubRole } from '../auth/clubAccess.js';
+import { giveOldBackups } from '../backups/oldBackups.js';
 import { backupItem, MAX_BACKUP_BYTES } from '../backups/store.js';
+import { hashClubKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { backupsRepo } from '../db/repos/backups.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
+import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { HttpError } from './errors.js';
 import { authorize, readBody } from './ingest.js';
 import { parseBody } from './validate.js';
@@ -16,6 +19,16 @@ import { parseBody } from './validate.js';
 // are in rm2.js. A key or a person only ever reaches its own club's backups.
 
 const BackupIdSchema = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{6,20}$/, 'not a backup id'));
+
+const ClaimSchema = v.object({
+  key: v.pipe(
+    v.string('Enter the cloud key from RM 2.3'),
+    v.trim(),
+    v.minLength(8, 'That is too short to be an RM 2.3 cloud key'),
+    v.maxLength(200, 'That is too long to be an RM 2.3 cloud key'),
+    v.regex(/^[^\s\p{Cc}]+$/u, 'A cloud key has no spaces'),
+  ),
+});
 
 const UploadHeadersSchema = v.object({
   'x-backup-label': v.pipe(
@@ -130,9 +143,11 @@ export function backupsRouter({ db, store, ingestLimit }) {
  * @param {object} deps
  * @param {import('../db/sqlite.js').Db} deps.db
  * @param {import('../backups/store.js').BackupStore} deps.store
+ * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.claimLimit
+ *   Claims per person, since each one tries a key.
  * @returns {import('express').Router}
  */
-export function clubBackupsRouter({ db, store }) {
+export function clubBackupsRouter({ db, store, claimLimit }) {
   const router = express.Router();
 
   router.get('/club/backups', (req, res) => {
@@ -163,6 +178,55 @@ export function clubBackupsRouter({ db, store }) {
       ip: req.ip,
     });
     res.status(204).end();
+  });
+
+  // The old site's RM 2.3 backups (L7, NR-12): an Admin enters the club's old cloud key, which
+  // proves the backups are theirs. They join the club's backups, and the key becomes the club's
+  // RM 2.3 key, so a laptop still set up with it keeps working.
+  router.post('/club/backups/claim', (req, res) => {
+    const { club, auth } = requireClubRole(db, req, 'admin');
+    const { key } = parseBody(ClaimSchema, req.body);
+    const gate = claimLimit.hit(String(auth.user.id));
+    if (!gate.allowed) {
+      res.setHeader('Retry-After', String(Math.ceil(gate.retryAfterMs / 1000)));
+      throw new HttpError('validation', 'Too many tries. Please wait an hour and try again.', {
+        status: 429,
+      });
+    }
+    const keyHash = hashClubKey(key);
+    const keys = clubKeysRepo(db);
+    const result = db.transaction(() => {
+      const owner = keys.findLive(keyHash);
+      if (owner && (owner.clubId !== club.id || owner.kind !== 'rm2-legacy')) {
+        throw new HttpError('conflict', 'That key is already in use by another club.');
+      }
+      const rows = oldBackupsRepo(db).unclaimedByKey(keyHash);
+      if (!owner && !rows.length) {
+        throw new HttpError(
+          'not_found',
+          'No old backups were made with that key. Check the cloud key in RM 2.3’s settings.',
+        );
+      }
+      const added = giveOldBackups(db, rows, club.id);
+      if (!owner) {
+        keys.replace({
+          clubId: club.id,
+          kind: 'rm2-legacy',
+          keyHash,
+          prefix: key.slice(0, 6),
+          createdBy: auth.user.id,
+        });
+      }
+      auditRepo(db).add({
+        clubId: club.id,
+        userId: auth.user.id,
+        action: 'backup.claimed',
+        detail: { count: added, keySet: !owner },
+        ip: req.ip,
+      });
+      return { added, keySet: !owner };
+    });
+    res.json(result);
   });
 
   return router;

@@ -1,15 +1,24 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express';
+import * as v from 'valibot';
 import { mustBePlatform } from '../auth/clubAccess.js';
 import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
+import { giveOldBackups } from '../backups/oldBackups.js';
 import { approvalsRepo } from '../db/repos/approvals.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { clubsRepo } from '../db/repos/clubs.js';
+import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
 import * as templates from '../mail/templates.js';
 import { HttpError } from './errors.js';
-import { DecisionSchema, IdParamSchema } from './schemas/clubs.js';
+import { DecisionSchema, IdParamSchema, SlugSchema } from './schemas/clubs.js';
+
+const AssignOldBackupsSchema = v.object({
+  oldClubId: v.pipe(v.string(), v.maxLength(100)),
+  slug: SlugSchema,
+});
+
 import { parseBody } from './validate.js';
 
 /**
@@ -91,6 +100,38 @@ export function siteAdminRouter({ db, mailer, urls, directory, log }) {
       );
     }
     res.json({ ok: true });
+  });
+
+  // RM 2.3 backups from the old site that no club has claimed (L7, NR-12), one group per old
+  // club. Only counts and names: the files stay closed until a club has them.
+  router.get('/admin/old-backups', requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ groups: oldBackupsRepo(db).unclaimedGroups() });
+  });
+
+  // For a club that lost its old key, or zips with none inside: the site admin, having checked
+  // who the club is, gives one old club's backups to a club. Its RM 2.3 key is left as it is.
+  router.post('/admin/old-backups/assign', requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const { oldClubId, slug } = parseBody(AssignOldBackupsSchema, req.body);
+    const added = db.transaction(() => {
+      const club = clubs.getBySlug(slug);
+      if (!club) throw new HttpError('not_found', 'No club has that address');
+      const rows = oldBackupsRepo(db).unclaimedByOldClub(oldClubId);
+      if (!rows.length) throw new HttpError('not_found', 'No unclaimed backups from that old club');
+      const n = giveOldBackups(db, rows, club.id);
+      audit.add({
+        clubId: club.id,
+        userId: auth.user.id,
+        action: 'backup.assigned',
+        detail: { oldClubId, count: n },
+        ip: req.ip,
+      });
+      return n;
+    });
+    res.json({ added });
   });
 
   return router;
