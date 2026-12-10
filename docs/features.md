@@ -16,6 +16,7 @@ This page lists what the current RM Live (version 0.4.2, last changed July 2015)
 - **Live results pages (L5a).** A club's address lists its events with today's on top. Each event's page shows next up and the latest runs, Overall, Class (one class or ALL) and PAX standings with gaps, top times, driver search and a driver's runs, and updates by itself as RM sends runs. A watch list of drivers is kept on your device for each event. It stays as the final results after the event. Not yet built: the platform home's today's events and club list, posted results reports and the embed widget (L5b, after L4).
 - **Platform home and posted results (L5b).** live.axti.me shows today's live events in every club, results posted in the last week and the clubs on RM Live. Posted results sheets have their own pages, `/results` and `/results/<id>`, shown safely in a frame.
 - **Live results on a club's website (L5c).** The club admin page gives a snippet to paste into the club's own website. It shows the current event's live standings and keeps updating, with options for PAX, one class, how many drivers and a light or dark look.
+- **Cloud backups (L6).** RM 3 and RM 2.3 can save the club's data to RM Live and restore it from there, as RM 2.3 always could. Backups are encrypted on the server. Admins and Managers see them on the club admin page, where they can download or delete one. Old RM 2.3 backups from the previous site come back in L7.
 
 ## Decided for the rebuild (2026-12-08)
 

@@ -28,7 +28,7 @@ export const MAX_JSON_BYTES = 50 * 1024 * 1024;
  * @param {import('express').Response} res
  * @returns {IngestAccess}
  */
-function authorize(db, limit, req, res) {
+export function authorize(db, limit, req, res) {
   if (req.tenant?.kind !== 'platform') throw new HttpError('not_found', 'No such API endpoint');
   const access = clubFromKey(db, req);
   const gate = limit.hit(String(access.keyId));

@@ -35,6 +35,9 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  * @property {string} storageRegion The bucket's region (`auto` for Cloudflare R2).
  * @property {string} storageEndpoint The S3 endpoint for a service other than AWS (R2), or ''.
  *   Credentials come from the standard AWS variables or files, never from this config.
+ * @property {string} backupKey The key backups are encrypted with: 32 bytes in base64, from
+ *   RMLIVE_BACKUP_KEY only (never the config file). Required with `s3` storage; with `disk`, a
+ *   key is made in `<dataDir>/backup.key` when it is not set.
  */
 
 /** Values written to a new config file on first run. The data dir is never stored in the file. */
@@ -190,9 +193,18 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
     ...parsedFile.output,
     ...parsedEnv.output,
     dataDir,
+    backupKey: env.RMLIVE_BACKUP_KEY ?? '',
   });
   if (config.storage === 's3' && !config.storageBucket) {
     throw new ConfigError('storage is s3, so storageBucket (RMLIVE_STORAGE_BUCKET) must be set');
+  }
+  if (config.backupKey && Buffer.from(config.backupKey, 'base64').length !== 32) {
+    throw new ConfigError('RMLIVE_BACKUP_KEY must be 32 bytes in base64');
+  }
+  if (config.storage === 's3' && !config.backupKey) {
+    throw new ConfigError(
+      'storage is s3, so RMLIVE_BACKUP_KEY must be set (32 bytes in base64) to encrypt backups',
+    );
   }
   return config;
 }

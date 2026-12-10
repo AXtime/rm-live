@@ -4,10 +4,12 @@ import { gzipSync, unzipSync } from 'node:zlib';
 import express from 'express';
 import * as v from 'valibot';
 import { hashClubKey } from '../clubs/keys.js';
+import { backupsRepo } from '../db/repos/backups.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { clubsRepo } from '../db/repos/clubs.js';
 import { reportsRepo } from '../db/repos/reports.js';
 import { applyRm2, LegacyIdSchema, PAYLOADS, RM2_TYPES } from '../ingest/rm2.js';
+import { sendBackup } from './backups.js';
 import { HttpError } from './errors.js';
 import { MAX_JSON_BYTES, MAX_WIRE_BYTES, readBody } from './ingest.js';
 
@@ -28,6 +30,48 @@ const LEGACY_KEY = /^[A-Za-z0-9_-]{8,64}$/;
 
 /** Most bytes a posted report may take on the wire. */
 export const MAX_REPORT_BYTES = 10 * 1024 * 1024;
+
+/** Most bytes of one RM 2.3 cloud backup (they are zips of 3 to 4 MB). */
+export const MAX_RM2_BACKUP_BYTES = 50 * 1024 * 1024;
+
+/**
+ * RM 2.3's backup file names, `axtime-backup_<label>_YYYY-MM-DD-HH-MM-SS.zip`. RM puts the name
+ * in the download address as it is, and reads the date back from after the last `_`, so the
+ * label may not hold anything that would break either.
+ */
+export const RM2_BACKUP_NAME =
+  /^axtime-backup_([^/\\?#%&\s\p{Cc}]{0,120})_(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})\.zip$/u;
+
+/**
+ * The one file of an RM 2.3 backup upload (multipart, field `file`).
+ * @param {import('express').Request} req
+ * @returns {Promise<{ name: string, data: Buffer }>}
+ */
+async function readBackupUpload(req) {
+  const type = String(req.headers['content-type'] ?? '');
+  if (!/^multipart\/form-data\s*;/i.test(type)) {
+    throw new HttpError('validation', 'Send the backup as a multipart form.');
+  }
+  const raw = await readBody(req, MAX_RM2_BACKUP_BYTES + 64 * 1024);
+  let file;
+  try {
+    file = (await new Response(raw, { headers: { 'content-type': type } }).formData()).get('file');
+  } catch {
+    throw new HttpError('validation', 'The backup upload could not be read.');
+  }
+  if (!file || typeof file === 'string')
+    throw new HttpError('validation', 'No backup file was sent.');
+  const data = Buffer.from(await file.arrayBuffer());
+  if (data.length > MAX_RM2_BACKUP_BYTES) {
+    throw new HttpError('validation', 'The backup file is too large.', { status: 413 });
+  }
+  // A zip starts with a local file header, PK\x03\x04 (or PK\x05\x06 when empty).
+  const signature = data.subarray(0, 4).toString('latin1');
+  if (signature !== 'PK\x03\x04' && signature !== 'PK\x05\x06') {
+    throw new HttpError('validation', 'The backup file is not a zip.');
+  }
+  return { name: file.name, data };
+}
 
 const REPORT_ID = /^[A-Za-z0-9_-]{6,20}$/;
 
@@ -139,10 +183,11 @@ function legacyErrors(err, _req, res, next) {
  * @param {import('../realtime/hub.js').Hub} deps.hub
  * @param {import('../log.js').Logger} [deps.log]
  * @param {import('../storage/storage.js').Storage} [deps.storage] For posted reports.
+ * @param {import('../backups/store.js').BackupStore} [deps.backups] For cloud backups.
  * @param {import('./clubs.js').Urls} deps.urls
  * @returns {import('express').Router}
  */
-export function rm2Router({ db, ingestLimit, hub, log, storage, urls }) {
+export function rm2Router({ db, ingestLimit, hub, log, storage, backups, urls }) {
   const router = express.Router();
 
   router.post('/olr', async (req, res) => {
@@ -283,6 +328,61 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, urls }) {
     if (!reports.removeIfFile(club.id, report.id, report.storageKey)) {
       throw new HttpError('conflict', 'The report was posted again while it was being deleted.');
     }
+    res.json({ success: true, message: '' });
+  });
+
+  // Cloud backups (BK-01..04): RM 2.3 sees and restores only its own club's RM 2.3 zips, by
+  // file name. Uploading a name again replaces that backup.
+  const needBackups = () => {
+    if (!backups) throw new HttpError('internal', 'Backups are not set up on this server');
+    return backups;
+  };
+
+  router.post('/backup', async (req, res) => {
+    const { club, keyId } = legacyClub(db, ingestLimit, req, res);
+    const store = needBackups();
+    await store.upload(async () => {
+      const { name, data } = await readBackupUpload(req);
+      const match = RM2_BACKUP_NAME.exec(name);
+      if (!match) throw new HttpError('validation', 'The backup file name is not one RM makes.');
+      await store.save({ clubId: club.id, format: 'rm2', label: match[1], fileName: name, data });
+    });
+    clubKeysRepo(db).touch(keyId);
+    res.json({ success: true, message: '' });
+  });
+
+  router.get('/backup', (req, res) => {
+    const { club } = legacyClub(db, ingestLimit, req, res);
+    needBackups();
+    res.set('Cache-Control', 'no-store');
+    res.json(
+      backupsRepo(db)
+        .list(club.id, 'rm2')
+        .map((b) => ({ filename: b.fileName, size: b.size })),
+    );
+  });
+
+  /** @param {import('express').Request} req @param {number} clubId */
+  const findBackup = (req, clubId) => {
+    const name = String(req.params.filename);
+    const backup = RM2_BACKUP_NAME.test(name) ? backupsRepo(db).byFileName(clubId, name) : null;
+    if (!backup || backup.format !== 'rm2') {
+      throw new HttpError('not_found', 'The backup file does not exist on the server.');
+    }
+    return backup;
+  };
+
+  router.get('/backup/:filename', async (req, res) => {
+    const { club } = legacyClub(db, ingestLimit, req, res);
+    const store = needBackups();
+    const backup = findBackup(req, club.id);
+    sendBackup(res, backup, await store.open(backup));
+  });
+
+  router.delete('/backup/:filename', async (req, res) => {
+    const { club } = legacyClub(db, ingestLimit, req, res);
+    const store = needBackups();
+    await store.remove(findBackup(req, club.id));
     res.json({ success: true, message: '' });
   });
 

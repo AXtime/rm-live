@@ -88,12 +88,12 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | SY-11 | L8 |
 | SY-12 | L3b done: `GET /api/v1/events` and `/events/<pathId>` on the club's address, results-sheet fields only ([docs/public-api.md](../docs/public-api.md)) |
 | PR-01, PR-02 | L4b done: `POST /api/results` (multipart, as RM 2.3 sends it) keeps one report per club and RM event, gzipped in file storage, and answers with its permanent address `<club>/results/<id>`; `DELETE /api/result/<id>` deletes only the club's own reports (fixes SEC-05). Viewing in L5b, managing in L8 |
-| BK-01..04 | L6 |
+| BK-01..04 | L6 done: RM 2.3's `POST/GET /api/backup`, `GET/DELETE /api/backup/<file name>` with `?cloudkey=`, its RM 2.3 zips only, by file name (uploading a name again replaces it). RM 3's `POST/GET /api/v1/backups`, `GET/DELETE /api/v1/backups/<id>` with the club key, both formats. Files are encrypted (AES-256-GCM, `RMLIVE_BACKUP_KEY`) in the storage interface. Limits: 200 MB per RM 3 backup, 50 MB per RM 2.3 zip, 500 backups or 10 GB per club |
 | BK-05, BK-06 | Dropped |
 | UP-01, UP-02 | L4a done: the version check answers with the version RM 2.3 says it runs (2.3.7 when it doesn't say), so it never offers an upgrade, and notes the club's RM version when the key is valid; the upgrade list is empty |
 | UP-03..06 | Dropped (D-04) |
 | CA-01, CA-02, CA-05 | Dropped (D-04) |
-| CA-03 | L6 |
+| CA-03 | L6 done: a Cloud backups section on the club admin page for Admins and Managers (list, download, delete, with the club's usage); deleting is in the club history |
 | CA-04 | L8 |
 | US-01, US-03 | L1, done (sign-up, profile name, password change and reset) |
 | US-02 | Future (SMS, NR-14) |
@@ -117,7 +117,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | DM-11 | Dropped (upload metrics) |
 | DM-12 | Dropped (dead models) |
 | DM-13 | L1 `sessions` (hashed ids) |
-| DM-14 | L4 storage interface; backups in L6, old backups imported in L7; builds dropped |
+| DM-14 | L4 storage interface; backups in L6 (done), old backups imported in L7; builds dropped |
 | IN-01 | Replaced: SQLite (L0) |
 | IN-02 | L4 storage interface (S3-compatible) |
 | IN-03 | L1 Amazon SES through the AWS SDK (no SMTP password) |
