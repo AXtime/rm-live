@@ -24,7 +24,7 @@ const text = (max) =>
 export const YearSchema = v.pipe(int, v.minValue(1990, 'must be 1990 or later'), v.maxValue(2200));
 
 const EntrySchema = v.object({
-  name: text(120),
+  name: text(200),
   classKey: v.optional(text(50), ''),
   rank: v.pipe(int, v.minValue(1)),
   priorRank: v.nullable(v.pipe(int, v.minValue(1))),
