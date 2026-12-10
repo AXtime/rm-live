@@ -106,7 +106,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | EM-03, EM-07 | Dropped |
 | SO-01..05 | L3b done: socket.io `join`/`leave` and `update` with a per-event `seq`, a whole send says reload; limits per connection (SEC-10). L4 maps RM 2.3 updates onto them |
 | SO-06..08 | Dropped |
-| NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) and L2b (pages) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails |
+| NR-01..07, NR-12 | L1, L2, L6, L7 as above. L2a (server) and L2b (pages) done for NR-01..04 and NR-06: registration, duplicate check, approval queue, invitations, roles, key, audit, Admin emails. L7 done for NR-12: `npm run import:old-backups -- <folder>` files each old zip under a hash of the cloud key inside it (on the club in `clubs.json`, else `settings.json`); an Admin claims with the old key (`POST /api/v1/club/backups/claim`), which also makes it the club's RM 2.3 key; the site admin lists unclaimed backups by old club and can give them to a club (`/api/v1/admin/old-backups`) |
 | NR-08..11, NR-13, NR-14 | Future |
 | DM-01 | L2 `clubs` (no purchase or expiry dates, D-04; last RM version and time per Q-07, L3) |
 | DM-02..05 | L3 results tables (`events`, rows for participants, runs and stats; the car queue is the runs not yet finished), results-sheet fields only (Q-11) |
@@ -117,7 +117,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | DM-11 | Dropped (upload metrics) |
 | DM-12 | Dropped (dead models) |
 | DM-13 | L1 `sessions` (hashed ids) |
-| DM-14 | L4 storage interface; backups in L6 (done), old backups imported in L7; builds dropped |
+| DM-14 | L4 storage interface; backups in L6 (done), old backups imported in L7 (done, `old_backups`); builds dropped |
 | IN-01 | Replaced: SQLite (L0) |
 | IN-02 | L4 storage interface (S3-compatible) |
 | IN-03 | L1 Amazon SES through the AWS SDK (no SMTP password) |

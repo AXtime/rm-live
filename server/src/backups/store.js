@@ -7,6 +7,14 @@ import { decrypt, encrypt } from './crypto.js';
 // Cloud backups (L6): stored encrypted through the file storage interface, indexed in the
 // `backups` table. Used by RM 3's /api/v1/backups, RM 2.3's /api/backup and the club page.
 
+/**
+ * RM 2.3's backup file names, `axtime-backup_<label>_YYYY-MM-DD-HH-MM-SS.zip`. RM puts the name
+ * in the download address as it is, and reads the date back from after the last `_`, so the
+ * label may not hold anything that would break either.
+ */
+export const RM2_BACKUP_NAME =
+  /^axtime-backup_([^/\\?#%&\s\p{Cc}]{0,120})_(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})\.zip$/u;
+
 /** The protocol's limit for one RM 3 backup. */
 export const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
 

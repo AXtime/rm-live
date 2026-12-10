@@ -82,7 +82,11 @@ export function backupsRepo(db) {
       return { count: Number(row?.n ?? 0), bytes: Number(row?.bytes ?? 0) };
     },
 
-    /** @param {Omit<Backup, 'createdAt'>} b @returns {Backup} */
+    /**
+     * @param {Omit<Backup, 'createdAt'> & { createdAt?: number }} b `createdAt` defaults to now;
+     *   backups brought over from the old site keep the time RM made them.
+     * @returns {Backup}
+     */
     insert(b) {
       db.prepare(
         `INSERT INTO backups (id, club_id, format, label, file_name, size, sha256, storage_key,
@@ -96,7 +100,7 @@ export function backupsRepo(db) {
         b.size,
         b.sha256,
         b.storageKey,
-        db.clock(),
+        b.createdAt ?? db.clock(),
       );
       return /** @type {Backup} */ (this.get(b.clubId, b.id));
     },

@@ -196,7 +196,18 @@ export function createApp({
     api.use(eventsRouter({ db }));
     api.use(reportsRouter({ db, storage }));
     api.use(liveRouter({ db, urls }));
-    if (backups) api.use(clubBackupsRouter({ db, store: backups }));
+    if (backups) {
+      api.use(
+        clubBackupsRouter({
+          db,
+          store: backups,
+          claimLimit: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
+          mailer,
+          urls,
+          log,
+        }),
+      );
+    }
   }
   mountApi?.(api);
   app.use('/api/v1', api);

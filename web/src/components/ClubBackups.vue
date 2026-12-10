@@ -3,8 +3,16 @@
      Admins and Managers to download or delete. Restoring happens in RM itself. -->
 <script setup>
 import { onMounted, ref } from 'vue';
-import { backupFileUrl, deleteBackup, listBackups } from '../api/backups.js';
+import { backupFileUrl, claimOldBackups, deleteBackup, listBackups } from '../api/backups.js';
 import { useForm } from '../composables/useForm.js';
+import FormField from './FormField.vue';
+
+const props = defineProps({
+  /** Admins can bring over the old site's backups. */
+  isAdmin: { type: Boolean, default: false },
+});
+/** `claimed` when the old key became the club's RM 2.3 key. */
+const emit = defineEmits(['claimed']);
 
 /** @type {import('vue').Ref<import('../api/backups.js').BackupItem[]>} */
 const items = ref([]);
@@ -27,6 +35,28 @@ async function remove(b) {
   }
   await page.run(() => deleteBackup(b.id));
   if (!page.error.value) await load();
+}
+
+// The old site's RM 2.3 backups, claimed with the club's old cloud key (L7).
+const oldKey = ref('');
+const claimForm = useForm();
+const claimed = ref('');
+
+async function claim() {
+  claimed.value = '';
+  const result = await claimForm.run(() => claimOldBackups(oldKey.value));
+  if (!result) return;
+  oldKey.value = '';
+  claimed.value =
+    result.added === 0
+      ? 'Those backups are already here.'
+      : `${result.added} old ${result.added === 1 ? 'backup was' : 'backups were'} added.`;
+  if (result.keySet) {
+    emit('claimed');
+    claimed.value +=
+      ' That key is now the club’s RM 2.3 key, so laptops still set up with it keep working.';
+  }
+  await load();
 }
 
 /** @param {number} bytes */
@@ -64,6 +94,29 @@ const when = (ms) => new Date(ms).toLocaleString();
         </span>
       </li>
     </ul>
+
+    <form v-if="props.isAdmin" class="stack" data-testid="claim-old-backups" @submit.prevent="claim">
+      <h3>Backups from the old site</h3>
+      <p class="muted">
+        RM 2.3 backups saved to the old live.axti.me were kept. To bring your club's here, enter the
+        cloud key from RM 2.3 (Settings, Cloud). It also becomes your RM 2.3 key, replacing any
+        made here.
+      </p>
+      <FormField
+        v-model="oldKey"
+        label="Old cloud key"
+        autocomplete="off"
+        :error="claimForm.fields.value.key"
+        required
+      />
+      <p v-if="claimForm.error.value" class="alert" role="alert">{{ claimForm.error.value }}</p>
+      <p v-if="claimed" class="muted" role="status">{{ claimed }}</p>
+      <div class="form-actions">
+        <button class="btn btn-primary" type="submit" :disabled="claimForm.busy.value || !oldKey.trim()">
+          Bring them over
+        </button>
+      </div>
+    </form>
   </section>
 </template>
 

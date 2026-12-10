@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { gzipSync, unzipSync } from 'node:zlib';
 import express from 'express';
 import * as v from 'valibot';
+import { RM2_BACKUP_NAME } from '../backups/store.js';
 import { hashClubKey } from '../clubs/keys.js';
 import { backupsRepo } from '../db/repos/backups.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
@@ -33,14 +34,6 @@ export const MAX_REPORT_BYTES = 10 * 1024 * 1024;
 
 /** Most bytes of one RM 2.3 cloud backup (they are zips of 3 to 4 MB). */
 export const MAX_RM2_BACKUP_BYTES = 50 * 1024 * 1024;
-
-/**
- * RM 2.3's backup file names, `axtime-backup_<label>_YYYY-MM-DD-HH-MM-SS.zip`. RM puts the name
- * in the download address as it is, and reads the date back from after the last `_`, so the
- * label may not hold anything that would break either.
- */
-export const RM2_BACKUP_NAME =
-  /^axtime-backup_([^/\\?#%&\s\p{Cc}]{0,120})_(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})\.zip$/u;
 
 /**
  * The one file of an RM 2.3 backup upload (multipart, field `file`).
