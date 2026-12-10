@@ -16,7 +16,8 @@ export function siteRouter({ version, sourceUrl }) {
     res.set('Cache-Control', 'no-cache');
     const source = { url: sourceUrl, version };
     if (tenant?.kind === 'club') {
-      res.json({ kind: 'club', club: { name: tenant.club.name, slug: tenant.club.slug }, source });
+      const { name, slug, timeZone } = tenant.club;
+      res.json({ kind: 'club', club: { name, slug, timeZone }, source });
       return;
     }
     if (tenant?.kind === 'unknown-club') {

@@ -13,7 +13,9 @@ export function createClubDirectory(db) {
 
   function refresh() {
     bySlug = new Map(
-      clubs.listActive().map((c) => [c.slug, { id: c.id, slug: c.slug, name: c.name }]),
+      clubs
+        .listActive()
+        .map((c) => [c.slug, { id: c.id, slug: c.slug, name: c.name, timeZone: c.timeZone }]),
     );
   }
   refresh();

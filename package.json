@@ -16,7 +16,7 @@
     "dev": "node scripts/dev.js",
     "build": "npm run build --workspace web",
     "start": "node server/src/index.js",
-    "test": "node --test \"server/test/**/*.test.js\"",
+    "test": "node --test \"server/test/**/*.test.js\" \"web/test/**/*.test.js\"",
     "lint": "biome check .",
     "format": "biome check --write .",
     "typecheck": "tsc -p server/jsconfig.json && tsc -p web/jsconfig.json",
@@ -30,7 +30,6 @@
     "@types/compression": "1.8.1",
     "@types/express": "5.0.6",
     "@types/node": "24.19.4",
-    "socket.io-client": "4.8.4",
     "typescript": "7.0.2"
   }
 }

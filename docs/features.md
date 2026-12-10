@@ -13,6 +13,7 @@ This page lists what the current RM Live (version 0.4.2, last changed July 2015)
 - **Results for viewers (L3b, server).** A club's address lists its events and serves each event's drivers, runs and stats, and pushes every change to open pages as it arrives from RM, so the live page (L5) updates without reloading. Events RM removed don't show. Details for developers: [public-api.md](public-api.md).
 - **RM 2.3 keeps working (L4a).** Laptops still on AXti.me RM 2.3 publish live results as before, with a separate RM 2.3 key made on the club admin page and entered as RM 2.3's Cloud Key. Their events look and update like RM 3's. RM 2.3's version check is told it is up to date. Posted results reports and cloud backups from RM 2.3 come next (L4b, L6).
 - **Posted results reports (L4b, server).** RM 2.3's "upload results" button works again: the report is kept, one per event, and RM 2.3 is given its permanent link. Posting the event again replaces it at the same link. Pages to view reports come in L5b.
+- **Live results pages (L5a).** A club's address lists its events with today's on top. Each event's page shows next up and the latest runs, Overall, Class (one class or ALL) and PAX standings with gaps, top times, driver search and a driver's runs, and updates by itself as RM sends runs. A watch list of drivers is kept on your device for each event. It stays as the final results after the event. Not yet built: the platform home's today's events and club list, posted results reports and the embed widget (L5b, after L4).
 
 ## Decided for the rebuild (2026-12-08)
 
@@ -50,7 +51,7 @@ The details, and the questions still open, are in [conversion/feature-parity.md]
 ## Spectators and drivers (no login)
 
 ### Home page
-- **Today's Live Events**: every event that RM is streaming today, shown as a tile with the event number, the club name and the location. Tapping a tile opens its live results. "Today" is worked out on Pacific time.
+- **Today's Live Events**: every event that RM is streaming today, shown as a tile with the event number, the club name and the location. Tapping a tile opens its live results. "Today" was worked out on Pacific time; the new site uses each club's own time zone.
 - **Recent Results**: the five most recent results reports that clubs posted in the last 7 days, with event number, club and date, plus a **View All** link.
 - A **Features** section that advertises Online Live Results, Cloud Sync, Cloud Backups and Software Download.
 - Top menu: Today's Events, Recent Results, Log In, Register. Footer shows the copyright and the site version.
