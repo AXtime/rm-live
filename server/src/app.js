@@ -32,7 +32,7 @@ import { createHub } from './realtime/hub.js';
 import { tenantFromHost } from './tenant/host.js';
 
 /** Where the project's source is published. */
-export const DEFAULT_SOURCE_URL = 'https://github.com/axtime-old/rm-live';
+export const DEFAULT_SOURCE_URL = 'https://github.com/AXtime/rm-live';
 
 /** Where `npm run build` puts the web app. */
 export const DEFAULT_WEB_DIST = fileURLToPath(new URL('../../web/dist', import.meta.url));

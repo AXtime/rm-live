@@ -1,6 +1,6 @@
 # Contributing to RM Live
 
-Thanks for helping. RM Live is the online companion to [AXti.me RM](https://github.com/SeeTrai/axtimerm); see the [README](README.md) for what it does and [AGENTS.md](AGENTS.md) for how the code is organized and the rules every change follows.
+Thanks for helping. RM Live is the online companion to [AXti.me RM](https://github.com/AXtime/axtime-rm); see the [README](README.md) for what it does and [AGENTS.md](AGENTS.md) for how the code is organized and the rules every change follows.
 
 ## License
 RM Live is licensed under the [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`). By contributing, you agree that your contribution is licensed under it too.

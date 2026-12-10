@@ -18,7 +18,7 @@ This is how live.axti.me is set up and moved over from the old site (L10). Files
    ```
 2. Get the code at a release tag and build it:
    ```bash
-   sudo git clone https://github.com/axtime-old/rm-live /opt/rmlive/app
+   sudo git clone https://github.com/AXtime/rm-live /opt/rmlive/app
    cd /opt/rmlive/app && sudo git checkout <tag>
    sudo npm ci && sudo npm run build
    ```

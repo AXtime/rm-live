@@ -4,6 +4,9 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Changed
+- The repo moved to the AXtime GitHub organization: the default source link is now https://github.com/AXtime/rm-live, and links to RM point at https://github.com/AXtime/axtime-rm.
+
 ### Added
 - The live.axti.me home page lists season standings as a feature (no longer "coming soon").
 - L15 season standings (pages): `/standings` on a club's address, with Class, PAX, Ladies and Rookies boards, each driver's place and move, total with drops, events, every event's points (dropped ones struck through, events linked to their live pages), driver search, a class filter and older seasons. The club home links to them.
