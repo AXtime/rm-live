@@ -130,7 +130,8 @@ export function linksRepo(db) {
      */
     approve(id, a) {
       db.prepare(
-        `UPDATE rm_links SET club_id = ?, approved_by = ?, status = ?, expires_at = ?
+        `UPDATE rm_links SET club_id = ?, approved_by = ?, status = ?, expires_at = ?,
+           last_poll_at = NULL
          WHERE id = ? AND status = 'waiting'`,
       ).run(a.clubId, a.approvedBy, a.status, a.expiresAt, id);
     },
@@ -249,11 +250,32 @@ export function linksRepo(db) {
     },
 
     /**
-     * Drop pairings and connect codes that ended more than a day ago.
+     * The club's key was replaced: connect codes not used yet stop working, and pairings that
+     * were approved but whose key wasn't collected are cancelled, so nothing approved before the
+     * new key can collect it.
+     * @param {number} clubId
+     */
+    revokeGrants(clubId) {
+      const now = db.clock();
+      db.prepare(
+        'UPDATE link_codes SET expires_at = ? WHERE club_id = ? AND used_at IS NULL AND expires_at > ?',
+      ).run(now, clubId, now);
+      db.prepare(
+        `UPDATE rm_links SET status = 'cancelled', prefill = '{}'
+         WHERE club_id = ? AND status IN ('linked', 'review')`,
+      ).run(clubId);
+    },
+
+    /**
+     * Drop pairings and connect codes that ended more than a day ago, and what RM sent to
+     * prefill forms as soon as a pairing expires.
      * @param {number} now
      */
     purge(now) {
       const day = 24 * 60 * 60 * 1000;
+      db.prepare(
+        `UPDATE rm_links SET prefill = '{}' WHERE expires_at <= ? AND prefill != '{}'`,
+      ).run(now);
       db.prepare('DELETE FROM rm_links WHERE expires_at < ?').run(now - day);
       db.prepare('DELETE FROM link_codes WHERE expires_at < ?').run(now - day);
     },
