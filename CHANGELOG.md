@@ -1,6 +1,8 @@
 # Changelog
 All notable changes to RM Live. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
 ## [Unreleased]
+
 ### Changed
 - The repo moved to the AXtime GitHub organization: the default source link is now https://github.com/AXtime/rm-live, and links to RM point at https://github.com/AXtime/axtime-rm.
 
