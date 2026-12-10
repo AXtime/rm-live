@@ -2,8 +2,10 @@
 <!-- Register a club on the platform (NR-01). The duplicate check is the server's; this page
      explains its answers. -->
 <script setup>
-import { onBeforeUnmount, reactive, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { checkSlug, registerClub, startHandoff } from '../../api/clubs.js';
+import { fetchPairing } from '../../api/link.js';
 import FormField from '../../components/FormField.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
 import PageHeader from '../../components/PageHeader.vue';
@@ -13,6 +15,9 @@ import { useSiteStore } from '../../stores/site.js';
 
 const auth = useAuthStore();
 const site = useSiteStore();
+const route = useRoute();
+// Came from connecting RM (L13): fill in what RM sent, and lead back to the pairing page.
+const linkCode = computed(() => (typeof route.query.link === 'string' ? route.query.link : ''));
 // The browser's list leaves out UTC, which can be its own default (the server accepts it).
 const timeZones = ['UTC', ...Intl.supportedValuesOf('timeZone').filter((z) => z !== 'UTC')];
 const form = reactive({
@@ -75,6 +80,16 @@ watch(
   () => form.slug,
   () => scheduleCheck(false),
 );
+onMounted(async () => {
+  if (!linkCode.value) return;
+  try {
+    const { prefill } = await fetchPairing(linkCode.value);
+    if (!form.name && prefill.clubName) form.name = prefill.clubName;
+    if (!form.shortName && prefill.shortName) form.shortName = prefill.shortName;
+  } catch {
+    // An expired or mistyped code: the form works without it.
+  }
+});
 onBeforeUnmount(() => {
   clearTimeout(timer);
   pending?.abort();
@@ -119,7 +134,13 @@ async function goToClub() {
       <PageHeader :title="done.club.name" :description="done.club.url" />
       <template v-if="done.club.status === 'active'">
         <p>Your club is live, and you are its Admin.</p>
-        <KeyReveal v-if="done.key" :secret="done.key" />
+        <template v-if="linkCode">
+          <p>Now connect RM to it: RM gets the club key by itself.</p>
+          <p>
+            <RouterLink class="btn btn-primary" :to="`/link/${linkCode}`">Connect RM</RouterLink>
+          </p>
+        </template>
+        <KeyReveal v-else-if="done.key" :secret="done.key" />
         <p v-if="going.error.value" class="alert" role="alert">{{ going.error.value }}</p>
         <button class="btn btn-primary" type="button" :disabled="going.busy.value" @click="goToClub">
           Go to your club
@@ -129,6 +150,10 @@ async function goToClub() {
         <p>
           Thanks. Your club looks close to one that is already on RM Live, so it is waiting for a
           quick check. We'll email you when it is live, usually within a day.
+        </p>
+        <p v-if="linkCode">
+          You can still <RouterLink :to="`/link/${linkCode}`">approve RM for it</RouterLink> now;
+          RM connects by itself once the club is live.
         </p>
         <p><RouterLink to="/account">Back to your account</RouterLink></p>
       </template>

@@ -67,6 +67,13 @@ export const routes = [
     meta: { layout: 'public', auth: 'required', site: 'platform', title: 'Register a club' },
   },
   {
+    // RM opens this with its pairing code (L13).
+    path: '/link/:code',
+    name: 'link-rm',
+    component: () => import('./views/link/LinkView.vue'),
+    meta: { layout: 'public', auth: 'required', site: 'platform', title: 'Connect RM' },
+  },
+  {
     path: '/admin',
     name: 'admin',
     component: () => import('./views/admin/AdminView.vue'),

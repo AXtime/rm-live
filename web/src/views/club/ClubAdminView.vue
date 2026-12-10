@@ -18,6 +18,7 @@ import {
   withdrawInvitation,
 } from '../../api/clubs.js';
 import ClubBackups from '../../components/ClubBackups.vue';
+import ClubComputers from '../../components/ClubComputers.vue';
 import ClubDetails from '../../components/ClubDetails.vue';
 import ClubEventsAdmin from '../../components/ClubEventsAdmin.vue';
 import ClubReportsAdmin from '../../components/ClubReportsAdmin.vue';
@@ -48,6 +49,11 @@ const ACTIONS = {
   'backup.claimed': 'brought over the backups from the old site',
   'backup.assigned': 'gave the club backups from the old site',
   'club.claimed': 'claimed the club from the old site',
+  'install.approved': 'approved the computer',
+  'install.connected': 'connected the computer',
+  'install.code_made': 'made a connect code',
+  'install.removed': 'removed the computer',
+  'install.disconnected': 'disconnected the computer',
   'old_results.shown': 'showed the results from the old site',
   'old_results.hidden': 'hid the results from the old site',
   'invitation.sent': 'invited',
@@ -187,7 +193,7 @@ async function rotateKey() {
   if (
     keyInfo.value &&
     !window.confirm(
-      'Make a new key? The current key stops working at once, so RM needs the new one before it can send results again.',
+      'Make a new key? The current key stops working at once on every computer, so each one needs to connect again (or get the new key) before it can send results.',
     )
   ) {
     return;
@@ -296,9 +302,15 @@ function describe(e) {
 
       <RmSetup :club-address="clubAddress" />
 
+      <ClubComputers :is-admin="isAdmin" />
+
       <section class="card stack" aria-labelledby="key-h">
         <h2 id="key-h">Club key</h2>
-        <p class="muted">RM uses this key to publish results and keep cloud backups here.</p>
+        <p class="muted">
+          RM uses this key to publish results and keep cloud backups here. Connecting RM (above)
+          gives it the key by itself; you only need it to paste into RM by hand (under Advanced in
+          RM's settings). A new key cuts off every computer until it connects again.
+        </p>
         <KeyReveal v-if="newKey" :secret="newKey" />
         <p v-else-if="keyInfo">
           Current key starts <code class="mono">{{ keyInfo.prefix }}…</code>, made {{ when(keyInfo.createdAt) }}<template v-if="keyInfo.lastUsedAt">, last used {{ when(keyInfo.lastUsedAt) }}</template>.

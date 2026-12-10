@@ -9,8 +9,8 @@ const props = defineProps({ clubAddress: { type: String, required: true } });
     <h2 id="rm-setup-h">Connecting RM</h2>
     <h3>AXti.me RM 3</h3>
     <ol>
-      <li>Make a club key below (only Admins can) and copy it.</li>
-      <li>In RM, open the club's settings and paste it into the RM Live key card, then test it.</li>
+      <li>In RM, open the club's settings and press <em>Connect to RM Live</em>. RM shows a code and opens this site.</li>
+      <li>Sign in as one of the club's Admins, check the code, and press Connect. RM gets the club key by itself. No internet at the computer? Use a connect code (below).</li>
       <li>On an event's home page, turn on <em>Live results online</em>. Results appear at {{ props.clubAddress }} as runs finish.</li>
       <li>Cloud backups use the same key, from RM's backup page.</li>
     </ol>
