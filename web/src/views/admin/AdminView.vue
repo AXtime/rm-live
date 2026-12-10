@@ -5,6 +5,10 @@ import { useSiteStore } from '../../stores/site.js';
 import ClubAdminView from '../club/ClubAdminView.vue';
 import ApprovalsView from './ApprovalsView.vue';
 import OldBackupsView from './OldBackupsView.vue';
+import SiteAnnouncementView from './SiteAnnouncementView.vue';
+import SiteClubsView from './SiteClubsView.vue';
+import SiteHistoryView from './SiteHistoryView.vue';
+import SiteUsersView from './SiteUsersView.vue';
 
 const site = useSiteStore();
 </script>
@@ -13,6 +17,10 @@ const site = useSiteStore();
   <ClubAdminView v-if="site.kind === 'club'" />
   <div v-else class="stack readable">
     <ApprovalsView />
+    <SiteClubsView class="card" />
     <OldBackupsView class="card" />
+    <SiteUsersView class="card" />
+    <SiteAnnouncementView class="card" />
+    <SiteHistoryView class="card" />
   </div>
 </template>

@@ -99,9 +99,9 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | US-02 | Future (SMS, NR-14) |
 | US-04 | Future (alerts by email or SMS wait for member accounts, NR-14) |
 | US-05, US-06 | Dropped |
-| AD-01..04, AD-08, AD-09, AD-11..17 | L9 (AD-03 also through L2 registration) |
+| AD-01..04, AD-08, AD-09, AD-11..17 | L9 done (AD-03 through L2 registration). The site admin page on the platform has the approval queue, every club with its status, last RM version and time (Q-07), counts and backup space (`/api/v1/admin/clubs`), suspend and reactivate (Admins emailed), merge a club registered twice into another (the club kept wins duplicates; the merged address stays reserved), and delete a suspended club with its files (typing its address to confirm); every account with its clubs, disable (logs out everywhere) and site admin on or off, never one's own (`/api/v1/admin/users`); the whole history with IPs (`/api/v1/admin/audit`); unclaimed old backups (L7); and news to every active club's Admins with a per-person unsubscribe link (`/api/v1/admin/announcements`, `/unsubscribe`, migration 011). AD-08, AD-09 and AD-12 (posted results, backups and events of a club) are on the club's own admin page, which site admins can open for any club |
 | AD-05..07, AD-10 | Dropped (D-04) |
-| EM-01, EM-02, EM-04, EM-05 | L1 mail interface (done: Amazon SES, a development outbox in `data/mail`), L2 club emails, L9 bulk email |
+| EM-01, EM-02, EM-04, EM-05 | L1 mail interface (done: Amazon SES, a development outbox in `data/mail`), L2 club emails, L9 bulk email (done: one email per Admin, each with its own unsubscribe link; only the link's hash is kept) |
 | EM-06 | Future (SMS, NR-14) |
 | EM-03, EM-07 | Dropped |
 | SO-01..05 | L3b done: socket.io `join`/`leave` and `update` with a per-event `seq`, a whole send says reload; limits per connection (SEC-10). L4 maps RM 2.3 updates onto them |

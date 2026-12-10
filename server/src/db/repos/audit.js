@@ -47,5 +47,33 @@ export function auditRepo(db) {
           createdAt: Number(row.created_at),
         }));
     },
+
+    /**
+     * Every club's history and the site's own, newest first, with names (site admin, L9). The
+     * site admin sees the IP address too.
+     * @param {{ limit?: number, before?: number }} [options]
+     */
+    listAll({ limit = 100, before } = {}) {
+      return db
+        .prepare(
+          `SELECT a.id, a.club_id, c.slug AS club_slug, a.user_id, u.name AS user_name, a.action,
+             a.detail, a.ip, a.created_at
+           FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+             LEFT JOIN clubs c ON c.id = a.club_id
+           WHERE a.id < ? ORDER BY a.id DESC LIMIT ?`,
+        )
+        .all(before ?? Number.MAX_SAFE_INTEGER, limit)
+        .map((row) => ({
+          id: Number(row.id),
+          clubId: row.club_id == null ? null : Number(row.club_id),
+          clubSlug: row.club_slug == null ? null : String(row.club_slug),
+          userId: row.user_id == null ? null : Number(row.user_id),
+          userName: row.user_name == null ? null : String(row.user_name),
+          action: String(row.action),
+          detail: JSON.parse(String(row.detail)),
+          ip: row.ip == null ? null : String(row.ip),
+          createdAt: Number(row.created_at),
+        }));
+    },
   };
 }

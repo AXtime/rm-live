@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+const RANK = { member: 0, manager: 1, admin: 2 };
+
+/**
+ * Fold one club into another (site admin, L9): for a club that was registered twice. Run it
+ * inside a transaction. Where both clubs have the same thing (an event at the same address, a
+ * report for the same RM event, a backup with the same file name) the club kept wins and the
+ * other's copy is dropped. People keep the higher of their two roles. Keys move only where the
+ * club kept has no live key of that kind. The club merged away is then deleted and its address
+ * reserved, so nobody registers it again by mistake.
+ *
+ * @param {import('../sqlite.js').Db} db
+ * @param {number} fromId The club merged away.
+ * @param {number} intoId The club kept.
+ * @returns {{ people: number, events: number, reports: number, backups: number, dropped: number, dropFiles: string[] }}
+ *   Counts moved, how many duplicates were dropped, and the storage keys of dropped files (remove
+ *   them after the transaction commits).
+ */
+export function mergeClubs(db, fromId, intoId) {
+  const count = (/** @type {string} */ sql) =>
+    Number(/** @type {any} */ (db.prepare(sql).get(fromId)).n);
+  const now = db.clock();
+
+  // People.
+  const members = db
+    .prepare('SELECT user_id, role FROM memberships WHERE club_id = ?')
+    .all(fromId)
+    .map((r) => ({
+      userId: Number(r.user_id),
+      role: /** @type {keyof typeof RANK} */ (String(r.role)),
+    }));
+  for (const m of members) {
+    const row = db
+      .prepare('SELECT role FROM memberships WHERE club_id = ? AND user_id = ?')
+      .get(intoId, m.userId);
+    const have = row ? /** @type {keyof typeof RANK} */ (String(row.role)) : null;
+    if (have && RANK[have] >= RANK[m.role]) continue;
+    db.prepare(
+      `INSERT INTO memberships (club_id, user_id, role, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (club_id, user_id) DO UPDATE SET role = excluded.role, updated_at = excluded.updated_at`,
+    ).run(intoId, m.userId, m.role, now, now);
+  }
+
+  // Duplicates: the club kept wins.
+  const dupEvents = `FROM events f WHERE f.club_id = ? AND EXISTS (SELECT 1 FROM events i
+    WHERE i.club_id = ${Number(intoId)} AND (i.path_id = f.path_id OR i.live_id = f.live_id))`;
+  const dupReports = `FROM reports f WHERE f.club_id = ? AND EXISTS (SELECT 1 FROM reports i
+    WHERE i.club_id = ${Number(intoId)} AND i.rm_event_id = f.rm_event_id)`;
+  const dupBackups = `FROM backups f WHERE f.club_id = ? AND EXISTS (SELECT 1 FROM backups i
+    WHERE i.club_id = ${Number(intoId)} AND i.file_name = f.file_name)`;
+  const dropFiles = [
+    ...db.prepare(`SELECT storage_key ${dupReports}`).all(fromId),
+    ...db.prepare(`SELECT storage_key ${dupBackups}`).all(fromId),
+  ].map((r) => String(r.storage_key));
+  const dropped =
+    count(`SELECT COUNT(*) AS n ${dupEvents}`) +
+    count(`SELECT COUNT(*) AS n ${dupReports}`) +
+    count(`SELECT COUNT(*) AS n ${dupBackups}`);
+  db.prepare(`DELETE FROM events WHERE id IN (SELECT f.id ${dupEvents})`).run(fromId);
+  db.prepare(`DELETE FROM reports WHERE id IN (SELECT f.id ${dupReports})`).run(fromId);
+  db.prepare(`DELETE FROM backups WHERE id IN (SELECT f.id ${dupBackups})`).run(fromId);
+
+  const move = (/** @type {string} */ table) =>
+    Number(
+      db.prepare(`UPDATE ${table} SET club_id = ? WHERE club_id = ?`).run(intoId, fromId).changes,
+    );
+  const events = move('events');
+  const reports = move('reports');
+  const backups = move('backups');
+
+  // Keys of a kind the club kept doesn't have.
+  db.prepare(
+    `UPDATE club_keys SET club_id = ? WHERE club_id = ? AND revoked_at IS NULL AND kind NOT IN
+       (SELECT kind FROM club_keys WHERE club_id = ? AND revoked_at IS NULL)`,
+  ).run(intoId, fromId, intoId);
+
+  // History and claims follow the club; the address stays taken.
+  move('audit_log');
+  db.prepare('UPDATE old_backups SET claimed_club_id = ? WHERE claimed_club_id = ?').run(
+    intoId,
+    fromId,
+  );
+  move('club_slug_history');
+  const slug = String(
+    /** @type {any} */ (db.prepare('SELECT slug FROM clubs WHERE id = ?').get(fromId)).slug,
+  );
+  db.prepare('DELETE FROM clubs WHERE id = ?').run(fromId);
+  db.prepare('INSERT INTO club_slug_history (slug, club_id, released_at) VALUES (?, ?, ?)').run(
+    slug,
+    intoId,
+    now,
+  );
+
+  return { people: members.length, events, reports, backups, dropped, dropFiles };
+}
+
+/**
+ * The storage keys of every file a club has (reports and backups), so they can be removed when
+ * the club is deleted.
+ * @param {import('../sqlite.js').Db} db
+ * @param {number} clubId
+ * @returns {string[]}
+ */
+export function clubFiles(db, clubId) {
+  const keys = [
+    ...db.prepare('SELECT storage_key FROM reports WHERE club_id = ?').all(clubId),
+    ...db.prepare('SELECT storage_key FROM backups WHERE club_id = ?').all(clubId),
+    // Old backups it claimed whose file name it already had: they are on no backup row.
+    ...db.prepare('SELECT storage_key FROM old_backups WHERE claimed_club_id = ?').all(clubId),
+  ].map((r) => String(r.storage_key));
+  return [...new Set(keys)];
+}
+
+/**
+ * Forget the old site's backups a club claimed, when the club is deleted with its files.
+ * @param {import('../sqlite.js').Db} db
+ * @param {number} clubId
+ */
+export function forgetClaimedOldBackups(db, clubId) {
+  db.prepare('DELETE FROM old_backups WHERE claimed_club_id = ?').run(clubId);
+}

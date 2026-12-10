@@ -110,11 +110,20 @@ export function attachSockets(httpServer, { db, hub, baseDomain, findClub, log }
     if (update.removed) io.in(room(eventId)).socketsLeave(room(eventId));
   });
 
+  // A club that is suspended, merged away or deleted: its viewers are disconnected, so neither
+  // their rooms nor the club they connected through outlive it. Reconnecting finds no club.
+  const unsubscribeGone = hub.onClubGone((clubId) => {
+    for (const socket of io.sockets.sockets.values()) {
+      if (socket.data.clubId === clubId) socket.disconnect(true);
+    }
+  });
+
   log.debug('Live updates listening on /socket.io');
   return {
     close: () =>
       new Promise((resolve) => {
         unsubscribe();
+        unsubscribeGone();
         io.close(() => resolve());
       }),
   };

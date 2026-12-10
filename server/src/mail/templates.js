@@ -134,3 +134,27 @@ export function approvalNeeded({ clubName, reason, matched, link }) {
     text: `${clubName} was registered and is waiting for approval.\n\nReason: ${reason}${matched ? `\nLooks like: ${matched}` : ''}\n\nReview it: ${link}${SIGN_OFF}`,
   };
 }
+
+/**
+ * The site admin's news to club Admins (L9, Q-12), with the person's own link to stop them.
+ * @param {{ name: string, subject: string, text: string, unsubscribe: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function announcement({ name, subject, text, unsubscribe }) {
+  return {
+    subject,
+    text: `Hi ${name},\n\n${text}\n\n— RM Live, live.axti.me\nYou got this because you're an Admin of a club on RM Live. To stop these emails: ${unsubscribe}`,
+  };
+}
+
+/**
+ * To a club's Admins: the site admin suspended or reactivated the club, or merged it.
+ * @param {{ clubName: string, what: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function clubStatusChanged({ clubName, what }) {
+  return {
+    subject: `${clubName}: ${what}`,
+    text: `Hi,\n\n${what}.\n\nIf you have questions, reply to this email.${SIGN_OFF}`,
+  };
+}

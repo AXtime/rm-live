@@ -1,0 +1,141 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- Every club (L9): status, the RM version that last sent to it, counts; suspend, reactivate,
+     merge a duplicate into another club, and delete a suspended one. -->
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue';
+import { deleteClub, fetchSiteClubs, mergeClub, setClubStatus } from '../../api/siteAdmin.js';
+import { useForm } from '../../composables/useForm.js';
+
+/** @type {import('vue').Ref<import('../../api/siteAdmin.js').SiteClub[]>} */
+const clubs = ref([]);
+const page = useForm();
+const filter = ref('');
+const note = ref('');
+/** The club being merged or deleted, and what was typed to confirm it. */
+const pending = reactive({ slug: '', action: /** @type {'' | 'merge' | 'delete'} */ (''), into: '', confirm: '' });
+
+const shown = computed(() => {
+  const f = filter.value.trim().toLowerCase();
+  return f
+    ? clubs.value.filter((c) => `${c.name} ${c.shortName} ${c.slug}`.toLowerCase().includes(f))
+    : clubs.value;
+});
+
+async function load() {
+  const result = await page.run(fetchSiteClubs);
+  if (result) clubs.value = result.clubs;
+}
+onMounted(load);
+
+/** @param {number | null} ms */
+const when = (ms) => (ms ? new Date(ms).toLocaleDateString() : 'never');
+/** @param {number} bytes */
+const mb = (bytes) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+
+/** @param {import('../../api/siteAdmin.js').SiteClub} c */
+async function toggle(c) {
+  const next = c.status === 'suspended' ? 'active' : 'suspended';
+  if (next === 'suspended' && !window.confirm(`Suspend ${c.name}? Its pages go offline and RM can't send to it. Its Admins are emailed.`)) return;
+  note.value = '';
+  if (await page.run(() => setClubStatus(c.slug, next))) await load();
+}
+
+/** @param {string} slug @param {'merge' | 'delete'} action */
+function start(slug, action) {
+  Object.assign(pending, { slug, action, into: '', confirm: '' });
+  note.value = '';
+  page.fields.value = {};
+}
+
+async function finish() {
+  const { slug, action, into, confirm } = pending;
+  const result = await page.run(() =>
+    action === 'merge' ? mergeClub(slug, into, confirm) : deleteClub(slug, confirm),
+  );
+  // A delete answers 204, which arrives as null; only undefined means it failed.
+  if (result === undefined) return;
+  note.value =
+    action === 'merge' && result
+      ? `Merged ${slug} into ${into}: ${result.people} people, ${result.events} events, ${result.reports} posted results and ${result.backups} backups moved; ${result.dropped} duplicates dropped.`
+      : `Deleted ${slug}.`;
+  pending.action = '';
+  await load();
+}
+</script>
+
+<template>
+  <section class="stack" aria-labelledby="site-clubs-h" data-testid="site-clubs">
+    <h2 id="site-clubs-h">Clubs</h2>
+    <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
+    <p v-if="note" class="muted" role="status">{{ note }}</p>
+    <div class="field">
+      <label for="club-filter">Find a club</label>
+      <input id="club-filter" v-model="filter" type="search" autocomplete="off" />
+    </div>
+    <ul class="rows">
+      <li v-for="c in shown" :key="c.slug" class="stack">
+        <div class="row">
+          <span>
+            <strong>{{ c.name }}</strong> <span class="muted">({{ c.slug }})</span>
+            <template v-if="c.status !== 'active'"> · <strong>{{ c.status }}</strong></template>
+            <br />
+            <span class="muted">
+              RM {{ c.rmVersion ?? '—' }}, last sent {{ when(c.rmSeenAt) }} · {{ c.people }} people ·
+              {{ c.events }} events · {{ c.reports }} posted · {{ c.backups }} backups ({{ mb(c.backupBytes) }})
+            </span>
+          </span>
+          <span class="row-actions">
+            <a v-if="c.status === 'active'" class="btn" :href="c.adminUrl">Open</a>
+            <button v-if="c.status !== 'pending'" class="btn" type="button" :disabled="page.busy.value" @click="toggle(c)">
+              {{ c.status === 'suspended' ? 'Reactivate' : 'Suspend' }}
+            </button>
+            <button class="btn" type="button" :disabled="page.busy.value" @click="start(c.slug, 'merge')">Merge…</button>
+            <button v-if="c.status === 'suspended'" class="btn" type="button" :disabled="page.busy.value" @click="start(c.slug, 'delete')">Delete…</button>
+          </span>
+        </div>
+        <form v-if="pending.slug === c.slug && pending.action" class="card stack" @submit.prevent="finish">
+          <template v-if="pending.action === 'merge'">
+            <p>
+              Merge {{ c.name }} into another club. Its people, events, posted results, backups and
+              history move there; where both have the same one, the other club's copy is kept.
+              {{ c.slug }} is then deleted, and its address can't be registered again.
+            </p>
+            <div class="field" :class="{ 'field-invalid': page.fields.value.into }">
+              <label :for="`into-${c.slug}`">Merge into</label>
+              <select :id="`into-${c.slug}`" v-model="pending.into" required>
+                <option value="" disabled>Choose a club</option>
+                <option v-for="o in clubs.filter((x) => x.slug !== c.slug)" :key="o.slug" :value="o.slug">{{ o.name }} ({{ o.slug }})</option>
+              </select>
+              <p v-if="page.fields.value.into" class="field-error">{{ page.fields.value.into }}</p>
+            </div>
+          </template>
+          <p v-else>
+            Delete {{ c.name }} and everything it has: people's roles, events, posted results,
+            backups and keys. This can't be undone.
+          </p>
+          <div class="field" :class="{ 'field-invalid': page.fields.value.confirm }">
+            <label :for="`confirm-${c.slug}`">Type {{ c.slug }} to confirm</label>
+            <input :id="`confirm-${c.slug}`" v-model="pending.confirm" autocomplete="off" required />
+            <p v-if="page.fields.value.confirm" class="field-error">{{ page.fields.value.confirm }}</p>
+          </div>
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit" :disabled="page.busy.value || pending.confirm !== c.slug">
+              {{ pending.action === 'merge' ? 'Merge' : 'Delete' }}
+            </button>
+            <button class="btn" type="button" @click="pending.action = ''">Cancel</button>
+          </div>
+        </form>
+      </li>
+    </ul>
+  </section>
+</template>
+
+<style scoped>
+.field {
+  display: grid;
+  gap: var(--space-1);
+}
+.field label {
+  font-weight: 600;
+}
+</style>

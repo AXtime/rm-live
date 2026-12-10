@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- The site admin's queue of clubs waiting for approval. The rest of site admin is L9. -->
+<!-- The site admin's queue of clubs waiting for approval (NR-02). -->
 <script setup>
 import { onMounted, ref } from 'vue';
 import { decideApproval, fetchApprovals } from '../../api/clubs.js';
