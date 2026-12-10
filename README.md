@@ -23,7 +23,7 @@ Run `npm run dev` from the repo root. It starts both halves together, and Ctrl+C
 - the API server on port 3000, restarting when server code changes;
 - the pages (Vite) on port 5180, which forward `/api` and live updates to the API server.
 
-Open http://live.localhost:5180 for the platform. A club is at http://<slug>.localhost:5180, after you register it on the platform. Browsers send `*.localhost` to your own machine, so no hosts file is needed.
+Open `http://live.localhost:5180` for the platform. A club is at `http://<slug>.localhost:5180`, after you register it on the platform. Browsers send `*.localhost` to your own machine, so no hosts file is needed.
 
 If a port is taken, choose others:
 
