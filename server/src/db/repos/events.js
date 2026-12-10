@@ -266,6 +266,33 @@ export function eventsRepo(db) {
       db.prepare('UPDATE events SET run_groups = ? WHERE id = ?').run(JSON.stringify(groups), id);
     },
 
+    /**
+     * Visible events of active clubs dated between two days (YYYY-MM-DD, inclusive), with their
+     * club, for the platform's "today" list.
+     * @param {string} from
+     * @param {string} to
+     * @returns {(PublicEvent & { clubSlug: string, clubName: string, clubTimeZone: string })[]}
+     */
+    listBetween(from, to) {
+      return db
+        .prepare(
+          `SELECT ${PUBLIC_COLUMNS.split(',')
+            .map((c) => `e.${c.trim()}`)
+            .join(', ')}, c.slug AS club_slug, c.name AS club_name, c.time_zone AS club_tz
+           FROM events e JOIN clubs c ON c.id = e.club_id
+           WHERE c.status = 'active' AND e.removed_at IS NULL AND e.hidden = 0
+             AND e.date BETWEEN ? AND ?
+           ORDER BY c.name, e.id`,
+        )
+        .all(from, to)
+        .map((row) => ({
+          ...toPublicEvent(row),
+          clubSlug: String(row.club_slug),
+          clubName: String(row.club_name),
+          clubTimeZone: String(row.club_tz),
+        }));
+    },
+
     /** @param {number} id @param {number} mark */
     raiseMaxMark(id, mark) {
       db.prepare('UPDATE events SET max_mark = MAX(max_mark, ?) WHERE id = ?').run(mark, id);

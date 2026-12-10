@@ -79,13 +79,18 @@ export function rm(url, key, epoch = randomUUID()) {
     send: (events, extra = {}) =>
       api.post('/ingest', { protocol: 1, rmVersion: '3.0.0', epoch, events, ...extra }, auth),
     /** A whole event, every change carrying `id`. */
-    full(/** @type {string} */ liveId, /** @type {number} */ id, rows = /** @type {any[]} */ ([])) {
+    full(
+      /** @type {string} */ liveId,
+      /** @type {number} */ id,
+      rows = /** @type {any[]} */ ([]),
+      event = /** @type {Record<string, unknown>} */ (EVENT),
+    ) {
       return this.send([
         {
           liveId,
           full: true,
           changes: [
-            { id, kind: 'event', rowId: 0, deleted: false, data: EVENT },
+            { id, kind: 'event', rowId: 0, deleted: false, data: event },
             ...rows.map((r) => ({ id, deleted: false, ...r })),
           ],
         },

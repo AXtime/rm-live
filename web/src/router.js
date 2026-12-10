@@ -71,6 +71,18 @@ export const routes = [
   { path: '/admin/people', redirect: '/admin' },
   { path: '/admin/approvals', redirect: '/admin' },
   {
+    path: '/results',
+    name: 'results',
+    component: () => import('./views/results/ResultsListView.vue'),
+    meta: { layout: 'public', title: 'Posted results' },
+  },
+  {
+    path: '/results/:id',
+    name: 'report',
+    component: () => import('./views/results/ReportView.vue'),
+    meta: { layout: 'public', site: 'club', title: 'Results' },
+  },
+  {
     path: '/e/:pathId',
     name: 'event',
     component: () => import('./views/event/EventRoute.vue'),

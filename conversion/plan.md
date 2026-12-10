@@ -77,7 +77,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | AU-03 | L1, done (open sign-up, now with email verification) |
 | AU-04 | Dropped (no social login, Q-06) |
 | AU-06, AU-07, AU-08 | Replaced: L3 Bearer keys, L4 legacy `?cloudkey=`, L1 sessions; no master token (SEC-02) |
-| PB-01..08 | L5a: club home with its events and today's (PB-04, PB-05); L5b: platform home, club directory, reports, embed |
+| PB-01..08 | L5a: club home with its events and today's (PB-04, PB-05). L5b done: platform home with today's events in every club (each club's own day, in its time zone), the last week's posted results and the club directory; `/results` lists posted reports (all clubs on the platform, the club's own on its address); `/results/<id>` shows a report in a sandboxed frame. The embed widget is not built yet |
 | PB-09..13 | Dropped (broken, dead or stub); PB-13 error page in L0 |
 | LV-01..18 | L5a done except LV-11 (start stopwatch, only if RM sends starts); LV-17 fixed. Watch list kept in localStorage per event |
 | LV-19, LV-20 | L5a done (Next up and recent finishes) |
@@ -132,7 +132,7 @@ Where each feature-parity ID goes. **Dropped** means not rebuilt.
 | SEC-04 | L2 keys hashed and rotatable, L3 Bearer header; L4a keeps `?cloudkey=` for RM 2.3 only, kept out of logs, with a **separate RM 2.3 key** (32 characters, as RM 2.3 requires; made on the club admin page) so the RM 3 key never travels in a URL or over plain HTTP. RM 2.3 sends to `http://live.axti.me`: L10 must serve `/api/olr`, `/api/results`, `/api/backup*`, `/api/version/latest` and `/api/upgrade` over plain HTTP without a redirect |
 | SEC-05 | L2 club from the host or the key only; L3 and L4 validate every upload and keep only listed fields |
 | SEC-06 | L0 (no upload middleware on general routes; uploads only on the routes that take them, into the storage interface) |
-| SEC-07 | L0 strict CSP and Vue's escaping; L5 reports from a separate origin in a sandboxed frame (Q-09); no chat (Q-08) |
+| SEC-07 | L0 strict CSP and Vue's escaping; L5b reports served under a CSP `sandbox` policy (opaque origin: no scripts, forms or cookies) and shown in an `<iframe sandbox>` (Q-09); no chat (Q-08) |
 | SEC-08 | L1 (Origin check on writes, no state-changing GETs) |
 | SEC-09 | L0 (https links, Secure cookies, sessions only after login) |
 | SEC-10 | L3 (read-only streams, rate limits); no chat (Q-08); L4 version check doesn't store what it's sent |

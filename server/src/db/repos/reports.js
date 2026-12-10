@@ -86,6 +86,46 @@ export function reportsRepo(db) {
       return /** @type {Report} */ (this.forEvent(r.clubId, r.rmEventId));
     },
 
+    /**
+     * The club's reports, newest first.
+     * @param {number} clubId
+     * @param {number} limit
+     * @returns {Report[]}
+     */
+    listForClub(clubId, limit) {
+      return db
+        .prepare(
+          `SELECT ${COLUMNS} FROM reports WHERE club_id = ?
+           ORDER BY updated_at DESC, id LIMIT ?`,
+        )
+        .all(clubId, limit)
+        .map(toReport);
+    },
+
+    /**
+     * Reports of active clubs posted since a time, newest first, with their club.
+     * @param {number} since Epoch ms.
+     * @param {number} limit
+     * @returns {(Report & { clubSlug: string, clubName: string })[]}
+     */
+    recent(since, limit) {
+      return db
+        .prepare(
+          `SELECT ${COLUMNS.split(',')
+            .map((c) => `r.${c.trim()}`)
+            .join(', ')}, c.slug AS club_slug, c.name AS club_name
+           FROM reports r JOIN clubs c ON c.id = r.club_id
+           WHERE c.status = 'active' AND r.updated_at >= ?
+           ORDER BY r.updated_at DESC, r.id LIMIT ?`,
+        )
+        .all(since, limit)
+        .map((row) => ({
+          ...toReport(row),
+          clubSlug: String(row.club_slug),
+          clubName: String(row.club_name),
+        }));
+    },
+
     /** @param {number} clubId @param {string} id @returns {boolean} Whether it existed. */
     remove(clubId, id) {
       return (
