@@ -67,6 +67,12 @@ The details, and the questions still open, are in [conversion/feature-parity.md]
 - Top menu: Today's Events, Recent Results, Log In, Register. Footer shows the copyright and the site version.
 - **New site:** a welcome banner with the AXti.me car and a "2 events on today" badge, counts of today's events, this week's results and clubs, live-today and recent-result tiles (with a calendar date), a three-step "How it works", a searchable club list, and a "Run a club?" box with Register and Claim links. It fits phones, tablets and laptops, in every theme.
 
+### Season standings (new site)
+- `/standings` on a club's address shows the latest season; `/standings/<year>` any season RM sent. RM 3 works the standings out and sends them; the site never computes points.
+- **Class**, **PAX**, **Ladies** and **Rookies** boards (the last two only when anyone is on them), a class filter, and a driver search.
+- Each driver's place and how it moved since the event before (▲2, ▼1, new), the total with drops (and every event's total under it when they differ), events attended, and each event's points, dropped ones struck through. Drivers short of the events to qualify are greyed and marked. Each event's column links to its live page when it is on the site.
+- On a phone the event columns scroll sideways under a fixed place and name. The club home lists the club's seasons.
+
 ### Live results (`/live/<club>/<event>`)
 This is the heart of RM Live: a phone-friendly page that updates by itself within a second or two of each run, without reloading.
 

@@ -109,6 +109,12 @@ export const routes = [
     meta: { layout: 'public', site: 'club', title: 'Results' },
   },
   {
+    path: '/standings/:year(\\d{4})?',
+    name: 'standings',
+    component: () => import('./views/standings/StandingsView.vue'),
+    meta: { layout: 'public', site: 'club', title: 'Season standings' },
+  },
+  {
     path: '/e/:pathId',
     name: 'event',
     component: () => import('./views/event/EventRoute.vue'),

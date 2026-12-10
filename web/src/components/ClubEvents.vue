@@ -5,6 +5,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { listEvents } from '../api/events.js';
 import { listReports } from '../api/reports.js';
+import { listSeasons } from '../api/standings.js';
 import { clubToday } from '../domain/clubDay.js';
 import { useSiteStore } from '../stores/site.js';
 
@@ -12,13 +13,21 @@ import { useSiteStore } from '../stores/site.js';
 const events = ref([]);
 /** @type {import('vue').Ref<import('../api/reports.js').ReportSummary[]>} */
 const reports = ref([]);
+/** @type {import('vue').Ref<{ year: number, name: string }[]>} */
+const seasons = ref([]);
 const status = ref('loading');
 
 onMounted(async () => {
   try {
-    const [e, r] = await Promise.all([listEvents(100), listReports(5)]);
+    // Standings are extra: the page still shows the events if they can't be read.
+    const [e, r, s] = await Promise.all([
+      listEvents(100),
+      listReports(5),
+      listSeasons().catch(() => ({ seasons: [] })),
+    ]);
     events.value = e.events;
     reports.value = r.reports;
+    seasons.value = s.seasons;
     status.value = 'ready';
   } catch {
     status.value = 'error';
@@ -54,6 +63,17 @@ const longDate = (date) =>
             <RouterLink class="card event-tile event-today" :to="`/e/${e.pathId}`">
               <strong>{{ label(e) }}</strong>
               <span class="muted">{{ e.locationName }}</span>
+            </RouterLink>
+          </li>
+        </ul>
+      </section>
+      <section v-if="seasons.length" class="stack" aria-labelledby="standings">
+        <h2 id="standings">Season standings</h2>
+        <ul class="tile-grid">
+          <li v-for="s in seasons.slice(0, 3)" :key="s.year">
+            <RouterLink class="card event-tile" :to="`/standings/${s.year}`">
+              <strong>{{ s.name || `${s.year} season` }}</strong>
+              <span class="muted">Class, PAX and more, after every event</span>
             </RouterLink>
           </li>
         </ul>
