@@ -109,6 +109,11 @@ watch(
   (slug) => {
     clearTimeout(timer);
     slugCheck.value = null;
+    // A refused address's error goes once it is changed, so Next works again.
+    if (fields.value.address) {
+      const { address: _gone, ...rest } = fields.value;
+      fields.value = rest;
+    }
     if (!slug || slug === found.value?.club.slug) return;
     timer = setTimeout(async () => {
       pending?.abort();
