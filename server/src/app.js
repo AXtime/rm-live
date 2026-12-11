@@ -16,6 +16,7 @@ import { ingestBodyParser, ingestRouter } from './api/ingest.js';
 import { linkRouter } from './api/link.js';
 import { liveRouter } from './api/live.js';
 import { oldLinks, oldSiteRouter } from './api/oldSite.js';
+import { pushRouter } from './api/push.js';
 import { reportsRouter } from './api/reports.js';
 import { rm2Router } from './api/rm2.js';
 import { siteRouter } from './api/site.js';
@@ -28,6 +29,7 @@ import { createLoginThrottle } from './auth/throttle.js';
 import { createBackupStore } from './backups/store.js';
 import { createClubDirectory } from './clubs/directory.js';
 import { createKeySealer } from './clubs/seal.js';
+import { createNotifier } from './push/notifier.js';
 import { createHub } from './realtime/hub.js';
 import { tenantFromHost } from './tenant/host.js';
 
@@ -85,6 +87,8 @@ const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
  * @param {Buffer} [deps.backupKey] The key backups are encrypted with; with storage, turns on
  *   cloud backups.
  * @param {string} [deps.webDist] Folder with the built web app.
+ * @param {import('./push/webPush.js').PushSender | null} [deps.pushSender] Sends notifications
+ *   to followed drivers' browsers (A1); without it they are off.
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
  * @returns {import('express').Express}
@@ -106,6 +110,7 @@ export function createApp({
   contactEmail = '',
   storage,
   backupKey,
+  pushSender = null,
   mountApi,
 }) {
   const startedAt = clock();
@@ -238,6 +243,23 @@ export function createApp({
     api.use(eventsRouter({ db }));
     api.use(reportsRouter({ db, storage }));
     api.use(liveRouter({ db, urls }));
+    api.use(
+      pushRouter({
+        db,
+        sender: pushSender,
+        registerLimit: createRateLimiter({ limit: 30, windowMs: 60 * 60 * 1000, clock }),
+      }),
+    );
+    // Followed drivers hear about their runs once each batch is committed (A1).
+    if (pushSender) {
+      app.locals.notifier = createNotifier({
+        db,
+        hub,
+        sender: pushSender,
+        clubUrl: urls.club,
+        log,
+      });
+    }
     if (backups) {
       api.use(
         clubBackupsRouter({

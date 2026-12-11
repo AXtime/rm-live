@@ -47,6 +47,17 @@ const site = useSiteStore();
       your theme and the drivers you chose to watch; those stay on your device.
     </p>
 
+    <h2>Notifications</h2>
+    <p>
+      If you ask to be notified of a driver's runs, your browser gives RM Live an address its push
+      service delivers to, and RM Live keeps it with the car numbers you follow at that event. No
+      name or email goes with them. Each notification goes from RM Live straight to your
+      browser's own push service (Google, Apple, Mozilla or Microsoft), encrypted so only your
+      browser can read it. Follows are deleted a week after the event, and the browser's address
+      30 days after its last follow. Stop notifications on the driver, or block them in your
+      browser, to end them sooner.
+    </p>
+
     <h2>Email</h2>
     <p>
       RM Live emails you about your account and the clubs you help run. Club Admins may also get

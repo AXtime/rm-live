@@ -40,6 +40,10 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  * @property {string} backupKey The key backups are encrypted with: 32 bytes in base64, from
  *   RMLIVE_BACKUP_KEY only (never the config file). Required with `s3` storage; with `disk`, a
  *   key is made in `<dataDir>/backup.key` when it is not set.
+ * @property {string} vapidPublicKey The VAPID public key web push notifications are sent with
+ *   (base64url), from RMLIVE_VAPID_PUBLIC_KEY only. Set with vapidPrivateKey, or neither: with
+ *   `disk` a pair is then made in `<dataDir>/vapid.json`, and with `s3` notifications are off.
+ * @property {string} vapidPrivateKey Its private key, from RMLIVE_VAPID_PRIVATE_KEY only.
  */
 
 /** Values written to a new config file on first run. The data dir is never stored in the file. */
@@ -204,7 +208,14 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
     ...parsedEnv.output,
     dataDir,
     backupKey: env.RMLIVE_BACKUP_KEY ?? '',
+    vapidPublicKey: env.RMLIVE_VAPID_PUBLIC_KEY ?? '',
+    vapidPrivateKey: env.RMLIVE_VAPID_PRIVATE_KEY ?? '',
   });
+  if (!config.vapidPublicKey !== !config.vapidPrivateKey) {
+    throw new ConfigError(
+      'Set both RMLIVE_VAPID_PUBLIC_KEY and RMLIVE_VAPID_PRIVATE_KEY, or neither (npm run push:keys makes a pair)',
+    );
+  }
   if (config.storage === 's3' && !config.storageBucket) {
     throw new ConfigError('storage is s3, so storageBucket (RMLIVE_STORAGE_BUCKET) must be set');
   }

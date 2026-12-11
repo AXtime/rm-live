@@ -10,10 +10,13 @@ import { MigrationError, migrate } from './db/migrate.js';
 import { emailTokensRepo } from './db/repos/emailTokens.js';
 import { linksRepo } from './db/repos/links.js';
 import { loginHandoffsRepo } from './db/repos/loginHandoffs.js';
+import { pushRepo } from './db/repos/push.js';
 import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
 import { createMailer } from './mail/mailer.js';
 import { everyDayAt, runNightly } from './ops/nightly.js';
+import { loadVapidKeys } from './push/vapid.js';
+import { createWebPushSender } from './push/webPush.js';
 import { attachSockets } from './realtime/sockets.js';
 import { createStorage } from './storage/storage.js';
 import { VERSION } from './version.js';
@@ -39,9 +42,17 @@ import { VERSION } from './version.js';
  * @param {{ write: (line: string) => unknown } | null} [options.stdout]
  * @param {import('./mail/mailer.js').Mailer} [options.mailer] Replaces the configured mailer
  *   (tests pass the memory one).
+ * @param {import('./push/webPush.js').PushSender} [options.pushSender] Replaces the web push
+ *   sender (tests pass one that records what it would send).
  * @returns {Promise<RunningServer>}
  */
-export async function startServer({ env = process.env, cwd = process.cwd(), stdout, mailer } = {}) {
+export async function startServer({
+  env = process.env,
+  cwd = process.cwd(),
+  stdout,
+  mailer,
+  pushSender,
+} = {}) {
   const config = loadConfig({ env, cwd });
   const log = createLogger({
     level: config.logLevel,
@@ -78,6 +89,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
       emailTokens.purge(openDb.clock());
       handoffs.purge(openDb.clock());
       linksRepo(openDb).purge(openDb.clock());
+      pushRepo(openDb).purge();
     },
     60 * 60 * 1000,
   );
@@ -94,6 +106,22 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     });
   const storage = createStorage(config);
   const backupKey = loadBackupKey(config);
+  const vapidKeys = pushSender ? null : loadVapidKeys(config);
+  if (!pushSender && !vapidKeys) {
+    log.warn('Notifications are off: set RMLIVE_VAPID_PUBLIC_KEY and RMLIVE_VAPID_PRIVATE_KEY');
+  }
+  const sender =
+    pushSender ??
+    (vapidKeys
+      ? createWebPushSender({
+          keys: vapidKeys,
+          // Push services contact this address if our messages cause them trouble.
+          subject: config.contactEmail
+            ? `mailto:${config.contactEmail}`
+            : `https://live.${config.baseDomain}`,
+          log,
+        })
+      : null);
   const app = createApp({
     log,
     version: VERSION,
@@ -108,6 +136,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
     contactEmail: config.contactEmail,
     storage,
     backupKey,
+    pushSender: sender,
   });
   const server = http.createServer(app);
   const sockets = attachSockets(server, {
@@ -152,6 +181,7 @@ export async function startServer({ env = process.env, cwd = process.cwd(), stdo
       log.info('Shutting down');
       clearInterval(purge);
       stopNightly();
+      app.locals.notifier?.stop();
       const closed = once(server, 'close');
       // Closing socket.io disconnects viewers and closes the HTTP server too.
       const socketsClosed = sockets.close();

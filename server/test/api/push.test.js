@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import assert from 'node:assert/strict';
+import { createECDH, randomBytes, randomUUID } from 'node:crypto';
+import { test } from 'node:test';
+import { pushRepo } from '../../src/db/repos/push.js';
+import { apiClient } from '../helpers/client.js';
+import { addClub, driver, rm } from '../helpers/rm.js';
+import { startTestServer } from '../helpers/server.js';
+
+// Notifications for followed drivers (A1): registering a browser, following cars, and what the
+// notifier sends after RM's batches.
+
+/** A push sender that records what it would send. */
+function fakeSender() {
+  /** @type {{ to: import('../../src/push/webPush.js').PushTarget, payload: any }[]} */
+  const sent = [];
+  /** @type {Set<string>} Endpoints that answer "gone". */
+  const gone = new Set();
+  return {
+    sent,
+    gone,
+    publicKey: 'BPublicKeyForTests',
+    allows: (/** @type {string} */ e) => e.startsWith('https://push.example/'),
+    /** @param {import('../../src/push/webPush.js').PushTarget} to @param {any} payload */
+    async send(to, payload) {
+      if (gone.has(to.endpoint)) return /** @type {const} */ ('gone');
+      sent.push({ to, payload });
+      return /** @type {const} */ ('sent');
+    },
+  };
+}
+
+/** A browser's push subscription, as PushSubscription.toJSON() gives it. */
+function subscription(endpoint = `https://push.example/${randomUUID()}`) {
+  const ecdh = createECDH('prime256v1');
+  ecdh.generateKeys();
+  return {
+    endpoint,
+    keys: {
+      p256dh: ecdh.getPublicKey().toString('base64url'),
+      auth: randomBytes(16).toString('base64url'),
+    },
+  };
+}
+
+const LIVE_ID = randomUUID();
+const PATH = '2027-04-11-season-opener';
+
+/** @param {import('node:test').TestContext} t */
+async function setup(t, { sender = fakeSender() } = {}) {
+  const server = await startTestServer(t, {}, { pushSender: sender });
+  const db = server.running.db;
+  const nwr = addClub(db, 'nwr');
+  const oreg = addClub(db, 'oreg');
+  server.running.app.locals.directory.refresh();
+  const client = rm(server.url, nwr.key);
+  await client.full(LIVE_ID, 5, [
+    { kind: 'participant', rowId: 1, data: { ...driver('Ann', 0), rankClass: 2 } },
+    { kind: 'participant', rowId: 2, data: { ...driver('Bob', 0), carNumber: '7' } },
+  ]);
+  const browser = apiClient(server.url, { host: 'nwr.axti.test' });
+  const notifier = server.running.app.locals.notifier;
+  return {
+    ...server,
+    db,
+    sender,
+    client,
+    browser,
+    oreg,
+    /** Wait until the notifier has sent everything. */
+    idle: () => notifier.idle(),
+    /** Register a browser; returns its X-Push-Device header. */
+    async register(sub = subscription(), api = browser) {
+      const res = await api.post('/push/devices', { subscription: sub });
+      assert.equal(res.status, 201, JSON.stringify(res.body));
+      return { 'x-push-device': String(res.body.device) };
+    },
+    /** @param {Record<string, string>} device @param {string} car */
+    follow: (device, car, path = PATH) =>
+      browser.put(`/push/follows/${path}/${encodeURIComponent(car)}`, {}, device),
+  };
+}
+
+/** A finished run for participant `pid`, with the given fields. */
+const run = (/** @type {number} */ pid, /** @type {Record<string, unknown>} */ fields = {}) => ({
+  participantId: pid,
+  runNumber: 1,
+  driverRunNumber: 1,
+  status: 'F',
+  rawMs: 48512,
+  cones: 0,
+  totalMs: 48512,
+  finishedAt: Date.now(),
+  ...fields,
+});
+
+test('the key and whether notifications are on, on a club’s address only', async (t) => {
+  const { browser, url } = await setup(t);
+  const res = await browser.get('/push');
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { publicKey: 'BPublicKeyForTests' });
+  assert.equal((await apiClient(url).get('/push')).status, 404);
+});
+
+test('registering checks the subscription', async (t) => {
+  const { browser, register, url } = await setup(t);
+  const device = await register();
+  assert.match(device['x-push-device'], /^\d+\.[\w-]{43}$/);
+
+  for (const bad of [
+    {},
+    { subscription: { endpoint: 'https://push.example/x' } },
+    { subscription: { ...subscription(), keys: { p256dh: 'short', auth: 'x' } } },
+    { subscription: subscription('not a url') },
+    // Not a push service: the server never sends anywhere else.
+    { subscription: subscription('https://127.0.0.1/steal') },
+  ]) {
+    const res = await browser.post('/push/devices', bad);
+    assert.equal(res.status, 400, JSON.stringify(bad));
+    assert.equal(res.body.error.code, 'validation');
+  }
+  // Not on the platform.
+  const platform = await apiClient(url).post('/push/devices', { subscription: subscription() });
+  assert.equal(platform.status, 404);
+});
+
+test('following needs the device’s own secret, on its own club’s address', async (t) => {
+  const { browser, register, follow, url, oreg, db } = await setup(t);
+  const device = await register();
+
+  const ok = await follow(device, ' 42 ');
+  assert.equal(ok.status, 200);
+  assert.deepEqual(ok.body, { cars: ['42'] });
+  assert.deepEqual((await browser.get(`/push/follows/${PATH}`, device)).body, { cars: ['42'] });
+
+  // No header, a wrong secret, or another device's id: 403.
+  const [id] = device['x-push-device'].split('.');
+  for (const headers of [
+    {},
+    { 'x-push-device': `${id}.${randomBytes(32).toString('base64url')}` },
+    { 'x-push-device': 'garbage' },
+  ]) {
+    assert.equal((await follow(headers, '7')).status, 403);
+    assert.equal((await browser.get(`/push/follows/${PATH}`, headers)).status, 403);
+  }
+  // The same device on another club's address: 403 (club isolation).
+  const other = apiClient(url, { host: 'oreg.axti.test' });
+  assert.equal((await other.get(`/push/follows/${PATH}`, device)).status, 403);
+  assert.ok(oreg.club.id);
+
+  // A bad car number or an unknown event.
+  assert.equal((await follow(device, '<script>')).status, 400);
+  assert.equal((await follow(device, '7', 'no-such-event')).status, 404);
+
+  // Unfollow, then stop altogether.
+  const off = await browser.del(`/push/follows/${PATH}/42`, {}, device);
+  assert.deepEqual(off.body, { cars: [] });
+  await follow(device, '42');
+  assert.equal((await browser.del('/push/devices/current', {}, device)).status, 204);
+  assert.equal((await follow(device, '42')).status, 403);
+  assert.equal(pushRepo(db).countFollows(Number(id)), 0);
+});
+
+test('a device follows at most 10 cars at one event', async (t) => {
+  const { register, follow } = await setup(t);
+  const device = await register();
+  for (let n = 1; n <= 10; n++) assert.equal((await follow(device, String(n))).status, 200);
+  const res = await follow(device, '11');
+  assert.equal(res.status, 409);
+  // Following one already followed is fine.
+  assert.equal((await follow(device, '10')).status, 200);
+});
+
+test('a fresh finish notifies the car’s followers once, and a later cone change follows up', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  const device = await register();
+  await follow(device, '42');
+  const watcher = await register();
+  await follow(watcher, '7');
+
+  await client.delta(LIVE_ID, [
+    { id: 6, kind: 'run', rowId: 10, deleted: false, data: run(1) },
+    {
+      id: 6,
+      kind: 'run',
+      rowId: 11,
+      deleted: false,
+      data: run(2, { rawMs: 50000, totalMs: 50000 }),
+    },
+  ]);
+  await idle();
+  assert.equal(sender.sent.length, 2);
+  const ann = sender.sent.find((s) => s.payload.title.includes('Ann'));
+  assert.deepEqual(ann?.payload, {
+    title: '#42 SS · Ann Driver',
+    body: 'Run 1: 48.512 · 2nd in SS',
+    url: `http://nwr.axti.test/e/${PATH}`,
+    tag: ann?.payload.tag,
+  });
+
+  // A resend of the same run, a whole-event send and a place change: nothing new.
+  await client.delta(LIVE_ID, [
+    { id: 7, kind: 'run', rowId: 10, deleted: false, data: run(1, { rankOverall: 4 }) },
+  ]);
+  await client.full(LIVE_ID, 8, [
+    { kind: 'participant', rowId: 1, data: { ...driver('Ann', 0), rankClass: 2 } },
+    { kind: 'participant', rowId: 2, data: { ...driver('Bob', 0), carNumber: '7' } },
+    { kind: 'run', rowId: 10, data: run(1) },
+    { kind: 'run', rowId: 11, data: run(2, { rawMs: 50000, totalMs: 50000 }) },
+  ]);
+  await idle();
+  assert.equal(sender.sent.length, 2);
+
+  // A cone added afterwards: one follow-up, with the same tag so it replaces the first.
+  await client.delta(LIVE_ID, [
+    { id: 9, kind: 'run', rowId: 10, deleted: false, data: run(1, { cones: 1, totalMs: 50512 }) },
+  ]);
+  await idle();
+  assert.equal(sender.sent.length, 3);
+  assert.equal(sender.sent[2].payload.body, 'Update: run 1 now 48.512 +1 = 50.512 · 2nd in SS');
+  assert.equal(sender.sent[2].payload.tag, ann?.payload.tag);
+});
+
+test('old runs, queued cars and unfollowed cars send nothing', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  await follow(await register(), '42');
+  await client.delta(LIVE_ID, [
+    // Finished 20 minutes ago (an event that came online late): never sent.
+    {
+      id: 6,
+      kind: 'run',
+      rowId: 10,
+      deleted: false,
+      data: run(1, { finishedAt: Date.now() - 20 * 60_000 }),
+    },
+    // No finish time at all.
+    {
+      id: 6,
+      kind: 'run',
+      rowId: 12,
+      deleted: false,
+      data: run(1, { runNumber: 3, finishedAt: null }),
+    },
+    // Still in the queue.
+    { id: 6, kind: 'run', rowId: 13, deleted: false, data: run(1, { status: 'Q', rawMs: 0 }) },
+    // Car 7 isn't followed.
+    { id: 6, kind: 'run', rowId: 11, deleted: false, data: run(2) },
+  ]);
+  await idle();
+  assert.equal(sender.sent.length, 0);
+  // A later change to the old run isn't a follow-up either: followers were never told about it.
+  await client.delta(LIVE_ID, [
+    {
+      id: 7,
+      kind: 'run',
+      rowId: 10,
+      deleted: false,
+      data: run(1, { cones: 2, finishedAt: Date.now() - 20 * 60_000 }),
+    },
+  ]);
+  await idle();
+  assert.equal(sender.sent.length, 0);
+});
+
+test('a hidden event sends nothing, and a gone subscription is forgotten', async (t) => {
+  const { client, register, follow, sender, idle, db } = await setup(t);
+  const device = await register();
+  await follow(device, '42');
+  const event = db.prepare('SELECT id FROM events WHERE path_id = ?').get(PATH);
+  db.prepare('UPDATE events SET hidden = 1 WHERE id = ?').run(event?.id);
+  await client.delta(LIVE_ID, [{ id: 6, kind: 'run', rowId: 10, deleted: false, data: run(1) }]);
+  await idle();
+  assert.equal(sender.sent.length, 0);
+
+  db.prepare('UPDATE events SET hidden = 0 WHERE id = ?').run(event?.id);
+  const endpoint = pushRepo(db).device(Number(device['x-push-device'].split('.')[0]))?.endpoint;
+  sender.gone.add(String(endpoint));
+  await client.delta(LIVE_ID, [{ id: 7, kind: 'run', rowId: 14, deleted: false, data: run(1) }]);
+  await idle();
+  assert.equal(sender.sent.length, 0);
+  assert.equal(pushRepo(db).device(Number(device['x-push-device'].split('.')[0])), null);
+});
+
+test('follows and sent runs go a week after the event; idle devices after 30 days', async (t) => {
+  const { register, follow, db } = await setup(t);
+  // The event is dated 2027-04-11; the browser follows the next day.
+  const realClock = db.clock;
+  t.after(() => {
+    db.clock = realClock;
+  });
+  db.clock = () => Date.parse('2027-04-12T12:00:00Z');
+  const device = await register();
+  await follow(device, '42');
+  const id = Number(device['x-push-device'].split('.')[0]);
+  assert.deepEqual(pushRepo(db).purge(), { follows: 0, devices: 0 });
+  db.clock = () => Date.parse('2027-04-19T12:00:00Z');
+  assert.deepEqual(pushRepo(db).purge(), { follows: 1, devices: 0 });
+  assert.notEqual(pushRepo(db).device(id), null);
+  db.clock = () => Date.parse('2027-06-01T12:00:00Z');
+  assert.deepEqual(pushRepo(db).purge(), { follows: 0, devices: 1 });
+  assert.equal(pushRepo(db).device(id), null);
+});
