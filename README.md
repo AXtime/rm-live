@@ -1,6 +1,6 @@
 # RM Live
 
-[![codecov](https://codecov.io/gh/AXtime/rm-live/graph/badge.svg)](https://codecov.io/gh/AXtime/rm-live) <sub>Unit test coverage of the server and the web modules with unit tests; the Vue screens aren't counted.</sub>
+[![codecov](https://codecov.io/gh/AXtime/rm-live/graph/badge.svg)](https://codecov.io/gh/AXtime/rm-live) [![CodeQL](https://github.com/AXtime/rm-live/actions/workflows/codeql.yml/badge.svg)](https://github.com/AXtime/rm-live/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/AXtime/rm-live/badge)](https://scorecard.dev/viewer/?uri=github.com/AXtime/rm-live) <sub>Unit test coverage of the server and the web modules with unit tests; the Vue screens aren't counted.</sub>
 
 The online companion to [AXti.me RM](https://github.com/AXtime/axtime-rm): live and posted results for autocross clubs, club accounts and cloud backups, at live.axti.me.
 

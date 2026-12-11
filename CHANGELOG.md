@@ -5,6 +5,7 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 ## [Unreleased]
 
 ### Changed
+- Security scanning: CodeQL checks the JavaScript, Vue and GitHub Actions code on every pull request and weekly, and OpenSSF Scorecard rates the repository's security practices weekly; both report under Security → Code scanning and have README badges. Dependabot now also opens pull requests for npm and GitHub Actions updates.
 - CI reports test coverage to Codecov: a coverage comment on each pull request and a badge in the README (`npm run test:coverage` writes the same report locally). It is informational for now and doesn't block merges.
 - The repo moved to the AXtime GitHub organization: the default source link is now https://github.com/AXtime/rm-live, and links to RM point at https://github.com/AXtime/axtime-rm.
 
