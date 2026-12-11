@@ -464,3 +464,119 @@ test('registering a club from the old site suggests claiming it', async (t) => {
   const anyway = await pat.post('/clubs', { ...club, confirmDifferent: true });
   assert.equal(anyway.status, 202);
 });
+
+test('an old account is taken back by email and lands on the claim page', async (t) => {
+  const { url, sent } = await setup(t);
+  const anon = apiClient(url);
+  assert.equal((await anon.post('/auth/claim-account', { email: 'not an email' })).status, 400);
+  assert.equal((await anon.post('/auth/claim-account', {})).status, 400);
+
+  // The answer is the same for an address with no account, and nothing is sent to it.
+  const before = sent.length;
+  const none = await anon.post('/auth/claim-account', { email: 'nobody@example.com' });
+  assert.equal(none.status, 202);
+  assert.deepEqual(none.body, { ok: true });
+  const email = 'old.admin@example.com';
+  const res = await anon.post('/auth/claim-account', { email: 'Old.Admin@Example.com' });
+  assert.equal(res.status, 202);
+  assert.deepEqual(res.body, { ok: true });
+  await new Promise((resolve) => setImmediate(resolve));
+  const mails = sent.slice(before);
+  assert.deepEqual(
+    mails.map((m) => m.to),
+    [email],
+  );
+  assert.equal(mails[0].subject, 'Claim your account from the old live.axti.me');
+  assert.match(mails[0].text, /Waiting for you: Tri Rivers Region,/);
+  assert.match(mails[0].text, /\/reset-password\?token=[A-Za-z0-9_-]{43}&next=%2Fclaim/);
+
+  // The link is a password reset: it sets the password and proves the address.
+  const owner = apiClient(url);
+  const reset = await owner.post('/auth/password-reset/confirm', {
+    token: tokenFromMail(sent, email, '/reset-password'),
+    password: PASSWORD,
+  });
+  assert.equal(reset.status, 200);
+  assert.equal(reset.body.user.emailVerified, true);
+});
+
+test('claiming checks the club first, then takes its new address and the opt-in', async (t) => {
+  const server = await setup(t);
+  const { url, sent } = server;
+  const email = 'old.admin@example.com';
+  const owner = apiClient(url);
+  await owner.post('/auth/claim-account', { email });
+  await new Promise((resolve) => setImmediate(resolve));
+  await owner.post('/auth/password-reset/confirm', {
+    token: tokenFromMail(sent, email, '/reset-password'),
+    password: PASSWORD,
+  });
+
+  // The check: logged in, a valid body, and someone who could claim the club.
+  assert.equal((await apiClient(url).post('/clubs/claim/check', { slug: 'trr' })).status, 401);
+  const stranger = await person(server, 'stranger@example.com');
+  assert.equal((await stranger.post('/clubs/claim/check', {})).status, 400);
+  assert.equal((await stranger.post('/clubs/claim/check', { slug: 'trr' })).status, 403);
+  assert.equal((await stranger.post('/clubs/claim/check', { key: 'wrong-key-123' })).status, 404);
+  const byKey = await stranger.post('/clubs/claim/check', { key: KEY_B });
+  assert.equal(byKey.status, 200);
+  assert.equal(byKey.body.club.slug, 'bax');
+  const check = await owner.post('/clubs/claim/check', { slug: 'trr' });
+  assert.equal(check.status, 200);
+  assert.deepEqual(check.body, {
+    club: { slug: 'trr', name: 'Tri Rivers Region', url: 'http://trr.axti.test/' },
+    events: 1,
+    reports: 1,
+    backups: 1,
+  });
+
+  // A new address must be free, not reserved, and the right shape; the opt-in a yes or no.
+  const claim = (/** @type {object} */ extra) =>
+    owner.post('/clubs/claim', { slug: 'trr', timeZone: 'America/Denver', ...extra });
+  assert.equal((await claim({ address: 'Not An Address!' })).status, 400);
+  assert.equal((await claim({ showOldResults: 'yes' })).status, 400);
+  const reserved = await claim({ address: 'www' });
+  assert.equal(reserved.status, 409);
+  assert.equal(reserved.body.error.fields.address, 'That address is reserved');
+  const taken = await claim({ address: 'coast' });
+  assert.equal(taken.status, 409);
+  assert.equal(taken.body.error.fields.address, 'Another club uses that address');
+  // Refused claims changed nothing.
+  assert.equal(/** @type {any} */ (clubsRepo(server.db).getBySlug('trr')).unclaimed, true);
+
+  const claimed = await claim({ address: 'tri-rivers', showOldResults: true });
+  assert.equal(claimed.status, 201);
+  assert.equal(claimed.body.club.url, 'http://tri-rivers.axti.test/');
+  assert.equal(claimed.body.oldResultsShown, true);
+  assert.equal(clubsRepo(server.db).getBySlug('trr'), null);
+
+  // Live at its new address, with its old results shown because its Admin chose that.
+  const tr = apiClient(url, { host: 'tri-rivers.axti.test' });
+  assert.equal((await tr.get('/events')).body.events.length, 1);
+  assert.equal((await tr.get('/reports')).body.reports.length, 1);
+  assert.deepEqual(await page(url, 'live.axti.test', `/club/${CLUB_A}`), {
+    status: 302,
+    location: 'http://tri-rivers.axti.test/',
+    cache: 'no-store',
+  });
+  const admin = await onClub(url, owner, 'tri-rivers');
+  const history = (await admin.get('/club/audit')).body.entries.map(
+    (/** @type {any} */ e) => e.action,
+  );
+  assert.ok(history.includes('old_results.shown'));
+  assert.ok(history.includes('club.claimed'));
+});
+
+test('a claim without the opt-in keeps the old results hidden', async (t) => {
+  const server = await setup(t);
+  const pat = await person(server, 'pat@example.com');
+  const res = await pat.post('/clubs/claim', {
+    key: KEY_B,
+    timeZone: 'UTC',
+    address: 'bax',
+    showOldResults: false,
+  });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.oldResultsShown, false);
+  assert.equal(/** @type {any} */ (clubsRepo(server.db).getBySlug('bax')).oldResultsShown, false);
+});

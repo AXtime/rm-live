@@ -9,8 +9,10 @@ import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { clubsRepo } from '../db/repos/clubs.js';
 import { eventsRepo } from '../db/repos/events.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
+import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { oldSiteRepo } from '../db/repos/oldSite.js';
 import { claimOldClub } from '../oldSite/claim.js';
+import { RESERVED_SLUGS } from '../tenant/reserved.js';
 import { HttpError } from './errors.js';
 import { SlugSchema, TimeZoneSchema } from './schemas/clubs.js';
 import { parseBody } from './validate.js';
@@ -28,11 +30,21 @@ const KeyField = v.pipe(
   v.regex(/^[^\s\p{Cc}]+$/u, 'A cloud key has no spaces'),
 );
 
+// Choices made while claiming (the claim page's steps): the club's address, which the import
+// only guessed, and whether its old results go public now. Both can be left out.
+const Choices = {
+  timeZone: TimeZoneSchema,
+  address: v.optional(SlugSchema),
+  showOldResults: v.optional(v.boolean('Say whether to show them')),
+};
+
 const ClaimSchema = v.union(
-  [
-    v.object({ key: KeyField, timeZone: TimeZoneSchema }),
-    v.object({ slug: SlugSchema, timeZone: TimeZoneSchema }),
-  ],
+  [v.object({ key: KeyField, ...Choices }), v.object({ slug: SlugSchema, ...Choices })],
+  'Enter the club’s cloud key, or choose one of your clubs',
+);
+
+const CheckSchema = v.union(
+  [v.object({ key: KeyField }), v.object({ slug: SlugSchema })],
   'Enter the club’s cloud key, or choose one of your clubs',
 );
 
@@ -59,33 +71,81 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
   const memberships = membershipsRepo(db);
   const old = oldSiteRepo(db);
   const audit = auditRepo(db);
+  const oldBackups = oldBackupsRepo(db);
+
+  /**
+   * Tries with a cloud key are limited per person, as guessing keys is the attack.
+   * @param {import('express').Response} res @param {number} userId
+   */
+  function limitKeyTries(res, userId) {
+    const gate = claimLimit.hit(String(userId));
+    if (!gate.allowed) {
+      res.setHeader('Retry-After', String(Math.ceil(gate.retryAfterMs / 1000)));
+      throw new HttpError('validation', 'Too many tries. Please wait an hour and try again.', {
+        status: 429,
+      });
+    }
+  }
+
+  /**
+   * The unclaimed club a claim is for: the one the old cloud key belongs to, or one the person
+   * was an Admin of on the old site.
+   * @param {{ key: string } | { slug: string }} body @param {number} userId
+   */
+  function clubToClaim(body, userId) {
+    if ('key' in body) {
+      const found = keys.findLive(hashClubKey(body.key));
+      const club = found ? clubs.getById(found.clubId) : null;
+      if (!club?.unclaimed || found?.kind !== 'rm2-legacy') {
+        throw new HttpError('not_found', NO_CLUB, { fields: { key: NO_CLUB } });
+      }
+      return club;
+    }
+    const club = clubs.getBySlug(body.slug);
+    if (!club?.unclaimed || memberships.roleOf(club.id, userId) !== 'admin') {
+      throw new HttpError('forbidden', 'You can’t claim that club. Try its cloud key.');
+    }
+    return club;
+  }
+
+  // What claiming a club brings back, before it is claimed: its name, the address the import
+  // gave it, and how much history and how many backups come with it. Only for someone who could
+  // claim it.
+  router.post('/clubs/claim/check', requireVerified, (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const body = parseBody(CheckSchema, req.body);
+    if ('key' in body) limitKeyTries(res, auth.user.id);
+    const club = clubToClaim(body, auth.user.id);
+    const backups = old
+      .legacyIdsOf(club.id)
+      .reduce((n, id) => n + oldBackups.unclaimedByOldClub(id).length, 0);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      club: { slug: club.slug, name: club.name, url: urls.club(club.slug, '/') },
+      ...old.countOld(club.id),
+      backups,
+    });
+  });
 
   router.post('/clubs/claim', requireVerified, (req, res) => {
     mustBePlatform(req);
     const auth = mustAuth(req);
     const body = parseBody(ClaimSchema, req.body);
-    if ('key' in body) {
-      const gate = claimLimit.hit(String(auth.user.id));
-      if (!gate.allowed) {
-        res.setHeader('Retry-After', String(Math.ceil(gate.retryAfterMs / 1000)));
-        throw new HttpError('validation', 'Too many tries. Please wait an hour and try again.', {
-          status: 429,
-        });
-      }
-    }
+    if ('key' in body) limitKeyTries(res, auth.user.id);
     const result = db.transaction(() => {
-      let club;
-      if ('key' in body) {
-        const found = keys.findLive(hashClubKey(body.key));
-        club = found ? clubs.getById(found.clubId) : null;
-        if (!club?.unclaimed || found?.kind !== 'rm2-legacy') {
-          throw new HttpError('not_found', NO_CLUB, { fields: { key: NO_CLUB } });
-        }
-      } else {
-        club = clubs.getBySlug(body.slug);
-        if (!club?.unclaimed || memberships.roleOf(club.id, auth.user.id) !== 'admin') {
-          throw new HttpError('forbidden', 'You can’t claim that club. Try its cloud key.');
-        }
+      const club = clubToClaim(body, auth.user.id);
+      // A new address is checked like a new club's: not reserved, not another club's, not one
+      // a renamed club gave up within the year.
+      if (body.address && body.address !== club.slug) {
+        const problem = RESERVED_SLUGS.has(body.address)
+          ? 'That address is reserved'
+          : clubs.slugTaken(body.address)
+            ? 'Another club uses that address'
+            : null;
+        if (problem) throw new HttpError('conflict', problem, { fields: { address: problem } });
+        old.setUnclaimedSlug(club.id, body.address);
+        club.slug = body.address;
       }
       claimOldClub(db, {
         clubId: club.id,
@@ -105,7 +165,17 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
         sealed: sealer?.seal(made.key) ?? null,
       });
       audit.add({ clubId: club.id, userId: auth.user.id, action: 'key.created', ip: req.ip });
-      return { club, key: made.key };
+      // The Admin's opt-in, made while claiming (nothing old is public until one is made).
+      if (body.showOldResults) {
+        old.setOldResultsShown(club.id, true);
+        audit.add({
+          clubId: club.id,
+          userId: auth.user.id,
+          action: 'old_results.shown',
+          ip: req.ip,
+        });
+      }
+      return { club, key: made.key, shown: body.showOldResults === true };
     });
     directory.refresh();
     log.info('Old club claimed', { slug: result.club.slug });
@@ -119,6 +189,7 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
         url: urls.club(result.club.slug, '/'),
       },
       key: result.key,
+      oldResultsShown: result.shown,
     });
   });
 

@@ -152,6 +152,17 @@ const shownClubs = computed(() => {
       </div>
     </section>
 
+    <aside class="claim-strip" aria-labelledby="claim-h" data-testid="claim-strip">
+      <div class="claim-text">
+        <h2 id="claim-h">Used the old live.axti.me?</h2>
+        <p>
+          Your account, your club, and its events, results and RM 2.3 backups from the old site are
+          waiting here. Claim them with your old email or your club's cloud key.
+        </p>
+      </div>
+      <RouterLink class="btn btn-primary btn-big" to="/claim">Claim your old account and club</RouterLink>
+    </aside>
+
     <p v-if="status === 'loading'" class="muted">Loading…</p>
     <p v-else-if="status === 'error'" class="alert" role="alert">
       RM Live can't load its lists right now. Try again in a moment.
@@ -276,7 +287,7 @@ const shownClubs = computed(() => {
         </div>
         <div class="cta-actions">
           <RouterLink class="btn btn-primary btn-big" to="/clubs/new">Register your club</RouterLink>
-          <RouterLink class="cta-link" to="/clubs/claim">Used the old live.axti.me? Claim your club</RouterLink>
+          <RouterLink class="cta-link" to="/claim">Used the old live.axti.me? Claim your club</RouterLink>
         </div>
       </section>
     </template>
@@ -446,6 +457,28 @@ const shownClubs = computed(() => {
   to {
     background-position: -2.75rem 0;
   }
+}
+
+/* Claiming from the old site: a band under the hero, words beside the button on a wide screen. */
+.claim-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-5);
+  border-radius: var(--radius-3);
+  border: var(--border-width) solid var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.claim-text {
+  display: grid;
+  flex: 1 1 24rem;
+  gap: var(--space-2);
+}
+.claim-text h2,
+.claim-text p {
+  margin: 0;
 }
 
 /* The numbers strip. */

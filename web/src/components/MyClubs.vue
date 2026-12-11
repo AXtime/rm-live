@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- The clubs the logged-in person helps run, on the platform's account page. -->
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { fetchMyClubs, startHandoff } from '../api/clubs.js';
 import { useForm } from '../composables/useForm.js';
 
@@ -21,12 +21,26 @@ async function manage(slug) {
   if (result) window.location.assign(result.url);
 }
 
+/** Clubs from the old site this person can bring back. */
+const waiting = computed(() => clubs.value?.filter((c) => c.unclaimed && c.role === 'admin') ?? []);
+
 const ROLE = { admin: 'Admin', manager: 'Manager', member: 'Member' };
 </script>
 
 <template>
   <section class="card stack" data-testid="my-clubs">
     <h2>Your clubs</h2>
+    <div v-if="waiting.length" class="waiting" data-testid="clubs-waiting">
+      <p>
+        <strong>{{ waiting.map((c) => c.name).join(', ') }}</strong>
+        {{ waiting.length === 1 ? 'is' : 'are' }} waiting for you from the old live.axti.me, with
+        {{ waiting.length === 1 ? 'its' : 'their' }} events, results and backups. A few short steps
+        bring {{ waiting.length === 1 ? 'it' : 'them' }} back.
+      </p>
+      <RouterLink class="btn btn-primary" :to="{ path: '/claim', query: { slug: waiting[0].slug } }">
+        Bring {{ waiting.length === 1 ? 'it' : 'them' }} back
+      </RouterLink>
+    </div>
     <p v-if="load.error.value || go.error.value" class="alert" role="alert">
       {{ load.error.value || go.error.value }}
     </p>
@@ -43,9 +57,9 @@ const ROLE = { admin: 'Admin', manager: 'Manager', member: 'Member' };
         <RouterLink
           v-if="club.unclaimed && club.role === 'admin'"
           class="btn btn-primary"
-          :to="{ path: '/clubs/claim', query: { slug: club.slug } }"
+          :to="{ path: '/claim', query: { slug: club.slug } }"
         >
-          Claim
+          Bring it back
         </RouterLink>
         <button
           v-else-if="club.status === 'active'"
@@ -66,12 +80,24 @@ const ROLE = { admin: 'Admin', manager: 'Manager', member: 'Member' };
     </p>
     <p class="muted">
       Was your club on the old live.axti.me?
-      <RouterLink to="/clubs/claim">Claim it with its RM 2.3 cloud key</RouterLink>.
+      <RouterLink to="/claim?with=key">Claim it with its RM 2.3 cloud key</RouterLink>.
     </p>
   </section>
 </template>
 
 <style scoped>
+.waiting {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-4);
+  border-radius: var(--radius-2);
+  border-left: var(--space-1) solid var(--color-accent);
+  background: var(--color-accent-soft);
+}
+.waiting p {
+  margin: 0;
+}
 .club-list {
   display: grid;
   gap: var(--space-3);

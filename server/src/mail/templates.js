@@ -55,6 +55,22 @@ export function resetPassword({ name, link }) {
 }
 
 /**
+ * Taking back an account from the old live.axti.me (L11). It is a password-reset link: following
+ * it proves the address, and the old site's password is never used.
+ * @param {{ name: string, clubs: string[], link: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function claimAccount({ name, clubs, link }) {
+  const waiting = clubs.length
+    ? `\n\nWaiting for you: ${clubs.join(', ')}, with ${clubs.length === 1 ? 'its' : 'their'} events, results and backups from the old site. Nothing is public until you choose.`
+    : '';
+  return {
+    subject: 'Claim your account from the old live.axti.me',
+    text: `Hi ${name},\n\nYour account from the old live.axti.me is on the new RM Live. To take it back, choose a password here:\n\n${link}${waiting}\n\nAfter that, RM Live walks you through bringing your club back. The link works once and expires in 1 hour. Your old password isn't used.${SIGN_OFF}`,
+  };
+}
+
+/**
  * @param {{ name: string }} p
  * @returns {{ subject: string, text: string }}
  */

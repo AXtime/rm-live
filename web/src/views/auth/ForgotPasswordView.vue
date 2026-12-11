@@ -28,6 +28,11 @@ async function submit() {
       </p>
       <p><RouterLink to="/login">Back to log in</RouterLink></p>
     </template>
+    <p v-if="!sent" class="muted">
+      Taking back an account from the old live.axti.me?
+      <RouterLink to="/claim">Claim it here</RouterLink> to be walked through bringing your club
+      back too.
+    </p>
     <template v-else>
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <form class="form" novalidate @submit.prevent="submit">
