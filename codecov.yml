@@ -30,5 +30,5 @@ component_management:
       name: server
       paths: ["server/src/**"]
     - component_id: web
-      name: web
+      name: web modules with unit tests (Vue screens not counted)
       paths: ["web/src/**"]
