@@ -42,7 +42,7 @@ const loginTo = computed(() => {
         <a :href="AXTIME_DOCS_URL" class="btn btn-link" data-testid="header-docs">Docs</a>
       </nav>
       <slot />
-      <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link" data-testid="header-account">
+      <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link app-header-account" data-testid="header-account">
         {{ auth.user?.name || 'Account' }}
       </RouterLink>
       <RouterLink v-else :to="loginTo" class="btn btn-link" data-testid="header-login">Log in</RouterLink>
@@ -101,6 +101,14 @@ const loginTo = computed(() => {
   align-items: center;
   gap: var(--space-2);
   flex-shrink: 0;
+}
+/* A long account name is cut short so it never pushes the links over the logo. */
+.app-header-account {
+  display: inline-block;
+  max-width: 14rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .app-header-sites {
   display: flex;
