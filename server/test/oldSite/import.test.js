@@ -580,3 +580,13 @@ test('a claim without the opt-in keeps the old results hidden', async (t) => {
   assert.equal(res.body.oldResultsShown, false);
   assert.equal(/** @type {any} */ (clubsRepo(server.db).getBySlug('bax')).oldResultsShown, false);
 });
+
+test('checks and claims are limited per address, whichever way', async (t) => {
+  const server = await setup(t);
+  const pat = await person(server, 'pat@example.com');
+  let last = 0;
+  for (let i = 0; i < 61; i++)
+    last = (await pat.post('/clubs/claim/check', { slug: 'trr' })).status;
+  assert.equal(last, 429);
+  assert.equal((await pat.post('/clubs/claim', { slug: 'trr', timeZone: 'UTC' })).status, 429);
+});

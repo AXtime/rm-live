@@ -3,6 +3,7 @@ import { Router } from 'express';
 import * as v from 'valibot';
 import { mustBePlatform, requireClubRole } from '../auth/clubAccess.js';
 import { mustAuth, requireVerified } from '../auth/middleware.js';
+import { createRateLimiter } from '../auth/rateLimit.js';
 import { hashClubKey, newClubKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
@@ -72,6 +73,20 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
   const old = oldSiteRepo(db);
   const audit = auditRepo(db);
   const oldBackups = oldBackupsRepo(db);
+  // Every check and claim, whichever way, is limited per address too: generous for someone
+  // stepping back and forth through the claim page, small for anyone probing clubs.
+  const attempts = createRateLimiter({ limit: 60, windowMs: 60 * 60 * 1000, clock: db.clock });
+  /** @type {import('express').RequestHandler} */
+  const rateLimitAttempts = (req, res, next) => {
+    const gate = attempts.hit(`claim|${req.ip}`);
+    if (gate.allowed) return next();
+    res.setHeader('Retry-After', String(Math.ceil(gate.retryAfterMs / 1000)));
+    next(
+      new HttpError('validation', 'Too many tries. Please wait an hour and try again.', {
+        status: 429,
+      }),
+    );
+  };
 
   /**
    * Tries with a cloud key are limited per person, as guessing keys is the attack.
@@ -111,7 +126,7 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
   // What claiming a club brings back, before it is claimed: its name, the address the import
   // gave it, and how much history and how many backups come with it. Only for someone who could
   // claim it.
-  router.post('/clubs/claim/check', requireVerified, (req, res) => {
+  router.post('/clubs/claim/check', rateLimitAttempts, requireVerified, (req, res) => {
     mustBePlatform(req);
     const auth = mustAuth(req);
     const body = parseBody(CheckSchema, req.body);
@@ -128,7 +143,7 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
     });
   });
 
-  router.post('/clubs/claim', requireVerified, (req, res) => {
+  router.post('/clubs/claim', rateLimitAttempts, requireVerified, (req, res) => {
     mustBePlatform(req);
     const auth = mustAuth(req);
     const body = parseBody(ClaimSchema, req.body);
