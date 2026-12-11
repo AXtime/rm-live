@@ -2,6 +2,7 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
+import { AXTIME_DOCS_URL, AXTIME_HOME_URL } from '../axtimeLinks.js';
 import { useAuthStore } from '../stores/auth.js';
 import { useSiteStore } from '../stores/site.js';
 import ThemeMenu from './ThemeMenu.vue';
@@ -34,6 +35,12 @@ const loginTo = computed(() => {
       </RouterLink>
     </div>
     <div class="app-header-end">
+      <!-- The other AXti.me sites. Phones get them in the footer instead, to keep the header to
+           one line. -->
+      <nav class="app-header-sites" aria-label="AXti.me">
+        <a :href="AXTIME_HOME_URL" class="btn btn-link" data-testid="header-axtime">About RM</a>
+        <a :href="AXTIME_DOCS_URL" class="btn btn-link" data-testid="header-docs">Docs</a>
+      </nav>
       <slot />
       <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link" data-testid="header-account">
         {{ auth.user?.name || 'Account' }}
@@ -94,6 +101,18 @@ const loginTo = computed(() => {
   align-items: center;
   gap: var(--space-2);
   flex-shrink: 0;
+}
+.app-header-sites {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-inline-end: var(--space-2);
+}
+/* Small tablets and phones (and a club's long name) keep the header to one line. */
+@media (max-width: 48rem) {
+  .app-header-sites {
+    display: none;
+  }
 }
 /* Phones: the club name matters more than the product name. */
 @media (max-width: 40rem) {
