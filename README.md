@@ -1,5 +1,7 @@
 # RM Live
 
+[![codecov](https://codecov.io/gh/AXtime/rm-live/graph/badge.svg)](https://codecov.io/gh/AXtime/rm-live) <sub>Unit test coverage of the server and the web modules with unit tests; the Vue screens aren't counted.</sub>
+
 The online companion to [AXti.me RM](https://github.com/AXtime/axtime-rm): live and posted results for autocross clubs, club accounts and cloud backups, at live.axti.me.
 
 The site is being rebuilt from the 2015 version. Start with:
