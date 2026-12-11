@@ -40,10 +40,12 @@ This is how live.axti.me is set up and moved over from the old site (L10). Files
      EnvironmentFile=/etc/caddy/env
      ```
    - Then `sudo systemctl reload caddy`.
-6. The first site admin:
-   - Sign up on the site and verify the email.
+6. The first site admin. Do this straight after the first start, before importing the old site's data and before cutover: until there's a site admin, nobody is told about clubs waiting for approval or a failed nightly copy.
+   - Sign up on the site and verify the email. The verification email goes through SES; if SES is still in its sandbox, verify your own address in SES first, or the email never arrives.
    - Then run `sudo systemd-run --pty --wait --collect -p User=rmlive -p EnvironmentFile=/etc/rmlive/env -p WorkingDirectory=/opt/rmlive/app npm run db -- site-admin you@example.com`. systemd reads the env file the same way the service does.
-   - After that, site admins add others on the site admin page.
+   - Use your own new account, not one brought over from the old site. The import never makes anyone a site admin, whatever they were on the old site. If the import already ran and has your address, take that account back with Forgot password on the login page first; it then works with the command.
+   - After that, site admins add others on the site admin page. Keep at least two, so one can undo the other's mistakes (site admins can't change their own account).
+   - Planned (L17 in the plan): the command will also take an address with no account yet and print a one-time link to set its password, so the first site admin won't need email working.
 
 ## Updating
 ```bash
@@ -89,7 +91,7 @@ Do this between events, mid-week. Clubs running RM 2.3 keep working through the 
    - Run the new server at a temporary name, such as `new.axti.me` with `RMLIVE_BASE_DOMAIN` set to match, or on a staging domain.
    - Register a test club, send from RM 3 and RM 2.3, and check backups and posted results.
    - Lower the DNS TTL of `axti.me` and `*.axti.me` to 5 minutes.
-2. **Bring the old data across**
+2. **Bring the old data across** (after the first site admin exists, install step 6)
    - Import the old backups: `npm run import:old-backups -- <folder>` (L7).
    - Import the old site's database: L11.
 3. **Cutover**
