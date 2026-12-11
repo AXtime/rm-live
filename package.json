@@ -19,6 +19,7 @@
     "import:old-backups": "node server/src/cli/importOldBackups.js",
     "import:old-site": "node server/src/cli/importOldSite.js",
     "db": "node server/src/cli/db.js",
+    "push:keys": "web-push generate-vapid-keys --json",
     "test": "node --test \"server/test/**/*.test.js\" \"web/test/**/*.test.js\"",
     "test:coverage": "node scripts/test-coverage.js",
     "lint": "biome check .",

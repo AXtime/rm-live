@@ -32,17 +32,22 @@ export function setUnauthorizedHandler(handler) {
  * @param {string} method
  * @param {string} path Relative to /api/v1, for example '/health'.
  * @param {unknown} [body]
- * @param {{ signal?: AbortSignal, fetch?: typeof fetch, file?: Blob }} [options] `file` sends a
- *   file as the raw body instead of JSON.
+ * @param {{ signal?: AbortSignal, fetch?: typeof fetch, file?: Blob, headers?: Record<string, string> }} [options]
+ *   `file` sends a file as the raw body instead of JSON; `headers` adds request headers.
  * @returns {Promise<any>}
  */
-export async function request(method, path, body, { signal, fetch: doFetch = fetch, file } = {}) {
+export async function request(
+  method,
+  path,
+  body,
+  { signal, fetch: doFetch = fetch, file, headers = {} } = {},
+) {
   /** @type {RequestInit} */
   const init = {
     method,
     signal,
     credentials: 'same-origin',
-    headers: { accept: 'application/json' },
+    headers: { ...headers, accept: 'application/json' },
   };
   // Every write is JSON, even without a body: the server refuses other content types as a CSRF
   // guard.
@@ -104,15 +109,17 @@ function networkError() {
   return new ApiError(0, 'network', 'Cannot reach RM Live. Check your internet connection.');
 }
 
-/** @param {string} path @param {{ signal?: AbortSignal }} [options] */
+/** @typedef {{ signal?: AbortSignal, headers?: Record<string, string> }} RequestOptions */
+
+/** @param {string} path @param {RequestOptions} [options] */
 export const get = (path, options) => request('GET', path, undefined, options);
-/** @param {string} path @param {unknown} [body] @param {{ signal?: AbortSignal }} [options] */
+/** @param {string} path @param {unknown} [body] @param {RequestOptions} [options] */
 export const post = (path, body, options) => request('POST', path, body, options);
-/** @param {string} path @param {unknown} [body] @param {{ signal?: AbortSignal }} [options] */
+/** @param {string} path @param {unknown} [body] @param {RequestOptions} [options] */
 export const patch = (path, body, options) => request('PATCH', path, body, options);
-/** @param {string} path @param {unknown} [body] @param {{ signal?: AbortSignal }} [options] */
+/** @param {string} path @param {unknown} [body] @param {RequestOptions} [options] */
 export const put = (path, body, options) => request('PUT', path, body, options);
-/** @param {string} path @param {unknown} [body] @param {{ signal?: AbortSignal }} [options] */
+/** @param {string} path @param {unknown} [body] @param {RequestOptions} [options] */
 export const del = (path, body, options) => request('DELETE', path, body, options);
 /**
  * Send a file as the raw request body.

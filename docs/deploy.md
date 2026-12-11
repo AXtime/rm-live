@@ -25,6 +25,7 @@ This is how live.axti.me is set up and moved over from the old site (L10). Files
 3. Settings: copy `deploy/env.example` to `/etc/rmlive/env`, fill it in, and `sudo chmod 600 /etc/rmlive/env`.
    - Make the backup key with `openssl rand -base64 32`.
    - **Keep a copy of the key off the server**, in a password manager. Without it, no cloud backup and no database copy can be read.
+   - Notifications for followed drivers (web push) need a VAPID key pair: run `npm run push:keys` once (on any computer with the code), and put `publicKey` in `RMLIVE_VAPID_PUBLIC_KEY` and `privateKey` in `RMLIVE_VAPID_PRIVATE_KEY`. Keep a copy with the backup key. Never change them once people follow drivers: every browser's subscription is tied to the public key, so a new pair silently ends them all (people have to tap Notify me again). With the two left empty the server starts without notifications and logs a warning. Push goes straight to each browser's push service (Google, Apple, Mozilla, Microsoft), so there's no account to set up; the server needs outbound HTTPS to them.
 4. Start it:
    ```bash
    sudo cp deploy/rmlive.service /etc/systemd/system/
@@ -59,7 +60,7 @@ sudo npm ci && sudo npm run build && sudo systemctl restart rmlive
   - The same job checks the certificate on `live.<domain>`.
   - It also removes files that a club deletion or merge couldn't remove at the time.
   - If the copy fails, files can't be removed, or the certificate has fewer than 14 days left, every site admin is emailed.
-- **Every hour**, expired sessions and old email links are removed.
+- **Every hour**, expired sessions and old email links are removed, and so are notification follows of events more than a week old and browsers with no follows unused for 30 days.
 - **Logs** rotate by size in `/var/lib/rmlive/logs`.
 - **From outside:** point an uptime monitor at `https://live.axti.me/api/v1/health`. It answers 200 with the version and database state. Nothing on the server can tell you it's down.
 

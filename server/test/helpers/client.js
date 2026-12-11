@@ -68,6 +68,8 @@ export function apiClient(baseUrl, { host = 'live.axti.test' } = {}) {
     /** @param {string} path @param {unknown} [body] */
     patch: (path, body) => request('PATCH', path, body ?? {}),
     /** @param {string} path @param {unknown} [body] @param {Record<string, string>} [headers] */
+    put: (path, body, headers) => request('PUT', path, body ?? {}, headers),
+    /** @param {string} path @param {unknown} [body] @param {Record<string, string>} [headers] */
     del: (path, body, headers) => request('DELETE', path, body ?? {}, headers),
     /** The current cookie pair, or null. */
     get cookie() {

@@ -11,7 +11,13 @@ const KEY = Buffer.alloc(32, 7).toString('base64');
 test('first run creates the config file with defaults in ./data', (t) => {
   const cwd = tempDir(t);
   const config = loadConfig({ env: {}, cwd });
-  assert.deepEqual(config, { ...DEFAULTS, dataDir: path.join(cwd, 'data'), backupKey: '' });
+  assert.deepEqual(config, {
+    ...DEFAULTS,
+    dataDir: path.join(cwd, 'data'),
+    backupKey: '',
+    vapidPublicKey: '',
+    vapidPrivateKey: '',
+  });
   const written = JSON.parse(readFileSync(path.join(cwd, 'data', CONFIG_FILE_NAME), 'utf8'));
   assert.deepEqual(written, DEFAULTS);
 });
@@ -42,6 +48,8 @@ test('the config file overrides defaults and env vars override the file', (t) =>
     storageEndpoint: '',
     dataDir,
     backupKey: '',
+    vapidPublicKey: '',
+    vapidPrivateKey: '',
   });
   assert.deepEqual(
     loadConfig({
@@ -78,6 +86,8 @@ test('the config file overrides defaults and env vars override the file', (t) =>
       storageEndpoint: '',
       dataDir,
       backupKey: '',
+      vapidPublicKey: '',
+      vapidPrivateKey: '',
     },
   );
 });
@@ -151,5 +161,23 @@ test('a bucket for file storage comes from the environment, and s3 needs one', (
   assert.throws(
     () => loadConfig({ env: { RMLIVE_DATA_DIR: tempDir(t), RMLIVE_STORAGE: 'ftp' } }),
     /RMLIVE_STORAGE must be disk or s3/,
+  );
+});
+
+test('VAPID keys come from the environment only, both or neither', (t) => {
+  const dataDir = tempDir(t);
+  const env = {
+    RMLIVE_DATA_DIR: dataDir,
+    RMLIVE_VAPID_PUBLIC_KEY: 'public',
+    RMLIVE_VAPID_PRIVATE_KEY: 'private',
+  };
+  const config = loadConfig({ env });
+  assert.equal(config.vapidPublicKey, 'public');
+  assert.equal(config.vapidPrivateKey, 'private');
+  const written = JSON.parse(readFileSync(path.join(dataDir, CONFIG_FILE_NAME), 'utf8'));
+  assert.equal('vapidPrivateKey' in written, false, 'the key never goes in the config file');
+  assert.throws(
+    () => loadConfig({ env: { RMLIVE_DATA_DIR: dataDir, RMLIVE_VAPID_PUBLIC_KEY: 'public' } }),
+    /Set both RMLIVE_VAPID_PUBLIC_KEY and RMLIVE_VAPID_PRIVATE_KEY, or neither/,
   );
 });

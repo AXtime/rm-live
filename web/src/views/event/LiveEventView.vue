@@ -11,6 +11,7 @@ import TopTimes from '../../components/live/TopTimes.vue';
 import WatchList from '../../components/live/WatchList.vue';
 import { useLiveEvent } from '../../composables/useLiveEvent.js';
 import { useMediaQuery } from '../../composables/useMediaQuery.js';
+import { usePushFollows } from '../../composables/usePushFollows.js';
 import { useWatchList } from '../../composables/useWatchList.js';
 import {
   classGroups,
@@ -29,6 +30,7 @@ const site = useSiteStore();
 const pathId = props.pathId;
 const live = useLiveEvent(pathId);
 const watchList = useWatchList(`${site.club?.slug ?? ''}:${pathId}`);
+const push = usePushFollows(pathId);
 /** A laptop or landscape tablet: the watch list and top times go beside the standings. */
 const wide = useMediaQuery('(min-width: 64rem)');
 
@@ -239,6 +241,7 @@ function scrollTo(id) {
       :driver="selected"
       :runs="live.runs.value"
       :watched="selected ? watchList.ids.value.has(selected.id) : false"
+      :push="push"
       @close="selectedId = null"
       @toggle-watch="watchList.toggle"
       @scroll-to="scrollTo"

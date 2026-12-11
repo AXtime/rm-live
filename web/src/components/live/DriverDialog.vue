@@ -12,6 +12,7 @@ import {
   penaltyText,
   runsOf,
 } from '../../domain/results.js';
+import FollowDriver from './FollowDriver.vue';
 
 const props = defineProps({
   /** @type {import('vue').PropType<import('../../domain/results.js').Participant | null>} */
@@ -19,6 +20,9 @@ const props = defineProps({
   /** @type {import('vue').PropType<import('../../domain/results.js').Run[]>} */
   runs: { type: Array, required: true },
   watched: { type: Boolean, default: false },
+  /** Notifications for followed drivers (A1); null hides the Notify me button. */
+  /** @type {import('vue').PropType<ReturnType<typeof import('../../composables/usePushFollows.js').usePushFollows> | null>} */
+  push: { type: Object, default: null },
 });
 const emit = defineEmits(['close', 'toggle-watch', 'scroll-to']);
 
@@ -69,6 +73,7 @@ watch(
         </tbody>
       </table>
       <p v-else class="muted">No runs yet.</p>
+      <FollowDriver v-if="push" :push="push" :car="driver.carNumber" />
       <div class="form-actions">
         <button class="btn" type="button" @click="emit('toggle-watch', driver.id)">
           {{ watched ? 'Remove from watch list' : 'Add to watch list' }}
