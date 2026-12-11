@@ -38,6 +38,11 @@ async function submit() {
           </button>
         </div>
       </form>
+      <p class="muted">
+        Taking back an account from the old live.axti.me?
+        <RouterLink to="/claim">Claim it here</RouterLink> to be walked through bringing your club
+        back too.
+      </p>
     </template>
   </section>
 </template>

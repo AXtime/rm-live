@@ -222,7 +222,7 @@ async function notMine() {
             <RouterLink class="btn btn-primary" :to="registerLink">Register a club</RouterLink>
           </p>
           <p class="muted">
-            Used the old live.axti.me? <RouterLink to="/clubs/claim">Claim your club</RouterLink>.
+            Used the old live.axti.me? <RouterLink to="/claim">Claim your club</RouterLink>.
           </p>
           <p class="muted">
             Don't know this computer?

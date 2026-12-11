@@ -5,6 +5,7 @@ import { authOf, mustAuth, requireAuth } from '../auth/middleware.js';
 import { hashPassword, needsRehash, verifyPassword } from '../auth/password.js';
 import { clearSessionCookie, newToken, sessionStore, tokenToId } from '../auth/sessions.js';
 import { emailTokensRepo } from '../db/repos/emailTokens.js';
+import { membershipsRepo } from '../db/repos/memberships.js';
 import { usersRepo } from '../db/repos/users.js';
 import * as templates from '../mail/templates.js';
 import { HttpError } from './errors.js';
@@ -315,6 +316,31 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
         templates.resetPassword({
           name: user.name,
           link: platformUrl(`/reset-password?token=${token}`),
+        }),
+      );
+    }
+    res.status(202).json({ ok: true });
+  });
+
+  // Taking back an account from the old live.axti.me (L11): a password-reset link that says
+  // what it is for, names the clubs waiting for this person, and comes back to the claim page.
+  // Like a reset, the answer is the same whether or not the address has an account.
+  router.post('/auth/claim-account', async (req, res) => {
+    const { email } = parseBody(ResetRequestSchema, req.body);
+    limitMail(req, res, email);
+    const user = users.getByEmail(email);
+    if (user && !user.disabled) {
+      const token = issueToken(user, 'reset');
+      const clubs = membershipsRepo(db)
+        .listForUser(user.id)
+        .filter((c) => c.unclaimed && c.role === 'admin')
+        .map((c) => c.name);
+      sendInBackground(
+        user.email,
+        templates.claimAccount({
+          name: user.name,
+          clubs,
+          link: platformUrl(`/reset-password?token=${token}&next=${encodeURIComponent('/claim')}`),
         }),
       );
     }

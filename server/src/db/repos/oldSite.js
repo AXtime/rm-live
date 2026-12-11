@@ -135,6 +135,19 @@ export function oldSiteRepo(db) {
     },
 
     /**
+     * Give a club that is still unclaimed the address its new Admin chose. The import picked the
+     * old one, and it was never served, so nothing needs to redirect from it.
+     * @param {number} clubId @param {string} slug
+     */
+    setUnclaimedSlug(clubId, slug) {
+      db.prepare('UPDATE clubs SET slug = ?, updated_at = ? WHERE id = ? AND unclaimed = 1').run(
+        slug,
+        db.clock(),
+        clubId,
+      );
+    },
+
+    /**
      * Put a claimed club live, with the time zone its new Admin chose.
      * @param {number} clubId @param {string} timeZone
      */

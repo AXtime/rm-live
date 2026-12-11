@@ -55,11 +55,14 @@ export const routes = [
     meta: { layout: 'public', auth: 'required', title: 'Your account' },
   },
   {
-    path: '/clubs/claim',
-    name: 'claim-club',
-    component: () => import('./views/clubs/ClaimClubView.vue'),
-    meta: { layout: 'public', auth: 'required', site: 'platform', title: 'Claim a club' },
+    // Claim your old account and club (L11): the two ways in when logged out, then the steps.
+    path: '/claim',
+    name: 'claim',
+    component: () => import('./views/claim/ClaimView.vue'),
+    meta: { layout: 'public', auth: 'optional', site: 'platform', title: 'Claim your old club' },
   },
+  // Where claiming used to be: older links and emails.
+  { path: '/clubs/claim', redirect: (to) => ({ path: '/claim', query: to.query }) },
   {
     path: '/clubs/new',
     name: 'register-club',

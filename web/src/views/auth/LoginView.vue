@@ -62,5 +62,9 @@ async function submit() {
       </div>
     </form>
     <p class="muted">New to RM Live? <RouterLink :to="signupLink">Create an account</RouterLink></p>
+    <p class="muted">
+      Had an account on the old live.axti.me?
+      <RouterLink to="/claim">Claim your old account and club</RouterLink>
+    </p>
   </section>
 </template>

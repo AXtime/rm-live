@@ -226,7 +226,7 @@ async function goToClub() {
         <div v-if="fields.confirmDifferent" class="alert stack" role="alert">
           <p>{{ fields.confirmDifferent }}</p>
           <p v-if="fields.claim">
-            <RouterLink :to="{ path: '/clubs/claim' }">Claim it with its cloud key</RouterLink>
+            <RouterLink to="/claim">Claim it instead</RouterLink>: as one of its old Admins, or with its cloud key
           </p>
           <label class="check">
             <input v-model="confirmDifferent" type="checkbox" />

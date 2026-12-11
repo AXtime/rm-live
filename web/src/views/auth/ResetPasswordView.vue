@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Where the link in the password reset email lands. -->
 <script setup>
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { confirmPasswordReset } from '../../api/auth.js';
 import { linkCodeOf } from '../../api/link.js';
+import ClaimSteps from '../../components/ClaimSteps.vue';
 import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
@@ -19,6 +20,8 @@ const token = ref('');
 const next = ref('/account');
 const password = ref('');
 const { busy, error, fields, run } = useForm();
+/** Came from "Claim your old account" (L11): step 2 of claiming. */
+const claiming = computed(() => next.value === '/claim' || next.value.startsWith('/claim?'));
 
 onMounted(() => {
   token.value = typeof route.query.token === 'string' ? route.query.token : '';
@@ -38,10 +41,16 @@ async function submit() {
 
 <template>
   <ConnectSteps v-if="linkCodeOf(next)" :current="2" centered />
+  <ClaimSteps v-else-if="claiming" :current="2" centered />
   <section class="stack auth-card card">
-    <h1>Choose a new password</h1>
+    <h1>{{ claiming ? 'Choose a password' : 'Choose a new password' }}</h1>
+    <p v-if="claiming">
+      Your email address is confirmed. Choose a password for the new RM Live: the old site's
+      password isn't used. Next, you'll bring back your club.
+    </p>
     <p v-if="error || fields.token" class="alert" role="alert">
-      {{ error || fields.token }} <RouterLink to="/forgot-password">Get a new link</RouterLink>
+      {{ error || fields.token }}
+      <RouterLink :to="claiming ? '/claim' : '/forgot-password'">Get a new link</RouterLink>
     </p>
     <form class="form" novalidate @submit.prevent="submit">
       <FormField
@@ -55,7 +64,7 @@ async function submit() {
       />
       <div class="form-actions">
         <button class="btn btn-primary" type="submit" :disabled="busy || !token">
-          {{ busy ? 'Saving…' : 'Save password' }}
+          {{ busy ? 'Saving…' : claiming ? 'Save and continue' : 'Save password' }}
         </button>
       </div>
     </form>

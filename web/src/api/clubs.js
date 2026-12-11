@@ -30,10 +30,23 @@ export function checkSlug({ slug, name = '', shortName = '' }, signal) {
 export const registerClub = (body) => post('/clubs', body);
 
 /**
+ * @typedef {{ slug: string } | { key: string }} ClaimWhich
+ * @typedef {{ timeZone: string, address?: string, showOldResults?: boolean }} ClaimChoices
+ * @typedef {{ club: { slug: string, name: string, url: string }, events: number, reports: number, backups: number }} ClaimCheck
+ */
+
+/**
+ * What claiming a club from the old site brings back, before claiming it.
+ * @param {ClaimWhich} body
+ * @returns {Promise<ClaimCheck>}
+ */
+export const checkClaim = (body) => post('/clubs/claim/check', body);
+
+/**
  * Claim a club from the old live.axti.me (L11): one the person was an Admin of, or with its old
- * RM 2.3 cloud key.
- * @param {{ slug: string, timeZone: string } | { key: string, timeZone: string }} body
- * @returns {Promise<{ club: MyClub, key: string }>}
+ * RM 2.3 cloud key. It can take a new address and show its old results at once.
+ * @param {ClaimWhich & ClaimChoices} body
+ * @returns {Promise<{ club: MyClub, key: string, oldResultsShown: boolean }>}
  */
 export const claimClub = (body) => post('/clubs/claim', body);
 
