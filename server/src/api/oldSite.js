@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import * as v from 'valibot';
 import { mustBePlatform, requireClubRole } from '../auth/clubAccess.js';
 import { mustAuth, requireVerified } from '../auth/middleware.js';
-import { createRateLimiter } from '../auth/rateLimit.js';
 import { hashClubKey, newClubKey } from '../clubs/keys.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
@@ -75,18 +75,18 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
   const oldBackups = oldBackupsRepo(db);
   // Every check and claim, whichever way, is limited per address too: generous for someone
   // stepping back and forth through the claim page, small for anyone probing clubs.
-  const attempts = createRateLimiter({ limit: 60, windowMs: 60 * 60 * 1000, clock: db.clock });
-  /** @type {import('express').RequestHandler} */
-  const rateLimitAttempts = (req, res, next) => {
-    const gate = attempts.hit(`claim|${req.ip}`);
-    if (gate.allowed) return next();
-    res.setHeader('Retry-After', String(Math.ceil(gate.retryAfterMs / 1000)));
-    next(
-      new HttpError('validation', 'Too many tries. Please wait an hour and try again.', {
-        status: 429,
-      }),
-    );
-  };
+  const rateLimitAttempts = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 60,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, _res, next) =>
+      next(
+        new HttpError('validation', 'Too many tries. Please wait an hour and try again.', {
+          status: 429,
+        }),
+      ),
+  });
 
   /**
    * Tries with a cloud key are limited per person, as guessing keys is the attack.
