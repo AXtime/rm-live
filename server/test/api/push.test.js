@@ -12,7 +12,7 @@ import { startTestServer } from '../helpers/server.js';
 
 /** A push sender that records what it would send. */
 function fakeSender() {
-  /** @type {{ to: import('../../src/push/webPush.js').PushTarget, payload: any }[]} */
+  /** @type {{ to: import('../../src/db/repos/push.js').PushFollower, payload: any }[]} */
   const sent = [];
   /** @type {Set<string>} Endpoints that answer "gone". */
   const gone = new Set();
@@ -21,7 +21,7 @@ function fakeSender() {
     gone,
     publicKey: 'BPublicKeyForTests',
     allows: (/** @type {string} */ e) => e.startsWith('https://push.example/'),
-    /** @param {import('../../src/push/webPush.js').PushTarget} to @param {any} payload */
+    /** @param {any} to @param {any} payload */
     async send(to, payload) {
       if (gone.has(to.endpoint)) return /** @type {const} */ ('gone');
       sent.push({ to, payload });
@@ -111,6 +111,16 @@ test('registering checks the subscription', async (t) => {
     {},
     { subscription: { endpoint: 'https://push.example/x' } },
     { subscription: { ...subscription(), keys: { p256dh: 'short', auth: 'x' } } },
+    // The right length in characters, the wrong number of bytes (64 and 15).
+    {
+      subscription: {
+        ...subscription(),
+        keys: {
+          p256dh: randomBytes(64).toString('base64url'),
+          auth: randomBytes(15).toString('base64url'),
+        },
+      },
+    },
     { subscription: subscription('not a url') },
     // Not a push service: the server never sends anywhere else.
     { subscription: subscription('https://127.0.0.1/steal') },
@@ -120,8 +130,37 @@ test('registering checks the subscription', async (t) => {
     assert.equal(res.body.error.code, 'validation');
   }
   // Not on the platform.
+  assert.ok(device);
   const platform = await apiClient(url).post('/push/devices', { subscription: subscription() });
   assert.equal(platform.status, 404);
+});
+
+test('a registered subscription changes only with its own credential', async (t) => {
+  const { browser, register, follow, url } = await setup(t);
+  const sub = subscription();
+  const device = await register(sub);
+  await follow(device, '42');
+
+  // Someone else who learned the endpoint can't take it over, here or on another club's address.
+  const again = { subscription: { ...sub, keys: subscription().keys } };
+  assert.equal((await browser.post('/push/devices', again)).status, 409);
+  const other = apiClient(url, { host: 'oreg.axti.test' });
+  assert.equal((await other.post('/push/devices', again)).status, 409);
+  const stranger = {
+    'x-push-device': `${device['x-push-device'].split('.')[0]}.${'A'.repeat(43)}`,
+  };
+  assert.equal((await browser.post('/push/devices', again, stranger)).status, 403);
+  // The old credential still works, and its follows are untouched.
+  assert.deepEqual((await browser.get(`/push/follows/${PATH}`, device)).body, { cars: ['42'] });
+
+  // Its owner can renew it: same device, new secret, follows kept.
+  const renewed = await browser.post('/push/devices', again, device);
+  assert.equal(renewed.status, 201);
+  const [id] = String(renewed.body.device).split('.');
+  assert.equal(id, device['x-push-device'].split('.')[0]);
+  const fresh = { 'x-push-device': String(renewed.body.device) };
+  assert.deepEqual((await browser.get(`/push/follows/${PATH}`, fresh)).body, { cars: ['42'] });
+  assert.equal((await browser.get(`/push/follows/${PATH}`, device)).status, 403);
 });
 
 test('following needs the device’s own secret, on its own club’s address', async (t) => {
@@ -219,6 +258,73 @@ test('a fresh finish notifies the car’s followers once, and a later cone chang
   assert.equal(sender.sent.length, 3);
   assert.equal(sender.sent[2].payload.body, 'Update: run 1 now 48.512 +1 = 50.512 · 2nd in SS');
   assert.equal(sender.sent[2].payload.tag, ann?.payload.tag);
+});
+
+test('a follow-up goes only to devices told about the run', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  const early = await register();
+  await follow(early, '42');
+  await client.delta(LIVE_ID, [{ id: 6, kind: 'run', rowId: 10, deleted: false, data: run(1) }]);
+  await idle();
+  assert.equal(sender.sent.length, 1);
+
+  // A second browser follows once the run is no longer fresh: its correction is not news to it.
+  const late = await register();
+  await follow(late, '42');
+  const stale = Date.now() - 6 * 60_000;
+  await client.delta(LIVE_ID, [
+    {
+      id: 7,
+      kind: 'run',
+      rowId: 10,
+      deleted: false,
+      data: run(1, { cones: 1, totalMs: 50512, finishedAt: stale }),
+    },
+  ]);
+  await idle();
+  assert.equal(sender.sent.length, 2);
+  assert.match(sender.sent[1].payload.body, /^Update:/);
+  const updated = sender.sent.find((m) => m.payload.body.startsWith('Update'))?.to.deviceId;
+  assert.equal(String(updated), early['x-push-device'].split('.')[0]);
+
+  // Its own next run, it does hear about.
+  await client.delta(LIVE_ID, [
+    { id: 8, kind: 'run', rowId: 15, deleted: false, data: run(1, { driverRunNumber: 2 }) },
+  ]);
+  await idle();
+  assert.equal(sender.sent.length, 4);
+});
+
+test('a follow-up never overtakes the message it corrects', async (t) => {
+  const sender = fakeSender();
+  /** @type {(() => void) | null} */
+  let release = null;
+  const send = sender.send;
+  let first = true;
+  sender.send = async (to, payload) => {
+    if (first) {
+      first = false;
+      // The first message is slow to leave.
+      await new Promise((r) => {
+        release = () => r(undefined);
+      });
+    }
+    return send(to, payload);
+  };
+  const { client, register, follow, idle } = await setup(t, { sender });
+  await follow(await register(), '42');
+  await client.delta(LIVE_ID, [{ id: 6, kind: 'run', rowId: 10, deleted: false, data: run(1) }]);
+  await client.delta(LIVE_ID, [
+    { id: 7, kind: 'run', rowId: 10, deleted: false, data: run(1, { cones: 1, totalMs: 50512 }) },
+  ]);
+  for (let i = 0; i < 50 && !release; i++) await new Promise((r) => setTimeout(r, 10));
+  assert.equal(sender.sent.length, 0, 'the correction waits for the first message');
+  /** @type {any} */ (release)();
+  await idle();
+  assert.deepEqual(
+    sender.sent.map((m) => m.payload.body.split(':')[0]),
+    ['Run 1', 'Update'],
+  );
 });
 
 test('old runs, queued cars and unfollowed cars send nothing', async (t) => {

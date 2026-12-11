@@ -181,7 +181,6 @@ export async function startServer({
       log.info('Shutting down');
       clearInterval(purge);
       stopNightly();
-      app.locals.notifier?.stop();
       const closed = once(server, 'close');
       // Closing socket.io disconnects viewers and closes the HTTP server too.
       const socketsClosed = sockets.close();
@@ -192,6 +191,10 @@ export async function startServer({
       await closed;
       await socketsClosed;
       clearTimeout(force);
+      // No more batches can arrive: let notifications already worked out finish before the
+      // database closes.
+      app.locals.notifier?.stop();
+      await app.locals.notifier?.idle();
       openDb.close();
       log.info('Stopped');
       log.close();

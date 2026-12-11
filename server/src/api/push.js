@@ -98,16 +98,30 @@ export function pushRouter({ db, sender, registerLimit }) {
       throw new HttpError('validation', 'Too many requests: try again later', { status: 429 });
     }
     const secret = randomBytes(32).toString('base64url');
-    const id = db.transaction(() =>
-      push.saveDevice({
-        clubId: club.id,
-        platform: 'webpush',
-        endpoint: subscription.endpoint,
-        p256dh: subscription.keys.p256dh,
-        auth: subscription.keys.auth,
-        secretHash: hashSecret(secret),
-      }),
-    );
+    const keys = {
+      p256dh: subscription.keys.p256dh,
+      auth: subscription.keys.auth,
+      secretHash: hashSecret(secret),
+    };
+    const id = db.transaction(() => {
+      const held = push.deviceByEndpoint(subscription.endpoint);
+      if (held === null) {
+        return push.addDevice({
+          clubId: club.id,
+          platform: 'webpush',
+          endpoint: subscription.endpoint,
+          ...keys,
+        });
+      }
+      // Only the device's own credential may change a registered subscription: anyone else who
+      // learned the endpoint would otherwise take over its follows. A browser that lost its
+      // credential subscribes afresh, which gives it a new endpoint.
+      if (!req.headers[DEVICE_HEADER] || deviceOf(req, club.id).id !== held) {
+        throw new HttpError('conflict', 'This subscription is already registered');
+      }
+      push.renewDevice(held, keys);
+      return held;
+    });
     res.status(201).json({ device: `${id}.${secret}` });
   });
 

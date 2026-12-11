@@ -50,27 +50,33 @@ function toDevice(row) {
 export function pushRepo(db) {
   return {
     /**
-     * Add a device, or take over the one with the same endpoint (the same browser subscribing
-     * again, for example after its site data was cleared): its keys and secret are replaced, and
-     * its follows kept only when it stays on the same club's address.
+     * The device with this endpoint, if one is registered.
+     * @param {string} endpoint
+     * @returns {number | null}
+     */
+    deviceByEndpoint(endpoint) {
+      const row = db.prepare('SELECT id FROM push_devices WHERE endpoint = ?').get(endpoint);
+      return row ? Number(row.id) : null;
+    },
+
+    /**
+     * Change a device's keys and secret (its owner registering again with its old credential).
+     * @param {number} id
+     * @param {{ p256dh: string, auth: string, secretHash: string }} d
+     */
+    renewDevice(id, d) {
+      db.prepare(
+        'UPDATE push_devices SET p256dh = ?, auth = ?, secret_hash = ?, used_at = ? WHERE id = ?',
+      ).run(d.p256dh, d.auth, d.secretHash, db.clock(), id);
+    },
+
+    /**
+     * Add a device. Its endpoint must not be registered yet.
      * @param {{ clubId: number, platform: 'webpush', endpoint: string, p256dh: string, auth: string, secretHash: string }} d
      * @returns {number} The device id.
      */
-    saveDevice(d) {
+    addDevice(d) {
       const now = db.clock();
-      const old = db
-        .prepare('SELECT id, club_id FROM push_devices WHERE endpoint = ?')
-        .get(d.endpoint);
-      if (old) {
-        if (Number(old.club_id) !== d.clubId) {
-          db.prepare('DELETE FROM push_follows WHERE device_id = ?').run(old.id);
-        }
-        db.prepare(
-          `UPDATE push_devices SET club_id = ?, platform = ?, p256dh = ?, auth = ?, secret_hash = ?,
-             used_at = ? WHERE id = ?`,
-        ).run(d.clubId, d.platform, d.p256dh, d.auth, d.secretHash, now, old.id);
-        return Number(old.id);
-      }
       const result = db
         .prepare(
           `INSERT INTO push_devices (club_id, platform, endpoint, p256dh, auth, secret_hash,
@@ -186,23 +192,24 @@ export function pushRepo(db) {
     },
 
     /**
-     * What followers were last told about each of these runs.
+     * What each device was last told about the event's runs, by `<device id>:<run id>`.
      * @param {number} eventId
-     * @returns {Map<number, string>}
+     * @returns {Map<string, string>}
      */
     runStates(eventId) {
       const rows = db
-        .prepare('SELECT run_id, state FROM push_runs WHERE event_id = ?')
+        .prepare('SELECT device_id, run_id, state FROM push_runs WHERE event_id = ?')
         .all(eventId);
-      return new Map(rows.map((r) => [Number(r.run_id), String(r.state)]));
+      return new Map(rows.map((r) => [`${r.device_id}:${r.run_id}`, String(r.state)]));
     },
 
-    /** @param {number} eventId @param {number} runId @param {string} state */
-    setRunState(eventId, runId, state) {
+    /** @param {number} deviceId @param {number} eventId @param {number} runId @param {string} state */
+    setRunState(deviceId, eventId, runId, state) {
       db.prepare(
-        `INSERT INTO push_runs (event_id, run_id, state, sent_at) VALUES (?, ?, ?, ?)
-         ON CONFLICT (event_id, run_id) DO UPDATE SET state = excluded.state, sent_at = excluded.sent_at`,
-      ).run(eventId, runId, state, db.clock());
+        `INSERT INTO push_runs (device_id, event_id, run_id, state, sent_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT (event_id, run_id, device_id)
+         DO UPDATE SET state = excluded.state, sent_at = excluded.sent_at`,
+      ).run(deviceId, eventId, runId, state, db.clock());
     },
 
     /**

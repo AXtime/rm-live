@@ -37,6 +37,9 @@ test('VAPID keys must be a P-256 pair in base64url', () => {
   const keys = generateVAPIDKeys();
   assert.deepEqual(checkVapidKeys(keys, 'test'), keys);
   assert.throws(() => checkVapidKeys({ ...keys, publicKey: 'abc' }, 'test'), /P-256/);
+  // Two halves of different pairs.
+  const other = generateVAPIDKeys();
+  assert.throws(() => checkVapidKeys({ ...keys, privateKey: other.privateKey }, 'test'), /P-256/);
   assert.throws(
     () => checkVapidKeys({ ...keys, privateKey: `${keys.privateKey}!` }, 'test'),
     /P-256/,

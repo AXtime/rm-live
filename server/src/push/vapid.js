@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
+import { createECDH } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { generateVAPIDKeys } from 'web-push';
@@ -14,7 +16,8 @@ import { generateVAPIDKeys } from 'web-push';
 const B64URL = /^[A-Za-z0-9_-]+$/;
 
 /**
- * Throws when the keys aren't a P-256 pair in base64url (65 and 32 bytes).
+ * Throws unless the keys are one P-256 pair in base64url: the public key (65 bytes) must be the
+ * private key's (32 bytes), or browsers would subscribe to a key nothing signs with.
  * @param {VapidKeys} keys
  * @param {string} where
  * @returns {VapidKeys}
@@ -22,7 +25,17 @@ const B64URL = /^[A-Za-z0-9_-]+$/;
 export function checkVapidKeys(keys, where) {
   const pub = B64URL.test(keys.publicKey) ? Buffer.from(keys.publicKey, 'base64url') : null;
   const priv = B64URL.test(keys.privateKey) ? Buffer.from(keys.privateKey, 'base64url') : null;
-  if (pub?.length !== 65 || pub[0] !== 4 || priv?.length !== 32) {
+  let matches = false;
+  if (pub?.length === 65 && pub[0] === 4 && priv?.length === 32) {
+    try {
+      const ecdh = createECDH('prime256v1');
+      ecdh.setPrivateKey(priv);
+      matches = ecdh.getPublicKey().equals(pub);
+    } catch {
+      matches = false;
+    }
+  }
+  if (!matches) {
     throw new Error(`${where}: the VAPID keys must be a P-256 key pair in base64url`);
   }
   return keys;

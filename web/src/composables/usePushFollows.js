@@ -16,23 +16,34 @@ import { browserPushEnv, pushSupport } from '../domain/push.js';
 
 const STORAGE_KEY = 'rml_push_device';
 
+/**
+ * Kept in memory too, so following and stopping still work for this visit when the browser
+ * blocks storage.
+ * @type {{ device: string, endpoint: string } | null | undefined}
+ */
+let current;
+
 /** @returns {{ device: string, endpoint: string } | null} */
 function saved() {
+  if (current !== undefined) return current;
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-    return typeof value?.device === 'string' && typeof value?.endpoint === 'string' ? value : null;
+    current =
+      typeof value?.device === 'string' && typeof value?.endpoint === 'string' ? value : null;
   } catch {
-    return null;
+    current = null;
   }
+  return current;
 }
 
 /** @param {{ device: string, endpoint: string } | null} value */
 function save(value) {
+  current = value;
   try {
     if (value) localStorage.setItem(STORAGE_KEY, JSON.stringify(value));
     else localStorage.removeItem(STORAGE_KEY);
   } catch {
-    // Storage blocked: following works for this visit only.
+    // Storage blocked: the credential lasts for this visit only.
   }
 }
 
@@ -53,6 +64,8 @@ function keyBytes(text) {
 
 /** @param {unknown} err */
 const isForbidden = (err) => err instanceof ApiError && err.status === 403;
+/** @param {unknown} err */
+const isConflict = (err) => err instanceof ApiError && err.status === 409;
 
 /**
  * @param {string} pathId The event's address.
@@ -102,9 +115,22 @@ export function usePushFollows(pathId) {
     });
     const held = saved();
     if (held && held.endpoint === subscription.endpoint) return held.device;
-    const { device: id } = await registerDevice(subscription.toJSON());
-    save({ device: id, endpoint: subscription.endpoint });
-    return id;
+    let result;
+    try {
+      result = await registerDevice(subscription.toJSON());
+    } catch (err) {
+      if (!isConflict(err)) throw err;
+      // Registered before, but this browser lost its credential: a fresh subscription gets a new
+      // endpoint, which registers as a new device.
+      await subscription.unsubscribe();
+      subscription = await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: keyBytes(publicKey),
+      });
+      result = await registerDevice(subscription.toJSON());
+    }
+    save({ device: result.device, endpoint: subscription.endpoint });
+    return result.device;
   }
 
   /**

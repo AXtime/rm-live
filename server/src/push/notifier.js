@@ -7,8 +7,9 @@ import { runMessage, runState } from './message.js';
 // cars about their runs (A1, iOS and iPadOS app plan "Push notifications"):
 // - A run that finished in the last few minutes, that followers haven't been told about: its
 //   time, penalty and class place.
-// - A run followers were told about whose time, cones or penalty changed since: a follow-up.
-// - Never twice: what followers were told is stored per run (push_runs) before anything is sent,
+// - A run a device was told about whose time, cones or penalty changed since: a follow-up, to
+//   that device only (one that started following later was never told, so gets nothing stale).
+// - Never twice: what each device was told is stored per run (push_runs) before anything is sent,
 //   so a retry, a duplicate batch or a whole-event resend sends nothing new. A send that fails is
 //   not tried again: a late notification is worse than none.
 // - Never stale: a run that finished longer ago than the window (an event that comes online late,
@@ -80,22 +81,23 @@ export function collectMessages(db, eventId, clubUrl) {
     const participant = participants.get(Number(run.data.participantId));
     if (!participant) continue;
     const state = runState(run.data);
-    const before = told.get(run.id);
-    if (before === state) continue;
-    if (before === undefined) {
-      const finishedAt = run.data.finishedAt;
-      if (typeof finishedAt !== 'number' || Math.abs(now - finishedAt) > FRESH_MS) continue;
-    }
-    push.setRunState(eventId, run.id, state);
-    const payload = runMessage({
-      participant,
-      run: run.data,
-      tag: `run-${eventId}-${run.id}`,
-      update: before !== undefined,
-      url,
-    });
+    const finishedAt = run.data.finishedAt;
+    const fresh = typeof finishedAt === 'number' && Math.abs(now - finishedAt) <= FRESH_MS;
+    /** @type {{ finish?: ReturnType<typeof runMessage>, update?: ReturnType<typeof runMessage> }} */
+    const messages = {};
     for (const to of byCar.get(normalizeCar(String(participant.carNumber))) ?? []) {
-      out.push({ to, payload, topic: `r${eventId}x${run.id}` });
+      const before = told.get(`${to.deviceId}:${run.id}`);
+      if (before === state || (before === undefined && !fresh)) continue;
+      push.setRunState(to.deviceId, eventId, run.id, state);
+      const kind = before === undefined ? 'finish' : 'update';
+      messages[kind] ??= runMessage({
+        participant,
+        run: run.data,
+        tag: `run-${eventId}-${run.id}`,
+        update: kind === 'update',
+        url,
+      });
+      out.push({ to, payload: messages[kind], topic: `r${eventId}x${run.id}` });
     }
   }
   return out;
@@ -103,7 +105,8 @@ export function collectMessages(db, eventId, clubUrl) {
 
 /**
  * Listens to the hub and notifies followers. Updates for the same event that arrive together are
- * handled once.
+ * handled once, and each event's batches one after another, so a follow-up never overtakes the
+ * message it corrects.
  * @param {object} deps
  * @param {import('../db/sqlite.js').Db} deps.db
  * @param {import('../realtime/hub.js').Hub} deps.hub
@@ -114,8 +117,8 @@ export function collectMessages(db, eventId, clubUrl) {
 export function createNotifier({ db, hub, sender, clubUrl, log }) {
   /** @type {Set<number>} */
   const pending = new Set();
-  /** @type {Set<Promise<void>>} */
-  const running = new Set();
+  /** @type {Map<number, Promise<void>>} The latest work queued for each event. */
+  const chains = new Map();
   let scheduled = false;
 
   const unsubscribe = hub.subscribe((eventId) => {
@@ -126,14 +129,17 @@ export function createNotifier({ db, hub, sender, clubUrl, log }) {
       scheduled = false;
       const ids = [...pending];
       pending.clear();
-      for (const id of ids) track(notifyEvent(id));
+      for (const id of ids) queue(id);
     });
   });
 
-  /** @param {Promise<void>} p */
-  function track(p) {
-    running.add(p);
-    p.finally(() => running.delete(p));
+  /** @param {number} eventId */
+  function queue(eventId) {
+    const next = (chains.get(eventId) ?? Promise.resolve()).then(() => notifyEvent(eventId));
+    chains.set(eventId, next);
+    next.finally(() => {
+      if (chains.get(eventId) === next) chains.delete(eventId);
+    });
   }
 
   /** @param {number} eventId */
@@ -176,9 +182,9 @@ export function createNotifier({ db, hub, sender, clubUrl, log }) {
   return {
     /** Resolves once everything started so far has been sent (for tests and shutdown). */
     async idle() {
-      while (scheduled || running.size) {
+      while (scheduled || chains.size) {
         if (scheduled) await new Promise((r) => setImmediate(r));
-        else await Promise.all(running);
+        else await Promise.all(chains.values());
       }
     },
     stop: unsubscribe,

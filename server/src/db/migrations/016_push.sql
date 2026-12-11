@@ -31,12 +31,14 @@ CREATE TABLE push_follows (
 ) WITHOUT ROWID;
 CREATE INDEX push_follows_event ON push_follows(event_id, car_number);
 
--- What followers were last told about each run: never twice, and a follow-up only when the run
--- changes after it was told (more cones, a DNF). `state` is raw time, cones and penalty.
+-- What each device was last told about each run: never twice, and a follow-up only to a device
+-- that was told about the run and only when it changes (more cones, a DNF). `state` is raw time,
+-- cones and penalty.
 CREATE TABLE push_runs (
-  event_id  INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
-  run_id    INTEGER NOT NULL,
-  state     TEXT NOT NULL,
-  sent_at   INTEGER NOT NULL,
-  PRIMARY KEY (event_id, run_id)
+  device_id  INTEGER NOT NULL REFERENCES push_devices(id) ON DELETE CASCADE,
+  event_id   INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  run_id     INTEGER NOT NULL,
+  state      TEXT NOT NULL,
+  sent_at    INTEGER NOT NULL,
+  PRIMARY KEY (event_id, run_id, device_id)
 ) WITHOUT ROWID;
