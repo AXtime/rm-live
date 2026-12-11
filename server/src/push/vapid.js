@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { generateVAPIDKeys } from 'web-push';
 
@@ -44,11 +44,14 @@ export function loadVapidKeys(config) {
   }
   if (config.storage === 's3') return null;
   const file = path.join(config.dataDir, 'vapid.json');
-  if (!existsSync(file)) {
+  try {
+    // `wx` only creates: a pair already there (or made at the same moment) is kept.
     writeFileSync(file, `${JSON.stringify(generateVAPIDKeys(), null, 2)}\n`, {
       mode: 0o600,
       flag: 'wx',
     });
+  } catch (err) {
+    if (/** @type {NodeJS.ErrnoException} */ (err).code !== 'EEXIST') throw err;
   }
   const saved = JSON.parse(readFileSync(file, 'utf8'));
   return checkVapidKeys(
