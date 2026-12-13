@@ -132,7 +132,28 @@ export const StatsDataSchema = v.object({
   mostReruns: CountStat,
 });
 
+const SHA256 = v.pipe(
+  v.string('must be text'),
+  v.regex(/^[0-9a-f]{64}$/i, 'must be a SHA-256 in hex'),
+  v.toLowerCase(),
+);
+
+// A public photo (L18, RM 3 phase 13): the files come first by fingerprint; the record names
+// them. Only the photo's own words and its cars (RM entry ids) are kept: never who sent it.
+export const PhotoDataSchema = v.object({
+  photoKind: v.picklist(['event', 'vehicle'], 'must be event or vehicle'),
+  sha256: SHA256,
+  thumbSha256: SHA256,
+  width: v.pipe(int, v.minValue(1), v.maxValue(12000)),
+  height: v.pipe(int, v.minValue(1), v.maxValue(12000)),
+  caption: v.optional(text(200), ''),
+  credit: v.optional(text(80), ''),
+  takenAt: v.optional(nullableInt, null),
+  participantIds: v.optional(v.pipe(v.array(int), v.maxLength(20)), []),
+});
+
 const DATA = {
+  photo: PhotoDataSchema,
   event: EventDataSchema,
   participant: ParticipantDataSchema,
   run: RunDataSchema,
@@ -143,8 +164,8 @@ const ChangeSchema = v.pipe(
   v.object({
     id: v.pipe(int, v.minValue(1, 'must be at least 1')),
     kind: v.picklist(
-      ['event', 'participant', 'run', 'stats'],
-      'must be event, participant, run or stats',
+      ['event', 'participant', 'run', 'stats', 'photo'],
+      'must be event, participant, run, stats or photo',
     ),
     rowId: v.pipe(int, v.minValue(0, 'must not be negative')),
     deleted: bool,

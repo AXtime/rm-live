@@ -4,6 +4,9 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 
 ## [Unreleased]
 
+### Added
+- **Photos from RM (L18):** RM 3 can send approved photos: it asks which files live lacks (`POST /api/v1/photos/missing`), sends each display copy and thumbnail once (`PUT /api/v1/photos/<sha256>`, checked against its fingerprint), then the photo record as the new `photo` ingest kind. Files go to their own public bucket (photos.axti.me) under random names, kept per club with a quota (50 GB by default); `hello` lists the `photos` capability. A photo a club hides on live stays hidden whatever RM sends later. The pages that show them come in L19.
+
 ### Changed
 - `docs/deploy.md` says when to make the first site admin (straight after the first start, before the old site's import and cutover), that an account from the old site is never a site admin, and that SES must be able to reach your address; the plan adds L17, a set-password link from `npm run db -- site-admin` for an address with no account yet, plus a list, a remove and warnings while there's no site admin.
 - Security scanning: CodeQL checks the JavaScript, Vue and GitHub Actions code on every pull request and weekly, and OpenSSF Scorecard rates the repository's security practices weekly; both report under Security → Code scanning and have README badges. Dependabot now also opens pull requests for npm and GitHub Actions updates.

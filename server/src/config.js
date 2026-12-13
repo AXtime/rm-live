@@ -37,6 +37,11 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  * @property {string} storageRegion The bucket's region (`auto` for Cloudflare R2).
  * @property {string} storageEndpoint The S3 endpoint for a service other than AWS (R2), or ''.
  *   Credentials come from the standard AWS variables or files, never from this config.
+ * @property {string} photosBucket The bucket for public photo files (L18), for `s3`: served to
+ *   the public from photosUrl, so it holds nothing else. Empty with `s3`: photos are off.
+ * @property {string} photosUrl The public address of photosBucket (`https://photos.axti.me`),
+ *   or '' (with `disk`, files are served by this server under `/photo-files/`).
+ * @property {number} photoQuotaGb Most photo files one club may keep, in GB.
  * @property {string} backupKey The key backups are encrypted with: 32 bytes in base64, from
  *   RMLIVE_BACKUP_KEY only (never the config file). Required with `s3` storage; with `disk`, a
  *   key is made in `<dataDir>/backup.key` when it is not set.
@@ -64,6 +69,9 @@ export const DEFAULTS = Object.freeze({
   storageBucket: '',
   storageRegion: 'us-west-2',
   storageEndpoint: '',
+  photosBucket: '',
+  photosUrl: '',
+  photoQuotaGb: 50,
 });
 
 const PortSchema = v.pipe(
@@ -120,6 +128,21 @@ const FileSchema = v.object({
   storageEndpoint: v.optional(
     v.pipe(v.string('must be text'), v.regex(/^(https:\/\/\S+)?$/, 'must be an https:// address')),
   ),
+  photosBucket: v.optional(
+    v.pipe(
+      v.string('must be text'),
+      v.regex(/^([a-z0-9][a-z0-9.-]{1,61}[a-z0-9])?$/, 'must be a bucket name'),
+    ),
+  ),
+  photosUrl: v.optional(
+    v.pipe(
+      v.string('must be text'),
+      v.regex(/^(https:\/\/[^\s/]+)?$/, 'must be an https:// address with no path'),
+    ),
+  ),
+  photoQuotaGb: v.optional(
+    v.pipe(v.number('must be a number'), v.integer('must be a whole number'), v.minValue(1)),
+  ),
 });
 
 /** Environment variable for each setting. */
@@ -140,6 +163,9 @@ const ENV_NAMES = {
   storageBucket: 'RMLIVE_STORAGE_BUCKET',
   storageRegion: 'RMLIVE_STORAGE_REGION',
   storageEndpoint: 'RMLIVE_STORAGE_ENDPOINT',
+  photosBucket: 'RMLIVE_PHOTOS_BUCKET',
+  photosUrl: 'RMLIVE_PHOTOS_URL',
+  photoQuotaGb: 'RMLIVE_PHOTO_QUOTA_GB',
 };
 
 /** Thrown for any config problem; the message is written for the person running the server. */
@@ -184,7 +210,7 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
   for (const [key, name] of Object.entries(ENV_NAMES)) {
     const value = env[name];
     if (value === undefined || value === '') continue;
-    if (key === 'port' || key === 'publicPort') {
+    if (key === 'port' || key === 'publicPort' || key === 'photoQuotaGb') {
       fromEnv[key] = /^\d+$/.test(value) ? Number(value) : value;
     } else if (key === 'trustProxy') {
       fromEnv.trustProxy =

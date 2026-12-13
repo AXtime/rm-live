@@ -4,7 +4,15 @@ import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { checkKey, createStorage, diskStorage } from '../../src/storage/storage.js';
+import { fileRemovalsRepo } from '../../src/db/repos/fileRemovals.js';
+import { removePendingFiles } from '../../src/storage/removals.js';
+import {
+  checkKey,
+  createPhotoStorage,
+  createStorage,
+  diskStorage,
+} from '../../src/storage/storage.js';
+import { testDb } from '../helpers/db.js';
 
 test('disk storage keeps, replaces and removes files by key', async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), 'rmlive-files-'));
@@ -59,4 +67,42 @@ test('the config picks disk or a bucket', () => {
     dataDir: tmpdir(),
   });
   assert.equal(typeof s3.get, 'function', 'made without contacting the bucket');
+});
+
+test('photo storage: its own folder or bucket, and off without a bucket and address (L18)', () => {
+  const base = { storageRegion: 'auto', storageEndpoint: '', dataDir: '/data' };
+  const disk = createPhotoStorage({ ...base, storage: 'disk', photosBucket: '', photosUrl: '' });
+  assert.equal(disk?.servedHere, true);
+  assert.equal(disk?.url('p/ab.jpg'), '/photo-files/p/ab.jpg');
+  assert.equal(
+    createPhotoStorage({ ...base, storage: 's3', photosBucket: 'photos', photosUrl: '' }),
+    null,
+  );
+  const s3 = createPhotoStorage({
+    ...base,
+    storage: 's3',
+    photosBucket: 'photos',
+    photosUrl: 'https://photos.axti.me',
+  });
+  assert.equal(s3?.servedHere, false);
+  assert.equal(s3?.url('p/ab.jpg'), 'https://photos.axti.me/p/ab.jpg');
+});
+
+test('queued removals of photo files go to the photo storage; without one they wait', async (t) => {
+  const db = testDb(t);
+  fileRemovalsRepo(db).add(['reports/1/a.html.gz', 'p/0123.jpg']);
+  /** @type {string[]} */
+  const main = [];
+  /** @type {string[]} */
+  const photos = [];
+  const store = (/** @type {string[]} */ into) =>
+    /** @type {any} */ ({ remove: async (/** @type {string} */ key) => into.push(key) });
+  const log = /** @type {any} */ ({ warn() {} });
+  assert.deepEqual(await removePendingFiles({ db, storage: store(main), log }), {
+    removed: 1,
+    failed: 0,
+  });
+  assert.deepEqual(main, ['reports/1/a.html.gz']);
+  await removePendingFiles({ db, storage: store(main), photoFiles: store(photos), log });
+  assert.deepEqual(photos, ['p/0123.jpg']);
 });

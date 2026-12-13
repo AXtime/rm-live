@@ -129,3 +129,45 @@ export function createStorage(config, env = process.env) {
   }
   return diskStorage(path.join(config.dataDir, 'files'));
 }
+
+/**
+ * Where public photo files go (L18) and the address each is served at. The files are public,
+ * so they live apart from everything else: their own bucket (R2, served from photos.axti.me),
+ * or `<dataDir>/photos` served by this server under `/photo-files/` (development).
+ * @typedef {object} PhotoStorage
+ * @property {Storage} files
+ * @property {(key: string) => string} url The public address of a stored file, or with `disk`
+ *   its path on this server (the platform host).
+ * @property {boolean} servedHere Whether this server serves the files (`disk`).
+ */
+
+/**
+ * The photo storage the config asks for, or null when photos are off (`s3` without a photo
+ * bucket and its address).
+ * @param {Pick<import('../config.js').Config, 'storage' | 'storageRegion' | 'storageEndpoint' | 'dataDir' | 'photosBucket' | 'photosUrl'>} config
+ * @param {Record<string, string | undefined>} [env]
+ * @returns {PhotoStorage | null}
+ */
+export function createPhotoStorage(config, env = process.env) {
+  if (config.storage === 's3') {
+    if (!config.photosBucket || !config.photosUrl) return null;
+    const accessKeyId = env.RMLIVE_STORAGE_ACCESS_KEY_ID;
+    const secretAccessKey = env.RMLIVE_STORAGE_SECRET_ACCESS_KEY;
+    const base = config.photosUrl;
+    return {
+      files: s3Storage({
+        bucket: config.photosBucket,
+        region: config.storageRegion,
+        endpoint: config.storageEndpoint || undefined,
+        credentials: accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : undefined,
+      }),
+      url: (key) => `${base}/${key}`,
+      servedHere: false,
+    };
+  }
+  return {
+    files: diskStorage(path.join(config.dataDir, 'photos')),
+    url: (key) => `/photo-files/${key}`,
+    servedHere: true,
+  };
+}

@@ -77,11 +77,22 @@ const UnsubscribeSchema = v.object({ token: TokenSchema });
  * @param {import('../clubs/directory.js').ClubDirectory} deps.directory
  * @param {import('../storage/storage.js').Storage | null} [deps.storage] To remove a deleted
  *   club's files.
+ * @param {import('../storage/storage.js').Storage | null} [deps.photoFiles] The photo storage
+ *   (L18), for a deleted club's photo files.
  * @param {import('../log.js').Logger} deps.log
  * @param {import('../realtime/hub.js').Hub} deps.hub
  * @returns {import('express').Router}
  */
-export function siteAdminRouter({ db, mailer, urls, directory, storage = null, log, hub }) {
+export function siteAdminRouter({
+  db,
+  mailer,
+  urls,
+  directory,
+  storage = null,
+  photoFiles = null,
+  log,
+  hub,
+}) {
   const router = Router();
   const approvals = approvalsRepo(db);
   const clubs = clubsRepo(db);
@@ -194,7 +205,7 @@ export function siteAdminRouter({ db, mailer, urls, directory, storage = null, l
   }
 
   /** Remove the files queued for removal; any storage won't remove are tried again later. */
-  const removeFiles = () => removePendingFiles({ db, storage, log });
+  const removeFiles = () => removePendingFiles({ db, storage, photoFiles, log });
 
   /** @param {number} clubId @param {string} clubName @param {string} what */
   async function tellAdmins(clubId, clubName, what) {

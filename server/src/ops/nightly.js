@@ -17,6 +17,7 @@ export const CERT_WARN_DAYS = 14;
  * @param {object} deps
  * @param {import('../db/sqlite.js').Db} deps.db
  * @param {import('../storage/storage.js').Storage} deps.storage
+ * @param {import('../storage/storage.js').Storage | null} [deps.photoFiles] The photo storage (L18).
  * @param {Buffer} deps.key
  * @param {string} deps.dataDir
  * @param {import('../mail/mailer.js').Mailer} deps.mailer
@@ -29,6 +30,7 @@ export const CERT_WARN_DAYS = 14;
 export async function runNightly({
   db,
   storage,
+  photoFiles = null,
   key,
   dataDir,
   mailer,
@@ -48,7 +50,7 @@ export async function runNightly({
   }
   try {
     // Files a club deletion or merge couldn't remove at the time (L9).
-    const { failed } = await removePendingFiles({ db, storage, log });
+    const { failed } = await removePendingFiles({ db, storage, photoFiles, log });
     if (failed) problems.push(`${failed} files could not be removed from file storage.`);
   } catch (err) {
     log.error('Retrying file removals failed', { err });

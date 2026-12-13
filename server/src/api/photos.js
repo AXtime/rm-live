@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { createHash, randomBytes } from 'node:crypto';
+import express from 'express';
+import * as v from 'valibot';
+import { clubKeysRepo } from '../db/repos/clubKeys.js';
+import { photosRepo } from '../db/repos/photos.js';
+import { HttpError } from './errors.js';
+import { authorize, readBody } from './ingest.js';
+import { mediaType, parseBody } from './validate.js';
+
+// Photo files from RM 3 (L18, conversion/sync-protocol.md "Photos"): RM asks which fingerprints
+// live lacks, then sends each file raw. The record that names them comes through the ingest
+// (kind `photo`). Files are kept once per club under a random key in the photo bucket.
+
+/** Largest display copy or thumbnail (the protocol's limit; RM's own is 2 MB too). */
+export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+
+/** Most fingerprints in one `missing` question. */
+export const MAX_MISSING = 500;
+
+/** A `missing` question is a short JSON list. */
+const MAX_MISSING_BYTES = 64 * 1024;
+
+const SHA256 = /^[0-9a-f]{64}$/;
+
+const MissingSchema = v.object({
+  sha256: v.pipe(
+    v.array(
+      v.pipe(
+        v.string('must be text'),
+        v.toLowerCase(),
+        v.regex(SHA256, 'must be a SHA-256 in hex'),
+      ),
+      'must be a list',
+    ),
+    v.maxLength(MAX_MISSING, `at most ${MAX_MISSING} at a time`),
+  ),
+});
+
+/**
+ * Whether the bytes look like a whole JPEG: the start-of-image marker and a frame marker right
+ * after it, and the end-of-image marker last (RM drops anything after it).
+ * @param {Buffer} data
+ */
+function looksLikeJpeg(data) {
+  return (
+    data.length >= 4 &&
+    data[0] === 0xff &&
+    data[1] === 0xd8 &&
+    data[2] === 0xff &&
+    data[data.length - 2] === 0xff &&
+    data[data.length - 1] === 0xd9
+  );
+}
+
+/**
+ * RM 3's photo calls. Mounted before the JSON body parser: uploads are the raw file.
+ * @param {object} deps
+ * @param {import('../db/sqlite.js').Db} deps.db
+ * @param {import('../storage/storage.js').PhotoStorage} deps.photos
+ * @param {number} deps.quotaBytes Most photo bytes one club may keep.
+ * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.ingestLimit
+ * @returns {import('express').Router}
+ */
+export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
+  const router = express.Router();
+  const repo = photosRepo(db);
+
+  router.post('/photos/missing', async (req, res) => {
+    const { club } = authorize(db, ingestLimit, req, res);
+    if (mediaType(req.headers['content-type']) !== 'application/json') {
+      throw new HttpError('validation', 'Send JSON (Content-Type: application/json)', {
+        status: 415,
+      });
+    }
+    let body;
+    try {
+      body = JSON.parse((await readBody(req, MAX_MISSING_BYTES)).toString('utf8'));
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new HttpError('validation', 'The body is not valid JSON');
+    }
+    const { sha256 } = parseBody(MissingSchema, body);
+    res.set('Cache-Control', 'no-store');
+    res.json({ missing: repo.missing(club.id, sha256) });
+  });
+
+  router.put('/photos/:sha256', async (req, res) => {
+    const { club, keyId } = authorize(db, ingestLimit, req, res);
+    const sha256 = String(req.params.sha256).toLowerCase();
+    if (!SHA256.test(sha256)) throw new HttpError('validation', 'Not a SHA-256 fingerprint');
+    const sizeName = req.headers['x-photo-size'];
+    if (sizeName !== 'display' && sizeName !== 'thumb') {
+      throw new HttpError('validation', 'X-Photo-Size must be display or thumb', {
+        fields: { 'x-photo-size': 'must be display or thumb' },
+      });
+    }
+    if (mediaType(req.headers['content-type']) !== 'image/jpeg') {
+      throw new HttpError('validation', 'Send the JPEG (Content-Type: image/jpeg)', {
+        status: 415,
+      });
+    }
+    if (repo.blob(club.id, sha256)) {
+      // Sent before: retries are safe and cost nothing.
+      req.resume();
+      res.status(200).json({ ok: true, sha256 });
+      return;
+    }
+    const data = await readBody(req, MAX_PHOTO_BYTES);
+    if (createHash('sha256').update(data).digest('hex') !== sha256) {
+      throw new HttpError('validation', 'The file does not match its fingerprint');
+    }
+    if (!looksLikeJpeg(data)) throw new HttpError('validation', 'The file is not a JPEG');
+    if (repo.usage(club.id) + data.length > quotaBytes) {
+      throw new HttpError('validation', "The club's photo space on live is full", {
+        status: 507,
+      });
+    }
+    const storageKey = `p/${randomBytes(16).toString('hex')}.jpg`;
+    await photos.files.put(storageKey, data, { contentType: 'image/jpeg' });
+    const added = repo.addBlob({
+      clubId: club.id,
+      sha256,
+      sizeName,
+      bytes: data.length,
+      storageKey,
+    });
+    // Another request stored the same file meanwhile: keep theirs.
+    if (!added) await photos.files.remove(storageKey);
+    clubKeysRepo(db).touch(keyId);
+    res.status(added ? 201 : 200).json({ ok: true, sha256 });
+  });
+
+  return router;
+}
+
+/**
+ * With disk storage (development), this server serves the photo files. Names are random and a
+ * file never changes, so browsers may keep it.
+ * @param {import('../storage/storage.js').PhotoStorage} photos
+ * @returns {import('express').Router}
+ */
+export function photoFilesRouter(photos) {
+  const router = express.Router();
+  router.get('/photo-files/p/:name', async (req, res, next) => {
+    const name = String(req.params.name);
+    if (!/^[0-9a-f]{32}\.jpg$/.test(name)) return next();
+    const data = await photos.files.get(`p/${name}`);
+    if (!data) return next();
+    res.set({
+      'Content-Type': 'image/jpeg',
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    });
+    res.send(data);
+  });
+  return router;
+}
