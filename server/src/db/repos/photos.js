@@ -150,8 +150,8 @@ export function photosRepo(db) {
     },
 
     /**
-     * The event's photos that can be shown: not removed, both files here, not hidden by the
-     * club. Newest RM id first.
+     * The event's photos that can be shown: the event and the photo not removed, both files
+     * here, not hidden by the club. Newest RM id first.
      * @param {number} clubId
      * @param {number} eventId
      * @returns {ShownPhoto[]}
@@ -161,6 +161,7 @@ export function photosRepo(db) {
         .prepare(
           `SELECT p.row_id, p.data, d.storage_key AS display_key, t.storage_key AS thumb_key
            FROM event_photos p
+           JOIN events e ON e.id = p.event_id AND e.removed_at IS NULL
            JOIN photo_blobs d ON d.club_id = ? AND d.sha256 = p.sha256
            JOIN photo_blobs t ON t.club_id = ? AND t.sha256 = p.thumb_sha256
            WHERE p.event_id = ? AND p.data IS NOT NULL

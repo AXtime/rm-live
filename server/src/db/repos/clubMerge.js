@@ -5,8 +5,9 @@ const RANK = { member: 0, manager: 1, admin: 2 };
 /**
  * Fold one club into another (site admin, L9): for a club that was registered twice. Run it
  * inside a transaction. Where both clubs have the same thing (an event at the same address, a
- * report for the same RM event, a backup with the same file name) the club kept wins and the
- * other's copy is dropped. People keep the higher of their two roles. Keys move only where the
+ * report for the same RM event, a backup with the same file name, a photo file with the same
+ * fingerprint) the club kept wins and the other's copy is dropped. Photos hidden on live by
+ * either club stay hidden. People keep the higher of their two roles. Keys move only where the
  * club kept has no live key of that kind. The club merged away is then deleted and its address
  * reserved, so nobody registers it again by mistake.
  *
@@ -132,8 +133,8 @@ export function mergeClubs(db, fromId, intoId) {
 }
 
 /**
- * The storage keys of every file a club has (reports and backups), so they can be removed when
- * the club is deleted.
+ * The storage keys of every file a club has (reports, backups and photo files, whose `p/…` keys
+ * are in the photo storage), so they can be removed when the club is deleted.
  * @param {import('../sqlite.js').Db} db
  * @param {number} clubId
  * @returns {string[]}

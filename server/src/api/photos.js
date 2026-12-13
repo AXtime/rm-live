@@ -23,6 +23,11 @@ const MAX_MISSING_BYTES = 64 * 1024;
 
 const SHA256 = /^[0-9a-f]{64}$/;
 
+const UploadSchema = v.object({
+  sha256: v.pipe(v.string(), v.toLowerCase(), v.regex(SHA256, 'must be a SHA-256 in hex')),
+  'x-photo-size': v.picklist(['display', 'thumb'], 'X-Photo-Size must be display or thumb'),
+});
+
 const MissingSchema = v.object({
   sha256: v.pipe(
     v.array(
@@ -87,14 +92,10 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
 
   router.put('/photos/:sha256', async (req, res) => {
     const { club, keyId } = authorize(db, ingestLimit, req, res);
-    const sha256 = String(req.params.sha256).toLowerCase();
-    if (!SHA256.test(sha256)) throw new HttpError('validation', 'Not a SHA-256 fingerprint');
-    const sizeName = req.headers['x-photo-size'];
-    if (sizeName !== 'display' && sizeName !== 'thumb') {
-      throw new HttpError('validation', 'X-Photo-Size must be display or thumb', {
-        fields: { 'x-photo-size': 'must be display or thumb' },
-      });
-    }
+    const { sha256, 'x-photo-size': sizeName } = parseBody(UploadSchema, {
+      sha256: req.params.sha256,
+      'x-photo-size': req.headers['x-photo-size'],
+    });
     if (mediaType(req.headers['content-type']) !== 'image/jpeg') {
       throw new HttpError('validation', 'Send the JPEG (Content-Type: image/jpeg)', {
         status: 415,
@@ -111,24 +112,29 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
       throw new HttpError('validation', 'The file does not match its fingerprint');
     }
     if (!looksLikeJpeg(data)) throw new HttpError('validation', 'The file is not a JPEG');
-    if (repo.usage(club.id) + data.length > quotaBytes) {
-      throw new HttpError('validation', "The club's photo space on live is full", {
-        status: 507,
-      });
-    }
+    const full = () =>
+      new HttpError('validation', "The club's photo space on live is full", { status: 507 });
+    if (repo.usage(club.id) + data.length > quotaBytes) throw full();
     const storageKey = `p/${randomBytes(16).toString('hex')}.jpg`;
     await photos.files.put(storageKey, data, { contentType: 'image/jpeg' });
-    const added = repo.addBlob({
-      clubId: club.id,
-      sha256,
-      sizeName,
-      bytes: data.length,
-      storageKey,
-    });
-    // Another request stored the same file meanwhile: keep theirs.
-    if (!added) await photos.files.remove(storageKey);
+    /** @type {'added' | 'held' | 'full'} */
+    let outcome;
+    try {
+      // The quota again, with the insert: another upload may have finished meanwhile.
+      outcome = db.transaction(() => {
+        if (repo.usage(club.id) + data.length > quotaBytes) return 'full';
+        const blob = { clubId: club.id, sha256, sizeName, bytes: data.length, storageKey };
+        return repo.addBlob(blob) ? 'added' : 'held';
+      });
+    } catch (err) {
+      await photos.files.remove(storageKey).catch(() => {});
+      throw err;
+    }
+    // Over the quota, or another request stored the same file meanwhile (keep theirs).
+    if (outcome !== 'added') await photos.files.remove(storageKey);
+    if (outcome === 'full') throw full();
     clubKeysRepo(db).touch(keyId);
-    res.status(added ? 201 : 200).json({ ok: true, sha256 });
+    res.status(outcome === 'added' ? 201 : 200).json({ ok: true, sha256 });
   });
 
   return router;
@@ -143,6 +149,8 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
 export function photoFilesRouter(photos) {
   const router = express.Router();
   router.get('/photo-files/p/:name', async (req, res, next) => {
+    // The platform host only, as photos.axti.me stands apart from every club's address.
+    if (req.tenant?.kind !== 'platform') return next();
     const name = String(req.params.name);
     if (!/^[0-9a-f]{32}\.jpg$/.test(name)) return next();
     const data = await photos.files.get(`p/${name}`);

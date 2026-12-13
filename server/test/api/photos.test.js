@@ -111,6 +111,8 @@ test('files by fingerprint: asked, sent once, checked, kept apart per club', asy
   assert.equal((await put(a.key, jpeg('x'.repeat(2 * 1024 * 1024)))).status, 413);
   assert.equal((await put('rm3_nope', other)).status, 401);
   assert.equal((await missing(a.key, ['nope'])).status, 400);
+  assert.equal((await missing('rm3_nope', both)).status, 401);
+  assert.equal((await missing('', both)).status, 401);
   assert.equal((await missing(a.key, Array(501).fill(sha(other)))).status, 400);
 });
 
@@ -170,6 +172,17 @@ test('the photo kind: shown once both files are here, removed, hidden, and repla
   assert.equal(file.status, 200);
   assert.deepEqual(file.bytes, display);
   assert.match(String(file.headers['cache-control']), /immutable/);
+  // Only on the platform host, never a club's address.
+  assert.notEqual(
+    (await call(url, 'GET', `/photo-files/${one.displayKey}`, { host: 'nwr.axti.test' })).headers[
+      'content-type'
+    ],
+    'image/jpeg',
+  );
+  // Photos of an event RM removed aren't shown.
+  db.prepare('UPDATE events SET removed_at = 1 WHERE id = ?').run(event.id);
+  assert.deepEqual(shown(), []);
+  db.prepare('UPDATE events SET removed_at = NULL WHERE id = ?').run(event.id);
 
   // Removed; an older change can't bring it back.
   await client.delta(liveId, [{ id: 9, kind: 'photo', rowId: 7, deleted: true }]);

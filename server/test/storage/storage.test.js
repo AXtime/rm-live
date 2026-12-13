@@ -100,9 +100,16 @@ test('queued removals of photo files go to the photo storage; without one they w
   const log = /** @type {any} */ ({ warn() {} });
   assert.deepEqual(await removePendingFiles({ db, storage: store(main), log }), {
     removed: 1,
-    failed: 0,
+    failed: 1,
   });
   assert.deepEqual(main, ['reports/1/a.html.gz']);
-  await removePendingFiles({ db, storage: store(main), photoFiles: store(photos), log });
+  assert.deepEqual(
+    await removePendingFiles({ db, storage: store(main), photoFiles: store(photos), log }),
+    { removed: 1, failed: 0 },
+  );
   assert.deepEqual(photos, ['p/0123.jpg']);
+  // Many photo files waiting don't hold up the others.
+  fileRemovalsRepo(db).add([...Array.from({ length: 1001 }, (_, i) => `p/${i}.jpg`), 'b/1.gz']);
+  await removePendingFiles({ db, storage: store(main), log });
+  assert.deepEqual(main, ['reports/1/a.html.gz', 'b/1.gz']);
 });

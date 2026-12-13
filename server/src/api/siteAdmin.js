@@ -305,7 +305,7 @@ export function siteAdminRouter({
     await tellAdmins(
       kept.id,
       kept.name,
-      `${from.name} (${from.slug}) was merged into ${kept.name} on RM Live. Its people, events, posted results and backups are now ${kept.name}'s; if RM used ${from.name}'s key, check the key in the club's admin page`,
+      `${from.name} (${from.slug}) was merged into ${kept.name} on RM Live. Its people, events, posted results, backups and photos are now ${kept.name}'s; if RM used ${from.name}'s key, check the key in the club's admin page`,
     );
     const { dropFiles, ...counts } = result;
     res.json(counts);
