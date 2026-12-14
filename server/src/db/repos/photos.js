@@ -86,7 +86,8 @@ export function photosRepo(db) {
 
     /**
      * Whether a file belongs only to photos the club deleted on live (L20): RM isn't asked for
-     * it, and a copy it sends anyway isn't kept.
+     * it, and a copy it sends anyway isn't kept. A file another photo still uses (a later photo
+     * with the deleted one's display copy as its thumbnail, say) is wanted.
      * @param {number} clubId
      * @param {string} sha256
      */
@@ -94,18 +95,18 @@ export function photosRepo(db) {
       const row = db
         .prepare(
           `SELECT
-             EXISTS (SELECT 1 FROM photo_hides WHERE club_id = ?1 AND sha256 = ?2
-                     AND files_removed = 1)
-             OR (EXISTS (SELECT 1 FROM event_photos p JOIN events e ON e.id = p.event_id
+             (EXISTS (SELECT 1 FROM photo_hides WHERE club_id = ?1 AND sha256 = ?2
+                      AND files_removed = 1)
+              OR EXISTS (SELECT 1 FROM event_photos p JOIN events e ON e.id = p.event_id
                          JOIN photo_hides h ON h.club_id = e.club_id AND h.sha256 = p.sha256
                            AND h.files_removed = 1
-                         WHERE e.club_id = ?1 AND p.thumb_sha256 = ?2)
-                 AND NOT EXISTS (SELECT 1 FROM event_photos p JOIN events e ON e.id = p.event_id
-                                 WHERE e.club_id = ?1 AND p.data IS NOT NULL
-                                   AND (p.sha256 = ?2 OR p.thumb_sha256 = ?2)
-                                   AND NOT EXISTS (SELECT 1 FROM photo_hides h
-                                                   WHERE h.club_id = ?1 AND h.sha256 = p.sha256
-                                                     AND h.files_removed = 1))) AS gone`,
+                         WHERE e.club_id = ?1 AND p.thumb_sha256 = ?2))
+             AND NOT EXISTS (SELECT 1 FROM event_photos p JOIN events e ON e.id = p.event_id
+                             WHERE e.club_id = ?1 AND p.data IS NOT NULL
+                               AND (p.sha256 = ?2 OR p.thumb_sha256 = ?2)
+                               AND NOT EXISTS (SELECT 1 FROM photo_hides h
+                                               WHERE h.club_id = ?1 AND h.sha256 = p.sha256
+                                                 AND h.files_removed = 1)) AS gone`,
         )
         .get(clubId, sha256);
       return row?.gone === 1;

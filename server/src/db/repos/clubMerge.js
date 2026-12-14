@@ -69,8 +69,10 @@ export function mergeClubs(db, fromId, intoId) {
   ).run(fromId, intoId);
   move('photo_blobs');
   db.prepare(
-    `INSERT OR IGNORE INTO photo_hides (club_id, sha256, hidden_at, files_removed)
-     SELECT ?, sha256, hidden_at, files_removed FROM photo_hides WHERE club_id = ?`,
+    `INSERT INTO photo_hides (club_id, sha256, hidden_at, files_removed)
+     SELECT ?, sha256, hidden_at, files_removed FROM photo_hides WHERE club_id = ?
+     ON CONFLICT (club_id, sha256) DO UPDATE
+       SET files_removed = MAX(files_removed, excluded.files_removed)`,
   ).run(intoId, fromId);
   const dropped =
     count(`SELECT COUNT(*) AS n ${dupEvents}`) +

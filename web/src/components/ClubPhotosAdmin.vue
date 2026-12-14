@@ -74,13 +74,13 @@ const hide = (p, hidden) =>
 
 /** @param {{ sha256: string }} p */
 function remove(p) {
-  if (!window.confirm('Delete this photo from RM Live? It can’t be shown here again.')) return;
+  if (!window.confirm('Delete this photo from RM Live? It stays hidden even if RM sends it again.')) return;
   act(() => deletePhoto(p.sha256), 'The photo was deleted.');
 }
 
 /** @param {import('../api/clubAdmin.js').PhotoEvent} e */
 function removeAll(e) {
-  const ask = `Delete all ${e.photos} photos of ${e.name || 'this event'} from RM Live? They can’t be shown here again; photos RM sends later still show.`;
+  const ask = `Delete all ${e.photos} photos of ${e.name || 'this event'} from RM Live? They stay hidden even if RM sends them again; new photos RM sends still show.`;
   if (!window.confirm(ask)) return;
   act(() => deleteEventPhotos(e.pathId), `The photos of ${e.name || 'the event'} were deleted.`);
 }

@@ -390,6 +390,18 @@ test('deleting a photo keeps a file a hidden photo shares, so it can be shown ag
   assert.deepEqual(await shown(), [3, 1]);
 });
 
+test("a later photo whose thumbnail is a deleted photo's file still gets it", async (t) => {
+  const { admin, files, shown, client, liveId, url, key, db, nwr } = await setup(t);
+  assert.equal((await admin.del(`/club/photos/${sha(files[0])}`)).status, 204);
+  // RM sends a new photo whose thumbnail is the deleted photo's display copy.
+  const d4 = jpeg('d4');
+  assert.equal(await putFile(url, key, d4, 'display'), 201);
+  await client.delta(liveId, [{ id: 6, deleted: false, ...photoRow(4, d4, files[0]) }]);
+  assert.equal(photosRepo(db).deletedFile(nwr.id, sha(files[0])), false);
+  assert.equal(await putFile(url, key, files[0], 'thumb'), 201);
+  assert.deepEqual(await shown(), [4, 2]);
+});
+
 test("the club home's recent photos skip hidden ones and hidden events", async (t) => {
   const { publicSite, manager, files, pathId } = await setup(t);
   const recent = await publicSite.get('/photos/recent?limit=1');
@@ -433,6 +445,8 @@ test('merging clubs keeps deletes and reports', async (t) => {
   await publicSite.post(`/events/${pathId}/photos/2/report`, { reason: 'other' });
   assert.equal((await admin.del(`/club/photos/${sha(files[0])}`)).status, 204);
   const into = addClub(db, 'nwr2').club;
+  // The club kept only hid the photo the other deleted: the delete wins.
+  photosRepo(db).hide(into.id, sha(files[0]));
   db.transaction(() => mergeClubs(db, nwr.id, into.id));
   const repo = photosRepo(db);
   assert.deepEqual(repo.hideState(into.id, sha(files[0])), { hidden: true, filesRemoved: true });
