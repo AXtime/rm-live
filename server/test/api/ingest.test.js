@@ -41,7 +41,7 @@ test('GET /hello names the key’s club; bad, missing and replaced keys get 401'
     protocol: 1,
     club: { name: 'NWR Autocross', slug: 'nwr', url: 'http://nwr.axti.test/' },
     install: null,
-    capabilities: ['photos'],
+    capabilities: ['photos', 'photo-backups'],
   });
   assert.equal((await apiClient(url).get('/hello')).status, 401);
   assert.equal((await rm(url, `rml_${'x'.repeat(43)}`).hello()).status, 401);

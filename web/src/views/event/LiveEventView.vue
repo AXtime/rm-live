@@ -4,6 +4,7 @@
 <script setup>
 import { Search, Wifi, WifiOff } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import DriverDialog from '../../components/live/DriverDialog.vue';
 import EventPhotos from '../../components/live/EventPhotos.vue';
 import RunTicker from '../../components/live/RunTicker.vue';
@@ -39,6 +40,23 @@ const page = ref('results');
 /** The Photos tab's car filter (an entry id, or '' for every photo). */
 /** @type {import('vue').Ref<number | ''>} */
 const photoCar = ref('');
+/** The photo open large, by id. */
+/** @type {import('vue').Ref<number | null>} */
+const photoOpen = ref(null);
+// A link from the club home's photos (`?photo=<id>`, L20) opens that photo once the list is in.
+const linkedPhoto = Number(useRoute().query.photo) || null;
+if (linkedPhoto) {
+  const stop = watch(
+    () => photos.items.value,
+    (items) => {
+      if (!items.some((p) => p.id === linkedPhoto)) return;
+      page.value = 'photos';
+      photoOpen.value = linkedPhoto;
+      queueMicrotask(() => stop());
+    },
+    { immediate: true },
+  );
+}
 // The Photos tab goes away when the event has no photos left: back to the results, so it never
 // comes back on its own later.
 watch(
@@ -47,6 +65,7 @@ watch(
     if (count) return;
     page.value = 'results';
     photoCar.value = '';
+    photoOpen.value = null;
   },
 );
 const watchList = useWatchList(`${site.club?.slug ?? ''}:${pathId}`);
@@ -218,8 +237,10 @@ function scrollTo(id) {
       <EventPhotos
         v-if="page === 'photos' && photos.items.value.length"
         v-model:car="photoCar"
+        v-model:open-id="photoOpen"
         :photos="photos.items.value"
         :participants="live.participants.value"
+        :path-id="pathId"
       />
 
       <div v-else class="live-body" :class="{ 'with-side': side }">

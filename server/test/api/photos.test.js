@@ -86,7 +86,7 @@ test('hello says live takes photos', async (t) => {
   const { url, a } = await setup(t);
   const hello = await rm(url, a.key).hello();
   assert.equal(hello.status, 200);
-  assert.deepEqual(hello.body.capabilities, ['photos']);
+  assert.deepEqual(hello.body.capabilities, ['photos', 'photo-backups']);
 });
 
 test('files by fingerprint: asked, sent once, checked, kept apart per club', async (t) => {

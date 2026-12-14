@@ -16,6 +16,8 @@ import { ingestBodyParser, ingestRouter } from './api/ingest.js';
 import { linkRouter } from './api/link.js';
 import { liveRouter } from './api/live.js';
 import { oldLinks, oldSiteRouter } from './api/oldSite.js';
+import { photoAdminRouter } from './api/photoAdmin.js';
+import { photoBackupsRouter } from './api/photoBackups.js';
 import { photoFilesRouter, photosRouter } from './api/photos.js';
 import { pushRouter } from './api/push.js';
 import { reportsRouter } from './api/reports.js';
@@ -100,6 +102,7 @@ const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
  * @param {import('./storage/storage.js').PhotoStorage | null} [deps.photos] Where public photo
  *   files from RM go (L18); without it, live doesn't offer the `photos` capability.
  * @param {number} [deps.photoQuotaBytes] Most photo bytes one club may keep.
+ * @param {number} [deps.photoBackupQuotaBytes] Most photo backup bytes one club may keep (L21).
  * @param {string} [deps.webDist] Folder with the built web app.
  * @param {import('./push/webPush.js').PushSender | null} [deps.pushSender] Sends notifications
  *   to followed drivers' browsers (A1); without it they are off.
@@ -126,6 +129,7 @@ export function createApp({
   backupKey,
   photos = null,
   photoQuotaBytes = 50 * 2 ** 30,
+  photoBackupQuotaBytes = 100 * 2 ** 30,
   pushSender = null,
   mountApi,
 }) {
@@ -186,6 +190,19 @@ export function createApp({
   if (db && photos) {
     api.use(photosRouter({ db, photos, quotaBytes: photoQuotaBytes, ingestLimit, hub }));
   }
+  // Photo backups (L21) need the private storage and the backup key, as cloud backups do.
+  const photoBackups = Boolean(db && storage && backupKey);
+  if (db && storage && backupKey) {
+    api.use(
+      photoBackupsRouter({
+        db,
+        storage,
+        key: backupKey,
+        quotaBytes: photoBackupQuotaBytes,
+        ingestLimit,
+      }),
+    );
+  }
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
@@ -238,6 +255,20 @@ export function createApp({
     );
     api.use(clubAdminRouter({ db, storage, hub, mailer, urls, directory: clubDirectory, log }));
     api.use(
+      photoAdminRouter({
+        db,
+        hub,
+        mailer,
+        urls,
+        log,
+        photoUrl,
+        photoFiles: photos?.files ?? null,
+        quotaBytes: photoQuotaBytes,
+        backupQuotaBytes: photoBackups ? photoBackupQuotaBytes : null,
+        reportLimit: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
+      }),
+    );
+    api.use(
       oldSiteRouter({
         db,
         urls,
@@ -278,7 +309,7 @@ export function createApp({
         hub,
       }),
     );
-    api.use(ingestRouter({ db, urls, ingestLimit, hub, photos: Boolean(photos) }));
+    api.use(ingestRouter({ db, urls, ingestLimit, hub, photos: Boolean(photos), photoBackups }));
     api.use(standingsRouter({ db, urls, ingestLimit }));
     api.use(eventsRouter({ db, photoUrl }));
     api.use(reportsRouter({ db, storage }));

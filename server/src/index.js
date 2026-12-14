@@ -140,6 +140,7 @@ export async function startServer({
     backupKey,
     photos,
     photoQuotaBytes: config.photoQuotaGb * 2 ** 30,
+    photoBackupQuotaBytes: config.photoBackupQuotaGb * 2 ** 30,
     pushSender: sender,
   });
   const server = http.createServer(app);

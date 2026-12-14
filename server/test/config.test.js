@@ -49,6 +49,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
     photosBucket: '',
     photosUrl: '',
     photoQuotaGb: 50,
+    photoBackupQuotaGb: 100,
     dataDir,
     backupKey: '',
     vapidPublicKey: '',
@@ -71,6 +72,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
         RMLIVE_PHOTOS_BUCKET: 'axtime-photos',
         RMLIVE_PHOTOS_URL: 'https://photos.axti.me',
         RMLIVE_PHOTO_QUOTA_GB: '20',
+        RMLIVE_PHOTO_BACKUP_QUOTA_GB: '200',
       },
     }),
     {
@@ -93,6 +95,7 @@ test('the config file overrides defaults and env vars override the file', (t) =>
       photosBucket: 'axtime-photos',
       photosUrl: 'https://photos.axti.me',
       photoQuotaGb: 20,
+      photoBackupQuotaGb: 200,
       dataDir,
       backupKey: '',
       vapidPublicKey: '',

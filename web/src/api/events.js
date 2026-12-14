@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { get } from './client.js';
+import { get, post } from './client.js';
 
 /**
  * @typedef {object} EventSummary
@@ -50,3 +50,31 @@ export const getEvent = (pathId, options) => get(`/events/${encodeURIComponent(p
  */
 export const getEventPhotos = (pathId, options) =>
   get(`/events/${encodeURIComponent(pathId)}/photos`, options);
+
+/**
+ * A recent photo for the club home (L20).
+ * @typedef {object} RecentPhoto
+ * @property {number} id
+ * @property {string} pathId The event it is from.
+ * @property {string} eventName
+ * @property {string} thumbUrl
+ * @property {number} width
+ * @property {number} height
+ * @property {string} caption
+ */
+
+/**
+ * The club's newest photos, from the events its pages show.
+ * @param {number} [limit] 1 to 24.
+ * @returns {Promise<{ items: RecentPhoto[] }>}
+ */
+export const getRecentPhotos = (limit = 12) => get(`/photos/recent?limit=${limit}`);
+
+/**
+ * Report a photo to the club's Admins (L20).
+ * @param {string} pathId
+ * @param {number} id
+ * @param {{ reason: 'me' | 'inappropriate' | 'other', note: string }} report
+ */
+export const reportPhoto = (pathId, id, report) =>
+  post(`/events/${encodeURIComponent(pathId)}/photos/${id}/report`, report);

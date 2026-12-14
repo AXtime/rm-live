@@ -42,6 +42,7 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  * @property {string} photosUrl The public address of photosBucket (`https://photos.axti.me`),
  *   or '' (with `disk`, files are served by this server under `/photo-files/`).
  * @property {number} photoQuotaGb Most photo files one club may keep, in GB.
+ * @property {number} photoBackupQuotaGb Most photo backups (originals, L21) one club may keep, in GB.
  * @property {string} backupKey The key backups are encrypted with: 32 bytes in base64, from
  *   RMLIVE_BACKUP_KEY only (never the config file). Required with `s3` storage; with `disk`, a
  *   key is made in `<dataDir>/backup.key` when it is not set.
@@ -72,6 +73,7 @@ export const DEFAULTS = Object.freeze({
   photosBucket: '',
   photosUrl: '',
   photoQuotaGb: 50,
+  photoBackupQuotaGb: 100,
 });
 
 const PortSchema = v.pipe(
@@ -143,6 +145,9 @@ const FileSchema = v.object({
   photoQuotaGb: v.optional(
     v.pipe(v.number('must be a number'), v.integer('must be a whole number'), v.minValue(1)),
   ),
+  photoBackupQuotaGb: v.optional(
+    v.pipe(v.number('must be a number'), v.integer('must be a whole number'), v.minValue(1)),
+  ),
 });
 
 /** Environment variable for each setting. */
@@ -166,6 +171,7 @@ const ENV_NAMES = {
   photosBucket: 'RMLIVE_PHOTOS_BUCKET',
   photosUrl: 'RMLIVE_PHOTOS_URL',
   photoQuotaGb: 'RMLIVE_PHOTO_QUOTA_GB',
+  photoBackupQuotaGb: 'RMLIVE_PHOTO_BACKUP_QUOTA_GB',
 };
 
 /** Thrown for any config problem; the message is written for the person running the server. */
@@ -210,7 +216,7 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
   for (const [key, name] of Object.entries(ENV_NAMES)) {
     const value = env[name];
     if (value === undefined || value === '') continue;
-    if (key === 'port' || key === 'publicPort' || key === 'photoQuotaGb') {
+    if (['port', 'publicPort', 'photoQuotaGb', 'photoBackupQuotaGb'].includes(key)) {
       fromEnv[key] = /^\d+$/.test(value) ? Number(value) : value;
     } else if (key === 'trustProxy') {
       fromEnv.trustProxy =

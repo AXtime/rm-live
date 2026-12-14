@@ -1,9 +1,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- One photo large (L19): caption, credit and cars, with buttons, arrow keys and swipes to the
-     next and previous. -->
+     next and previous, and Report (L20), which tells the club's Admins. -->
 <script setup>
-import { ChevronLeft, ChevronRight, X } from '@lucide/vue';
-import { computed, ref, watch } from 'vue';
+import { ChevronLeft, ChevronRight, Flag, X } from '@lucide/vue';
+import { computed, onMounted, ref, watch } from 'vue';
+import { reportPhoto } from '../../api/events.js';
 
 const props = defineProps({
   /** @type {import('vue').PropType<import('../../api/events.js').EventPhoto[]>} */
@@ -14,6 +15,8 @@ const props = defineProps({
   /** Car number and class by entry id, for the photo's cars. */
   /** @type {import('vue').PropType<Map<number, { carNumber: string, className: string }>>} */
   cars: { type: Map, required: true },
+  /** The event's address, for reports. */
+  pathId: { type: String, required: true },
 });
 const emit = defineEmits(['update:openId']);
 
@@ -36,6 +39,50 @@ watch(
   },
   { flush: 'post' },
 );
+// Opened with a photo already chosen (a link to it).
+onMounted(() => {
+  if (photo.value && !dialog.value?.open) dialog.value?.showModal();
+});
+
+const REASONS = [
+  { value: 'me', label: "I'm in it and want it taken down" },
+  { value: 'inappropriate', label: "It shouldn't be shown" },
+  { value: 'other', label: 'Something else' },
+];
+const reporting = ref(false);
+const reason = ref('');
+const note = ref('');
+/** @type {import('vue').Ref<'' | 'sending' | 'sent' | 'error'>} */
+const reportState = ref('');
+const reportError = ref('');
+
+// A new photo starts without the report form.
+watch(
+  () => props.openId,
+  () => {
+    reporting.value = false;
+    reason.value = '';
+    note.value = '';
+    reportState.value = '';
+  },
+);
+
+async function sendReport() {
+  const shown = photo.value;
+  if (!shown || !reason.value) return;
+  reportState.value = 'sending';
+  try {
+    await reportPhoto(props.pathId, shown.id, {
+      reason: /** @type {'me' | 'inappropriate' | 'other'} */ (reason.value),
+      note: note.value,
+    });
+    reportState.value = 'sent';
+    reporting.value = false;
+  } catch (err) {
+    reportState.value = 'error';
+    reportError.value = err instanceof Error ? err.message : 'The report could not be sent.';
+  }
+}
 
 /** @param {number} step */
 function move(step) {
@@ -82,7 +129,7 @@ function onTouchEnd(e) {
           :height="photo.height"
           :alt="photo.caption || 'Event photo'"
         />
-        <figcaption v-if="photo.caption || photo.credit || carList.length" class="stack">
+        <figcaption v-if="photo.caption || photo.credit || carList.length" class="caption">
           <span v-if="photo.caption">{{ photo.caption }}</span>
           <span v-if="carList.length" class="muted">{{ carList.join(', ') }}</span>
           <span v-if="photo.credit" class="muted">Photo: {{ photo.credit }}</span>
@@ -108,10 +155,42 @@ function onTouchEnd(e) {
         >
           <ChevronRight :size="20" aria-hidden="true" />
         </button>
+        <button
+          class="btn"
+          type="button"
+          :aria-expanded="reporting"
+          data-testid="photo-report"
+          @click="reporting = !reporting"
+        >
+          <Flag :size="18" aria-hidden="true" /> Report
+        </button>
         <button class="btn" type="button" aria-label="Close" @click="dialog?.close()">
           <X :size="20" aria-hidden="true" />
         </button>
       </div>
+      <p v-if="reportState === 'sent'" class="muted report-done" role="status">
+        Thanks. The club's admins will look at it.
+      </p>
+      <form v-if="reporting" class="report-form" data-testid="photo-report-form" @submit.prevent="sendReport">
+        <fieldset>
+          <legend>Why should the club look at this photo?</legend>
+          <label v-for="r in REASONS" :key="r.value" class="choice">
+            <input v-model="reason" type="radio" name="photo-report-reason" :value="r.value" required />
+            {{ r.label }}
+          </label>
+        </fieldset>
+        <label class="note">
+          <span>Anything else they should know (optional)</span>
+          <textarea v-model="note" maxlength="500" rows="2"></textarea>
+        </label>
+        <p v-if="reportState === 'error'" class="alert" role="alert">{{ reportError }}</p>
+        <div class="row-actions">
+          <button class="btn btn-primary" type="submit" :disabled="!reason || reportState === 'sending'">
+            Send report
+          </button>
+          <button class="btn" type="button" @click="reporting = false">Cancel</button>
+        </div>
+      </form>
     </template>
   </dialog>
 </template>
@@ -142,6 +221,35 @@ img {
   height: auto;
   max-height: 78dvh;
   object-fit: contain;
+}
+.caption {
+  display: grid;
+  gap: var(--space-1);
+}
+.report-form,
+.report-form fieldset,
+.note {
+  display: grid;
+  gap: var(--space-2);
+}
+.report-form textarea {
+  width: 100%;
+}
+.report-form,
+.report-done {
+  max-width: 36rem;
+  margin: var(--space-2) auto 0;
+}
+.report-form fieldset {
+  min-width: 0;
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 .viewer-actions {
   display: flex;
