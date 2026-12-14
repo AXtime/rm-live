@@ -138,9 +138,11 @@ export function ingestBodyParser({ db, ingestLimit }) {
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.ingestLimit
  *   Requests per club key (shared with ingestBodyParser).
  * @param {import('../realtime/hub.js').Hub} deps.hub Where updates go once committed.
+ * @param {boolean} [deps.photos] Whether this server takes photos (L18): `hello` says so in
+ *   `capabilities`, and RM sends photos only then.
  * @returns {import('express').Router}
  */
-export function ingestRouter({ db, urls, ingestLimit, hub }) {
+export function ingestRouter({ db, urls, ingestLimit, hub, photos = false }) {
   const router = express.Router();
 
   // RM's settings call this to test a key and show which club it belongs to.
@@ -153,6 +155,7 @@ export function ingestRouter({ db, urls, ingestLimit, hub }) {
       protocol: PROTOCOL,
       club: { name: club.name, slug: club.slug, url: urls.club(club.slug, '/') },
       install: name ? { name } : null,
+      capabilities: photos ? ['photos'] : [],
     });
   });
 

@@ -16,6 +16,7 @@ import { ingestBodyParser, ingestRouter } from './api/ingest.js';
 import { linkRouter } from './api/link.js';
 import { liveRouter } from './api/live.js';
 import { oldLinks, oldSiteRouter } from './api/oldSite.js';
+import { photoFilesRouter, photosRouter } from './api/photos.js';
 import { pushRouter } from './api/push.js';
 import { reportsRouter } from './api/reports.js';
 import { rm2Router } from './api/rm2.js';
@@ -60,6 +61,16 @@ const EMBED_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replace(
   "frame-ancestors 'self'",
   'frame-ancestors *',
 );
+
+/**
+ * The policy with the photo host's origin allowed for images (L19), when photos are on.
+ * @param {string} policy
+ * @param {unknown} photoOrigin
+ */
+const withPhotoHost = (policy, photoOrigin) =>
+  typeof photoOrigin === 'string' && photoOrigin
+    ? policy.replace("img-src 'self' data:", `img-src 'self' data: ${photoOrigin}`)
+    : policy;
 // Exactly the two embed routes (an event address as in api/schemas/events.js), nothing under them.
 const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
 
@@ -86,6 +97,9 @@ const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
  *   posted reports.
  * @param {Buffer} [deps.backupKey] The key backups are encrypted with; with storage, turns on
  *   cloud backups.
+ * @param {import('./storage/storage.js').PhotoStorage | null} [deps.photos] Where public photo
+ *   files from RM go (L18); without it, live doesn't offer the `photos` capability.
+ * @param {number} [deps.photoQuotaBytes] Most photo bytes one club may keep.
  * @param {string} [deps.webDist] Folder with the built web app.
  * @param {import('./push/webPush.js').PushSender | null} [deps.pushSender] Sends notifications
  *   to followed drivers' browsers (A1); without it they are off.
@@ -110,6 +124,8 @@ export function createApp({
   contactEmail = '',
   storage,
   backupKey,
+  photos = null,
+  photoQuotaBytes = 50 * 2 ** 30,
   pushSender = null,
   mountApi,
 }) {
@@ -142,6 +158,16 @@ export function createApp({
   const port = publicPort ? `:${publicPort}` : '';
   /** @param {string} path */
   const platformUrl = (path) => `${publicScheme}://live.${baseDomain}${port}${path}`;
+  // Photo files (L19): their own host (photos.axti.me), or with disk storage this server's
+  // platform host, which alone serves them; club pages load them from there.
+  const photoUrl = photos
+    ? (/** @type {string} */ key) =>
+        photos.servedHere ? platformUrl(photos.url(key)) : photos.url(key)
+    : null;
+  if (photoUrl) {
+    const origin = new URL(photoUrl('p/x.jpg')).origin;
+    app.locals.photoOrigin = origin;
+  }
   /** @type {import('./api/clubs.js').Urls} */
   const urls = {
     platform: platformUrl,
@@ -157,6 +183,9 @@ export function createApp({
   if (db) api.use(ingestBodyParser({ db, ingestLimit }));
   // RM 3's backup calls send the raw file, so they come before the JSON parser.
   if (db && backups) api.use(backupsRouter({ db, store: backups, ingestLimit }));
+  if (db && photos) {
+    api.use(photosRouter({ db, photos, quotaBytes: photoQuotaBytes, ingestLimit, hub }));
+  }
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
@@ -237,10 +266,21 @@ export function createApp({
         }),
       );
     }
-    api.use(siteAdminRouter({ db, mailer, urls, directory: clubDirectory, storage, log, hub }));
-    api.use(ingestRouter({ db, urls, ingestLimit, hub }));
+    api.use(
+      siteAdminRouter({
+        db,
+        mailer,
+        urls,
+        directory: clubDirectory,
+        storage,
+        photoFiles: photos?.files ?? null,
+        log,
+        hub,
+      }),
+    );
+    api.use(ingestRouter({ db, urls, ingestLimit, hub, photos: Boolean(photos) }));
     api.use(standingsRouter({ db, urls, ingestLimit }));
-    api.use(eventsRouter({ db }));
+    api.use(eventsRouter({ db, photoUrl }));
     api.use(reportsRouter({ db, storage }));
     api.use(liveRouter({ db, urls }));
     api.use(
@@ -284,6 +324,7 @@ export function createApp({
     next(new HttpError('not_found', 'No such API endpoint'));
   });
 
+  if (photos?.servedHere) app.use(photoFilesRouter(photos));
   if (db) app.use(oldLinks(db, urls));
   mountWebApp(app, webDist);
 
@@ -355,15 +396,18 @@ function mountWebApp(app, webDist) {
 }
 
 /**
- * @param {import('express').Request} _req
+ * @param {import('express').Request} req
  * @param {import('express').Response} res
  * @param {import('express').NextFunction} next
  */
-function securityHeaders(_req, res, next) {
+function securityHeaders(req, res, next) {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
+  res.setHeader(
+    'Content-Security-Policy',
+    withPhotoHost(CONTENT_SECURITY_POLICY, req.app.locals.photoOrigin),
+  );
   next();
 }
 
@@ -376,7 +420,10 @@ function securityHeaders(_req, res, next) {
 function embedHeaders(req, res, next) {
   if (req.tenant?.kind === 'club' && EMBED_PATH.test(req.path)) {
     res.removeHeader('X-Frame-Options');
-    res.setHeader('Content-Security-Policy', EMBED_CONTENT_SECURITY_POLICY);
+    res.setHeader(
+      'Content-Security-Policy',
+      withPhotoHost(EMBED_CONTENT_SECURITY_POLICY, req.app.locals.photoOrigin),
+    );
   }
   next();
 }

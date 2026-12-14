@@ -213,12 +213,16 @@ export function eventsRepo(db) {
     /**
      * Count one more update of the event.
      * @param {number} id
+     * @param {{ resultsChanged?: boolean }} [options] False when only its photos changed (L19):
+     *   "updated" times stay those of the last results change.
      * @returns {number} The new update number.
      */
-    bumpSeq(id) {
-      const row = db
-        .prepare('UPDATE events SET seq = seq + 1, updated_at = ? WHERE id = ? RETURNING seq')
-        .get(db.clock(), id);
+    bumpSeq(id, { resultsChanged = true } = {}) {
+      const row = resultsChanged
+        ? db
+            .prepare('UPDATE events SET seq = seq + 1, updated_at = ? WHERE id = ? RETURNING seq')
+            .get(db.clock(), id)
+        : db.prepare('UPDATE events SET seq = seq + 1 WHERE id = ? RETURNING seq').get(id);
       return Number(row?.seq ?? 0);
     },
 

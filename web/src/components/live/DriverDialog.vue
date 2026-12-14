@@ -23,8 +23,13 @@ const props = defineProps({
   /** Notifications for followed drivers (A1); null hides the Notify me button. */
   /** @type {import('vue').PropType<ReturnType<typeof import('../../composables/usePushFollows.js').usePushFollows> | null>} */
   push: { type: Object, default: null },
+  /** The entry's car photo from RM (L19), if any. */
+  /** @type {import('vue').PropType<import('../../api/events.js').EventPhoto | null>} */
+  carPhoto: { type: Object, default: null },
+  /** How many of the event's photos this car is in. */
+  photoCount: { type: Number, default: 0 },
 });
-const emit = defineEmits(['close', 'toggle-watch', 'scroll-to']);
+const emit = defineEmits(['close', 'toggle-watch', 'scroll-to', 'photos']);
 
 /** @type {import('vue').Ref<HTMLDialogElement | null>} */
 const dialog = ref(null);
@@ -43,6 +48,13 @@ watch(
   <dialog ref="dialog" class="driver-dialog card" aria-labelledby="driver-name" @close="emit('close')">
     <template v-if="driver">
       <header class="stack">
+        <img
+          v-if="carPhoto"
+          class="car-photo"
+          :src="carPhoto.thumbUrl"
+          :alt="`Car #${driver.carNumber}`"
+          data-testid="driver-car-photo"
+        />
         <h2 id="driver-name">{{ driverName(driver) }}</h2>
         <p class="muted">
           #{{ driver.carNumber }} · {{ driver.className }}<template v-if="carText(driver)"> · {{ carText(driver) }}</template>
@@ -79,6 +91,15 @@ watch(
           {{ watched ? 'Remove from watch list' : 'Add to watch list' }}
         </button>
         <button class="btn" type="button" @click="emit('scroll-to', driver.id)">Show in standings</button>
+        <button
+          v-if="photoCount"
+          class="btn"
+          type="button"
+          data-testid="driver-photos"
+          @click="emit('photos', driver.id)"
+        >
+          Photos of this car ({{ photoCount }})
+        </button>
         <button class="btn btn-primary" type="button" @click="dialog?.close()">Close</button>
       </div>
     </template>
@@ -107,5 +128,11 @@ watch(
 }
 .improved {
   background: var(--color-accent-soft);
+}
+.car-photo {
+  width: 100%;
+  max-width: 16rem;
+  height: auto;
+  border-radius: var(--radius-1);
 }
 </style>

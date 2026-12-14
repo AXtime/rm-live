@@ -10,6 +10,7 @@ What the live results pages (L5) and anyone else read from a club's address, `<s
   - `participants` and `runs` carry RM's row id as `id`, and runs point to their driver with `participantId`.
   - `stats` is RM's eight categories, or null.
   - `seq` is the event's update number (see below).
+- `GET /api/v1/events/<pathId>/photos` returns the event's public photos (L19), newest first: `{ items: [{ id, kind, url, thumbUrl, width, height, caption, credit, takenAt, participantIds }] }`. `kind` is `event` or `vehicle` (a car's photo from check-in or tech). `url` (display copy, up to 2048 px) and `thumbUrl` (480 px) are absolute. `participantIds` are the tagged drivers' row ids. The list is empty when the club sends no photos, or when this server takes none.
 - `GET /api/v1/source` (any host) returns `{ url, version }`, which is where the running version's source is published.
 
 ## Live updates (socket.io 4, path `/socket.io`)
@@ -21,12 +22,13 @@ Connect on the club's own address; any other host is refused with `not_found`. S
   - `too_many_events` (3 events at once per connection)
   - `too_many_requests` (30 joins a minute)
 - **Leave an event:** `emit('leave', pathId)`.
-- **Updates:** `on('update', u)` delivers `{ pathId, seq, full, removed, event, rows }`.
+- **Updates:** `on('update', u)` delivers `{ pathId, seq, full, removed, event, rows, photos }`.
   - `seq` goes up by one for each upload from RM that changed the event.
   - `full: true` means RM sent the event whole: load it again over HTTP.
   - `removed: true` means RM took the event down.
   - `event` holds new event fields when they changed, or null.
   - `rows` is `[{ kind: 'participant' | 'run' | 'stats', id, data }]`, with `data` null when the row was removed. Only the latest change to each row is included.
+  - `photos: true` means the event's photos changed (added, removed, retagged, or a file arrived): load them again over HTTP. It is false or missing otherwise; after an update with `full: true`, load the photos again too.
 
 **How a page stays correct:**
 1. Load the event over HTTP, which gives `seq`, and join. The join's answer also has `seq`: the event's update number when you joined. If it is higher than the snapshot's, an update was sent before you joined and won't be sent again, so load the event again.

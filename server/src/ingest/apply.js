@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
+import { photosRepo } from '../db/repos/photos.js';
 
 // Applying what RM sends, by the rules in conversion/sync-protocol.md:
 // - Change ids only compare within one epoch (one RM install, until it restores a backup).
@@ -13,6 +14,8 @@ import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
 // - A delta at or below the last whole send's id is ignored, even for a row the server never saw.
 // - A delta for an event whose club asked for a resync (L8) is ignored and answered with resync.
 // - Removing the event keeps a watermark (removed_at); changes at or below it are ignored.
+// - Photos (L18) follow the same marks in their own table; a whole send holds the event's
+//   published photos. Viewers aren't told about photos yet (the gallery comes in L19).
 
 /**
  * What happened to one event of a request.
@@ -38,6 +41,8 @@ import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
  * @property {Record<string, unknown> | null} event New event fields, when they changed.
  * @property {{ kind: 'participant' | 'run' | 'stats', id: number, data: Record<string, unknown> | null }[]} rows
  *   Changed rows; `data` null when removed.
+ * @property {boolean} [photos] The event's photos changed: a page showing them loads them again
+ *   (L19).
  */
 
 /**
@@ -50,6 +55,7 @@ import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
 export function applyIngest(db, clubId, body) {
   const events = eventsRepo(db);
   const rows = eventRowsRepo(db);
+  const photos = photosRepo(db);
   /** @type {EventOutcome[]} */
   const outcomes = [];
 
@@ -69,6 +75,7 @@ export function applyIngest(db, clubId, body) {
         });
       } else if (event.epoch !== body.epoch) {
         events.restart(event.id, body.epoch);
+        photos.clear(event.id);
       } else if (
         snapshotId < event.maxMark ||
         (snapshotId === events.snapshotMark(event.id) && !event.resyncRequested)
@@ -88,6 +95,7 @@ export function applyIngest(db, clubId, body) {
         continue;
       }
       rows.removeAll(event.id, snapshotId);
+      photos.removeAll(event.id, snapshotId);
       events.setSnapshotMark(event.id, snapshotId);
       events.setResync(event.id, false);
       for (const change of sent.changes) applyChange(change, event.id, true);
@@ -129,6 +137,7 @@ export function applyIngest(db, clubId, body) {
     /** @type {Record<string, unknown> | null} */
     let eventFields = null;
     let removedNow = false;
+    let photosChanged = false;
     // A whole send covers every row, even ones it didn't hold: older changes are ignored.
     const snapshotMark = events.snapshotMark(current.id);
     for (const change of changes) {
@@ -140,6 +149,8 @@ export function applyIngest(db, clubId, body) {
       if (change.kind === 'event') {
         removedNow = change.deleted;
         eventFields = change.deleted ? null : change.data;
+      } else if (change.kind === 'photo') {
+        photosChanged = true;
       } else {
         const id = change.kind === 'stats' ? 0 : change.rowId;
         // Only the latest change to a row matters to viewers: it moves to the end.
@@ -151,8 +162,9 @@ export function applyIngest(db, clubId, body) {
     if (removedNow) events.setResync(current.id, false);
     const highest = Math.max(0, ...changes.map((c) => c.id));
     events.raiseMaxMark(current.id, highest);
-    const touched = changed.size > 0 || eventFields !== null || removedNow;
-    const seq = touched ? events.bumpSeq(current.id) : current.seq;
+    const resultsChanged = changed.size > 0 || eventFields !== null || removedNow;
+    const touched = resultsChanged || photosChanged;
+    const seq = touched ? events.bumpSeq(current.id, { resultsChanged }) : current.seq;
     outcomes.push({
       liveId: sent.liveId,
       pathId: current.pathId,
@@ -168,6 +180,7 @@ export function applyIngest(db, clubId, body) {
             removed: removedNow,
             event: eventFields,
             rows: [...changed.values()],
+            photos: photosChanged,
           }
         : null,
     });
@@ -195,6 +208,23 @@ export function applyIngest(db, clubId, body) {
         change.id,
       );
       events.setRemoved(eventId, null, change.id);
+      return true;
+    }
+    if (change.kind === 'photo') {
+      if (!snapshot) {
+        const mark = photos.mark(eventId, change.rowId);
+        if (mark != null && change.id <= mark) return false;
+      }
+      photos.put(
+        eventId,
+        change.rowId,
+        change.id,
+        change.deleted
+          ? null
+          : /** @type {import('../db/repos/photos.js').PhotoData} */ (
+              /** @type {unknown} */ (change.data)
+            ),
+      );
       return true;
     }
     // Stats are one object per event, so their row id is always 0.

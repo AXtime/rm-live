@@ -5,8 +5,9 @@ const RANK = { member: 0, manager: 1, admin: 2 };
 /**
  * Fold one club into another (site admin, L9): for a club that was registered twice. Run it
  * inside a transaction. Where both clubs have the same thing (an event at the same address, a
- * report for the same RM event, a backup with the same file name) the club kept wins and the
- * other's copy is dropped. People keep the higher of their two roles. Keys move only where the
+ * report for the same RM event, a backup with the same file name, a photo file with the same
+ * fingerprint) the club kept wins and the other's copy is dropped. Photos hidden on live by
+ * either club stay hidden. People keep the higher of their two roles. Keys move only where the
  * club kept has no live key of that kind. The club merged away is then deleted and its address
  * reserved, so nobody registers it again by mistake.
  *
@@ -42,6 +43,11 @@ export function mergeClubs(db, fromId, intoId) {
     ).run(intoId, m.userId, m.role, now, now);
   }
 
+  const move = (/** @type {string} */ table) =>
+    Number(
+      db.prepare(`UPDATE ${table} SET club_id = ? WHERE club_id = ?`).run(intoId, fromId).changes,
+    );
+
   // Duplicates: the club kept wins.
   const dupEvents = `FROM events f WHERE f.club_id = ? AND EXISTS (SELECT 1 FROM events i
     WHERE i.club_id = ${Number(intoId)} AND (i.path_id = f.path_id OR i.live_id = f.live_id))`;
@@ -49,10 +55,22 @@ export function mergeClubs(db, fromId, intoId) {
     WHERE i.club_id = ${Number(intoId)} AND i.rm_event_id = f.rm_event_id)`;
   const dupBackups = `FROM backups f WHERE f.club_id = ? AND EXISTS (SELECT 1 FROM backups i
     WHERE i.club_id = ${Number(intoId)} AND i.file_name = f.file_name)`;
+  // Photo files (L18) both clubs hold: the club kept keeps its copy.
+  const dupBlobs = `FROM photo_blobs f WHERE f.club_id = ? AND EXISTS (SELECT 1 FROM photo_blobs i
+    WHERE i.club_id = ${Number(intoId)} AND i.sha256 = f.sha256)`;
   const dropFiles = [
     ...db.prepare(`SELECT storage_key ${dupReports}`).all(fromId),
     ...db.prepare(`SELECT storage_key ${dupBackups}`).all(fromId),
+    ...db.prepare(`SELECT storage_key ${dupBlobs}`).all(fromId),
   ].map((r) => String(r.storage_key));
+  db.prepare(
+    `DELETE FROM photo_blobs WHERE club_id = ? AND sha256 IN
+       (SELECT sha256 FROM photo_blobs WHERE club_id = ?)`,
+  ).run(fromId, intoId);
+  move('photo_blobs');
+  db.prepare(
+    'INSERT OR IGNORE INTO photo_hides SELECT ?, sha256, hidden_at FROM photo_hides WHERE club_id = ?',
+  ).run(intoId, fromId);
   const dropped =
     count(`SELECT COUNT(*) AS n ${dupEvents}`) +
     count(`SELECT COUNT(*) AS n ${dupReports}`) +
@@ -61,10 +79,6 @@ export function mergeClubs(db, fromId, intoId) {
   db.prepare(`DELETE FROM reports WHERE id IN (SELECT f.id ${dupReports})`).run(fromId);
   db.prepare(`DELETE FROM backups WHERE id IN (SELECT f.id ${dupBackups})`).run(fromId);
 
-  const move = (/** @type {string} */ table) =>
-    Number(
-      db.prepare(`UPDATE ${table} SET club_id = ? WHERE club_id = ?`).run(intoId, fromId).changes,
-    );
   const events = move('events');
   const reports = move('reports');
   const backups = move('backups');
@@ -119,8 +133,8 @@ export function mergeClubs(db, fromId, intoId) {
 }
 
 /**
- * The storage keys of every file a club has (reports and backups), so they can be removed when
- * the club is deleted.
+ * The storage keys of every file a club has (reports, backups and photo files, whose `p/…` keys
+ * are in the photo storage), so they can be removed when the club is deleted.
  * @param {import('../sqlite.js').Db} db
  * @param {number} clubId
  * @returns {string[]}
@@ -131,6 +145,8 @@ export function clubFiles(db, clubId) {
     ...db.prepare('SELECT storage_key FROM backups WHERE club_id = ?').all(clubId),
     // Old backups it claimed whose file name it already had: they are on no backup row.
     ...db.prepare('SELECT storage_key FROM old_backups WHERE claimed_club_id = ?').all(clubId),
+    // Photo files (L18), in the photo bucket (their keys start with `p/`).
+    ...db.prepare('SELECT storage_key FROM photo_blobs WHERE club_id = ?').all(clubId),
   ].map((r) => String(r.storage_key));
   return [...new Set(keys)];
 }

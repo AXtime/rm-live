@@ -18,7 +18,7 @@ import { everyDayAt, runNightly } from './ops/nightly.js';
 import { loadVapidKeys } from './push/vapid.js';
 import { createWebPushSender } from './push/webPush.js';
 import { attachSockets } from './realtime/sockets.js';
-import { createStorage } from './storage/storage.js';
+import { createPhotoStorage, createStorage } from './storage/storage.js';
 import { VERSION } from './version.js';
 
 /**
@@ -105,6 +105,8 @@ export async function startServer({
       log,
     });
   const storage = createStorage(config);
+  const photos = createPhotoStorage(config);
+  if (!photos) log.warn('Photos are off: set RMLIVE_PHOTOS_BUCKET and RMLIVE_PHOTOS_URL');
   const backupKey = loadBackupKey(config);
   const vapidKeys = pushSender ? null : loadVapidKeys(config);
   if (!pushSender && !vapidKeys) {
@@ -136,6 +138,8 @@ export async function startServer({
     contactEmail: config.contactEmail,
     storage,
     backupKey,
+    photos,
+    photoQuotaBytes: config.photoQuotaGb * 2 ** 30,
     pushSender: sender,
   });
   const server = http.createServer(app);
@@ -166,6 +170,7 @@ export async function startServer({
           runNightly({
             db: openDb,
             storage,
+            photoFiles: photos?.files ?? null,
             key: backupKey,
             dataDir: config.dataDir,
             mailer: appMailer,
