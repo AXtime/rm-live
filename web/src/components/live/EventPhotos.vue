@@ -2,7 +2,7 @@
 <!-- An event's Photos tab (L19): the photos RM sent, newest first, filtered by car, opening large
      in the viewer. -->
 <script setup>
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { carsWithPhotos, photosOfCar } from '../../domain/photos.js';
 import PhotoViewer from './PhotoViewer.vue';
 
@@ -11,6 +11,8 @@ const props = defineProps({
   photos: { type: Array, required: true },
   /** @type {import('vue').PropType<import('../../domain/results.js').Participant[]>} */
   participants: { type: Array, required: true },
+  /** The event's address, for reports. */
+  pathId: { type: String, required: true },
 });
 /** The car filter, by entry id ('' for every photo); the driver dialog sets it. */
 const car = defineModel('car', { type: [Number, String], default: '' });
@@ -25,8 +27,8 @@ const byId = computed(
 const shown = computed(() =>
   car.value === '' ? props.photos : photosOfCar(props.photos, Number(car.value)),
 );
-/** @type {import('vue').Ref<number | null>} */
-const openId = ref(null);
+/** The photo open in the viewer, by id (a link from the club home sets it). */
+const openId = defineModel('openId', { type: [Number, null], default: null });
 </script>
 
 <template>
@@ -51,7 +53,7 @@ const openId = ref(null);
         </button>
       </li>
     </ul>
-    <PhotoViewer v-model:open-id="openId" :photos="shown" :cars="byId" />
+    <PhotoViewer v-model:open-id="openId" :photos="shown" :cars="byId" :path-id="pathId" />
   </section>
 </template>
 

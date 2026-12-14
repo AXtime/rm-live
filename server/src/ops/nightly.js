@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
+import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
+import { photosRepo, UNUSED_FILE_GRACE_MS } from '../db/repos/photos.js';
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
 import { removePendingFiles } from '../storage/removals.js';
@@ -48,8 +50,18 @@ export async function runNightly({
     log.error('Nightly database copy failed', { err });
     problems.push(`The nightly database copy failed: ${err instanceof Error ? err.message : err}`);
   }
+  if (photoFiles) {
+    try {
+      // Photo files no photo uses any more (L20): RM removed the photo, or sent a file whose
+      // record never came. Queued here, removed just below.
+      const dropped = dropUnusedPhotoFiles(db, clock);
+      if (dropped) log.info('Unused photo files dropped', { files: dropped });
+    } catch (err) {
+      log.error('Dropping unused photo files failed', { err });
+    }
+  }
   try {
-    // Files a club deletion or merge couldn't remove at the time (L9).
+    // Files a club deletion or merge couldn't remove at the time (L9), and the photo files above.
     const { failed } = await removePendingFiles({ db, storage, photoFiles, log });
     if (failed) problems.push(`${failed} files could not be removed from file storage.`);
   } catch (err) {
@@ -78,6 +90,26 @@ export async function runNightly({
     });
   }
   return problems;
+}
+
+/**
+ * Drop the photo files no photo record uses, sent more than a week ago, and queue them for
+ * removal (L20).
+ * @param {import('../db/sqlite.js').Db} db
+ * @param {() => number} clock
+ * @returns {number} How many.
+ */
+export function dropUnusedPhotoFiles(db, clock) {
+  let total = 0;
+  for (;;) {
+    const keys = db.transaction(() => {
+      const dropped = photosRepo(db).dropUnused(clock() - UNUSED_FILE_GRACE_MS, 500);
+      fileRemovalsRepo(db).add(dropped);
+      return dropped;
+    });
+    total += keys.length;
+    if (keys.length < 500) return total;
+  }
 }
 
 /**

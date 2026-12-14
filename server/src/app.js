@@ -16,6 +16,7 @@ import { ingestBodyParser, ingestRouter } from './api/ingest.js';
 import { linkRouter } from './api/link.js';
 import { liveRouter } from './api/live.js';
 import { oldLinks, oldSiteRouter } from './api/oldSite.js';
+import { photoAdminRouter } from './api/photoAdmin.js';
 import { photoFilesRouter, photosRouter } from './api/photos.js';
 import { pushRouter } from './api/push.js';
 import { reportsRouter } from './api/reports.js';
@@ -237,6 +238,19 @@ export function createApp({
       }),
     );
     api.use(clubAdminRouter({ db, storage, hub, mailer, urls, directory: clubDirectory, log }));
+    api.use(
+      photoAdminRouter({
+        db,
+        hub,
+        mailer,
+        urls,
+        log,
+        photoUrl,
+        photoFiles: photos?.files ?? null,
+        quotaBytes: photoQuotaBytes,
+        reportLimit: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),
+      }),
+    );
     api.use(
       oldSiteRouter({
         db,

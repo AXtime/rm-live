@@ -4,6 +4,7 @@
 <script setup>
 import ClubEvents from '../components/ClubEvents.vue';
 import PlatformHome from '../components/PlatformHome.vue';
+import RecentPhotos from '../components/RecentPhotos.vue';
 import { useSiteStore } from '../stores/site.js';
 
 const site = useSiteStore();
@@ -13,6 +14,7 @@ const site = useSiteStore();
   <section class="stack" data-testid="home">
     <template v-if="site.kind === 'club' && site.club">
       <h1>{{ site.club.name }}</h1>
+      <RecentPhotos />
       <ClubEvents />
     </template>
     <template v-else-if="site.kind === 'no-club'">

@@ -174,3 +174,24 @@ export function clubStatusChanged({ clubName, what }) {
     text: `Hi,\n\n${what}.\n\nIf you have questions, reply to this email.${SIGN_OFF}`,
   };
 }
+
+/** What a viewer chose when reporting a photo (L20). */
+export const PHOTO_REPORT_REASONS = {
+  me: "I'm in it and want it taken down",
+  inappropriate: "It shouldn't be shown",
+  other: 'Something else',
+};
+
+/**
+ * Sent to a club's Admins when a viewer reports one of its photos (L20), once while the photo
+ * has reports waiting.
+ * @param {{ clubName: string, eventName: string, reason: keyof typeof PHOTO_REPORT_REASONS, note: string, link: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function photoReported({ clubName, eventName, reason, note, link }) {
+  const said = note ? `\n  They wrote: "${note}"` : '';
+  return {
+    subject: `${clubName}: a photo was reported`,
+    text: `Hi,\n\nSomeone reported a photo of ${eventName} on RM Live:\n\n  ${PHOTO_REPORT_REASONS[reason]}${said}\n\nThe photo still shows until an Admin or Manager hides it. Look at it on the club admin page: ${link}${SIGN_OFF}`,
+  };
+}

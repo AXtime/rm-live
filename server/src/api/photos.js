@@ -105,8 +105,9 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit, hub }) {
         status: 415,
       });
     }
-    if (repo.blob(club.id, sha256)) {
-      // Sent before: retries are safe and cost nothing.
+    if (repo.blob(club.id, sha256) || repo.deletedFile(club.id, sha256)) {
+      // Sent before: retries are safe and cost nothing. A file of a photo the club deleted on
+      // live (L20) is taken as sent, and not kept.
       req.resume();
       res.status(200).json({ ok: true, sha256 });
       return;

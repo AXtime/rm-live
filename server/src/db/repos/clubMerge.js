@@ -69,7 +69,8 @@ export function mergeClubs(db, fromId, intoId) {
   ).run(fromId, intoId);
   move('photo_blobs');
   db.prepare(
-    'INSERT OR IGNORE INTO photo_hides SELECT ?, sha256, hidden_at FROM photo_hides WHERE club_id = ?',
+    `INSERT OR IGNORE INTO photo_hides (club_id, sha256, hidden_at, files_removed)
+     SELECT ?, sha256, hidden_at, files_removed FROM photo_hides WHERE club_id = ?`,
   ).run(intoId, fromId);
   const dropped =
     count(`SELECT COUNT(*) AS n ${dupEvents}`) +
@@ -80,6 +81,8 @@ export function mergeClubs(db, fromId, intoId) {
   db.prepare(`DELETE FROM backups WHERE id IN (SELECT f.id ${dupBackups})`).run(fromId);
 
   const events = move('events');
+  // Photo reports (L20) follow their events; those of events dropped above went with them.
+  move('photo_reports');
   const reports = move('reports');
   const backups = move('backups');
 

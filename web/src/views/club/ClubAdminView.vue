@@ -21,6 +21,7 @@ import ClubBackups from '../../components/ClubBackups.vue';
 import ClubComputers from '../../components/ClubComputers.vue';
 import ClubDetails from '../../components/ClubDetails.vue';
 import ClubEventsAdmin from '../../components/ClubEventsAdmin.vue';
+import ClubPhotosAdmin from '../../components/ClubPhotosAdmin.vue';
 import ClubReportsAdmin from '../../components/ClubReportsAdmin.vue';
 import FormField from '../../components/FormField.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
@@ -46,6 +47,11 @@ const ACTIONS = {
   'event.resync': 'asked RM to resend the event',
   'event.deleted': 'deleted the event',
   'report.deleted': 'deleted the posted results for',
+  'photo.hidden': 'hid a photo',
+  'photo.shown': 'showed a photo again',
+  'photo.deleted': 'deleted a photo',
+  'photo.report_dismissed': 'kept a reported photo',
+  'event.photos_deleted': 'deleted the photos of',
   'backup.claimed': 'brought over the backups from the old site',
   'backup.assigned': 'gave the club backups from the old site',
   'club.claimed': 'claimed the club from the old site',
@@ -300,6 +306,7 @@ function describe(e) {
 
         <ClubEventsAdmin class="panel-wide" :is-admin="isAdmin" />
         <ClubReportsAdmin />
+        <ClubPhotosAdmin class="panel-wide" :is-admin="isAdmin" />
 
         <RmSetup :club-address="clubAddress" />
 

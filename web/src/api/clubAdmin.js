@@ -67,3 +67,62 @@ export const fetchOldResults = () => get('/club/old-results');
 
 /** @param {boolean} shown @returns {Promise<OldResults>} */
 export const setOldResultsShown = (shown) => patch('/club/old-results', { shown });
+
+/**
+ * @typedef {object} PhotoEvent An event with photos, for the Photos card (L20).
+ * @property {string} pathId
+ * @property {string} name
+ * @property {string} date
+ * @property {number} photos
+ * @property {number} hidden
+ */
+
+/**
+ * @typedef {object} PhotoReport A viewer's report waiting for an Admin or Manager.
+ * @property {number} id
+ * @property {string} pathId
+ * @property {string} eventName
+ * @property {string} eventDate
+ * @property {number} photoId
+ * @property {string} sha256
+ * @property {'me' | 'inappropriate' | 'other'} reason
+ * @property {string} note
+ * @property {number} createdAt
+ * @property {string | null} thumbUrl
+ */
+
+/**
+ * @typedef {object} AdminPhoto One photo of an event, hidden or not.
+ * @property {number} id
+ * @property {string} sha256
+ * @property {'event' | 'vehicle'} kind
+ * @property {string | null} url
+ * @property {string | null} thumbUrl
+ * @property {string} caption
+ * @property {string} credit
+ * @property {boolean} hidden
+ * @property {number} reports
+ */
+
+/**
+ * @returns {Promise<{ enabled: boolean, usage: { bytes: number, quotaBytes: number },
+ *   events: PhotoEvent[], reports: PhotoReport[] }>}
+ */
+export const fetchPhotoAdmin = () => get('/club/photos');
+
+/** @param {string} pathId @returns {Promise<{ photos: AdminPhoto[] }>} */
+export const fetchEventPhotosAdmin = (pathId) =>
+  get(`/club/photos/events/${encodeURIComponent(pathId)}`);
+
+/** @param {string} sha256 @param {boolean} hidden */
+export const setPhotoHidden = (sha256, hidden) => patch(`/club/photos/${sha256}`, { hidden });
+
+/** @param {string} sha256 */
+export const deletePhoto = (sha256) => del(`/club/photos/${sha256}`);
+
+/** @param {string} pathId @returns {Promise<{ ok: true, deleted: number }>} */
+export const deleteEventPhotos = (pathId) =>
+  del(`/club/events/${encodeURIComponent(pathId)}/photos`);
+
+/** @param {number} id */
+export const dismissPhotoReport = (id) => post(`/club/photo-reports/${id}/dismiss`);

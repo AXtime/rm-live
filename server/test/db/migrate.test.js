@@ -54,6 +54,7 @@ test('the real migrations apply to an empty database, once', (t) => {
     'old_backups',
     'photo_blobs',
     'photo_hides',
+    'photo_reports',
     'push_devices',
     'push_follows',
     'push_runs',

@@ -11,6 +11,8 @@ What the live results pages (L5) and anyone else read from a club's address, `<s
   - `stats` is RM's eight categories, or null.
   - `seq` is the event's update number (see below).
 - `GET /api/v1/events/<pathId>/photos` returns the event's public photos (L19), newest first: `{ items: [{ id, kind, url, thumbUrl, width, height, caption, credit, takenAt, participantIds }] }`. `kind` is `event` or `vehicle` (a car's photo from check-in or tech). `url` (display copy, up to 2048 px) and `thumbUrl` (480 px) are absolute. `participantIds` are the tagged drivers' row ids. The list is empty when the club sends no photos, or when this server takes none.
+- `GET /api/v1/photos/recent?limit=12` returns the club's newest photos across the events its pages show (L20): `{ items: [{ id, pathId, eventName, thumbUrl, width, height, caption }] }`. `limit` is 1 to 24.
+- `POST /api/v1/events/<pathId>/photos/<id>/report` with `{ reason, note }` reports a photo to the club's Admins (L20). `reason` is `me`, `inappropriate` or `other`; `note` is optional, up to 500 characters. Answers `201`, `404` for an unknown photo, and `429` with `Retry-After` past 10 reports an hour from one address. Nothing about the person reporting is kept.
 - `GET /api/v1/source` (any host) returns `{ url, version }`, which is where the running version's source is published.
 
 ## Live updates (socket.io 4, path `/socket.io`)

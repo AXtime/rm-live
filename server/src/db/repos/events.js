@@ -86,8 +86,8 @@ function toPublicEvent(row) {
 
 /** Events the public may see: not removed by RM, not hidden by the club. */
 /** Shown to the public: not taken down or hidden, and not from the old site unless the club
- * chose to show that (L11). */
-const VISIBLE = `removed_at IS NULL AND hidden = 0 AND (imported = 0 OR club_id IN
+ * chose to show that (L11). The photos repo uses it too. */
+export const VISIBLE = `removed_at IS NULL AND hidden = 0 AND (imported = 0 OR club_id IN
   (SELECT id FROM clubs WHERE old_results_shown = 1))`;
 
 /**
