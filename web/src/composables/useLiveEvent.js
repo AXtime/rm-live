@@ -19,6 +19,8 @@ export function useLiveEvent(pathId) {
   const connected = ref(false);
   /** When the results last changed, for "Updated 2 minutes ago". */
   const updatedAt = ref(0);
+  /** Goes up when the event's photos may have changed (L19): a page showing them loads again. */
+  const photosVersion = ref(0);
   /** @type {AbortController | null} */
   let loading = null;
   let stopped = false;
@@ -46,6 +48,7 @@ export function useLiveEvent(pathId) {
       triggerRef(state);
       updatedAt.value = snapshot.event.updatedAt ?? Date.now();
       status.value = 'ready';
+      photosVersion.value += 1;
     } catch (err) {
       if (controller.signal.aborted) return;
       loading = null;
@@ -78,9 +81,11 @@ export function useLiveEvent(pathId) {
   });
   socket.on('update', (/** @type {any} */ update) => {
     if (stopped || update?.pathId !== pathId) return;
+    if (update.photos) photosVersion.value += 1;
     const result = sync.update(update, loading !== null);
     if (result === 'applied') {
-      updatedAt.value = Date.now();
+      // A photos-only update leaves "Updated 2 minutes ago" alone: the results didn't change.
+      if (update.rows?.length || update.event || update.removed) updatedAt.value = Date.now();
       triggerRef(state);
     } else if (result === 'reload') {
       load();
@@ -109,6 +114,7 @@ export function useLiveEvent(pathId) {
     participants,
     runs,
     stats,
+    photosVersion,
     reload: () => {
       status.value = 'loading';
       return load();

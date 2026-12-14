@@ -5,14 +5,17 @@
 import { Search, Wifi, WifiOff } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import DriverDialog from '../../components/live/DriverDialog.vue';
+import EventPhotos from '../../components/live/EventPhotos.vue';
 import RunTicker from '../../components/live/RunTicker.vue';
 import StandingsList from '../../components/live/StandingsList.vue';
 import TopTimes from '../../components/live/TopTimes.vue';
 import WatchList from '../../components/live/WatchList.vue';
+import { useEventPhotos } from '../../composables/useEventPhotos.js';
 import { useLiveEvent } from '../../composables/useLiveEvent.js';
 import { useMediaQuery } from '../../composables/useMediaQuery.js';
 import { usePushFollows } from '../../composables/usePushFollows.js';
 import { useWatchList } from '../../composables/useWatchList.js';
+import { carPhotoOf, photosOfCar } from '../../domain/photos.js';
 import {
   classGroups,
   driverName,
@@ -29,6 +32,23 @@ const props = defineProps({
 const site = useSiteStore();
 const pathId = props.pathId;
 const live = useLiveEvent(pathId);
+const photos = useEventPhotos(pathId, live.photosVersion);
+/** Results or Photos (L19); the Photos tab shows once the event has photos. */
+/** @type {import('vue').Ref<'results' | 'photos'>} */
+const page = ref('results');
+/** The Photos tab's car filter (an entry id, or '' for every photo). */
+/** @type {import('vue').Ref<number | ''>} */
+const photoCar = ref('');
+// The Photos tab goes away when the event has no photos left: back to the results, so it never
+// comes back on its own later.
+watch(
+  () => photos.items.value.length,
+  (count) => {
+    if (count) return;
+    page.value = 'results';
+    photoCar.value = '';
+  },
+);
 const watchList = useWatchList(`${site.club?.slug ?? ''}:${pathId}`);
 const push = usePushFollows(pathId);
 /** A laptop or landscape tablet: the watch list and top times go beside the standings. */
@@ -121,8 +141,16 @@ function open(id) {
   search.value = '';
 }
 
+/** "Photos of this car" in the driver dialog. @param {number} id */
+function showPhotos(id) {
+  selectedId.value = null;
+  photoCar.value = id;
+  page.value = 'photos';
+}
+
 /** @param {number} id */
 function scrollTo(id) {
+  page.value = 'results';
   selectedId.value = null;
   if (view.value === 'class' && group.value !== 'ALL') group.value = 'ALL';
   // FUN drivers have no PAX place, so they're only in Overall and Class.
@@ -163,7 +191,38 @@ function scrollTo(id) {
 
       <RunTicker :runs="live.runs.value" :drivers="drivers" @select="open" />
 
-      <div class="live-body" :class="{ 'with-side': side }">
+      <div v-if="photos.items.value.length" class="page-tabs" role="tablist" aria-label="Show">
+        <button
+          class="btn"
+          :class="{ 'btn-primary': page === 'results' }"
+          type="button"
+          role="tab"
+          :aria-selected="page === 'results'"
+          @click="page = 'results'"
+        >
+          Results
+        </button>
+        <button
+          class="btn"
+          :class="{ 'btn-primary': page === 'photos' }"
+          type="button"
+          role="tab"
+          :aria-selected="page === 'photos'"
+          data-testid="photos-tab"
+          @click="page = 'photos'"
+        >
+          Photos ({{ photos.items.value.length }})
+        </button>
+      </div>
+
+      <EventPhotos
+        v-if="page === 'photos' && photos.items.value.length"
+        v-model:car="photoCar"
+        :photos="photos.items.value"
+        :participants="live.participants.value"
+      />
+
+      <div v-else class="live-body" :class="{ 'with-side': side }">
         <div class="live-main stack">
 
           <div class="live-search">
@@ -242,9 +301,12 @@ function scrollTo(id) {
       :runs="live.runs.value"
       :watched="selected ? watchList.ids.value.has(selected.id) : false"
       :push="push"
+      :car-photo="selected ? carPhotoOf(photos.items.value, selected.id) : null"
+      :photo-count="selected ? photosOfCar(photos.items.value, selected.id).length : 0"
       @close="selectedId = null"
       @toggle-watch="watchList.toggle"
       @scroll-to="scrollTo"
+      @photos="showPhotos"
     />
   </section>
 </template>
@@ -300,6 +362,7 @@ function scrollTo(id) {
   margin: 0;
   padding: var(--space-2);
 }
+.page-tabs,
 .view-tabs,
 .class-tabs {
   display: flex;

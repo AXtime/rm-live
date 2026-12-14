@@ -178,6 +178,28 @@ export function photosRepo(db) {
     },
 
     /**
+     * The club's events with a photo that this file, just stored, lets show: its record uses the
+     * file, both its files are here now, and the club hasn't hidden it.
+     * @param {number} clubId
+     * @param {string} sha256
+     * @returns {{ eventId: number, pathId: string }[]}
+     */
+    eventsShowing(clubId, sha256) {
+      return db
+        .prepare(
+          `SELECT DISTINCT e.id, e.path_id FROM event_photos p
+           JOIN events e ON e.id = p.event_id AND e.club_id = ? AND e.removed_at IS NULL
+           JOIN photo_blobs d ON d.club_id = e.club_id AND d.sha256 = p.sha256
+           JOIN photo_blobs t ON t.club_id = e.club_id AND t.sha256 = p.thumb_sha256
+           WHERE p.data IS NOT NULL AND (p.sha256 = ? OR p.thumb_sha256 = ?)
+             AND NOT EXISTS (SELECT 1 FROM photo_hides h
+                             WHERE h.club_id = e.club_id AND h.sha256 = p.sha256)`,
+        )
+        .all(clubId, sha256, sha256)
+        .map((row) => ({ eventId: Number(row.id), pathId: String(row.path_id) }));
+    },
+
+    /**
      * Hide a photo on live, by its display copy, whatever RM sends later (L20).
      * @param {number} clubId
      * @param {string} sha256

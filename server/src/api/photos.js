@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import express from 'express';
 import * as v from 'valibot';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
+import { eventsRepo } from '../db/repos/events.js';
 import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
 import { photosRepo } from '../db/repos/photos.js';
 import { HttpError } from './errors.js';
@@ -66,9 +67,11 @@ function looksLikeJpeg(data) {
  * @param {import('../storage/storage.js').PhotoStorage} deps.photos
  * @param {number} deps.quotaBytes Most photo bytes one club may keep.
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.ingestLimit
+ * @param {import('../realtime/hub.js').Hub} [deps.hub] Tells the event pages when a photo
+ *   whose record came first can show (L19).
  * @returns {import('express').Router}
  */
-export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
+export function photosRouter({ db, photos, quotaBytes, ingestLimit, hub }) {
   const router = express.Router();
   const repo = photosRepo(db);
 
@@ -122,6 +125,8 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
     // below fails before it is recorded or removed.
     removals.add([storageKey]);
     await photos.files.put(storageKey, data, { contentType: 'image/jpeg' });
+    /** @type {{ eventId: number, pathId: string, seq: number }[]} */
+    let showable = [];
     /** @type {'added' | 'held' | 'full'} */
     const outcome = db.transaction(() => {
       // Another upload of the same file may have finished meanwhile: that is a success, even
@@ -131,6 +136,13 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
       if (repo.usage(club.id) + data.length > quotaBytes) return 'full';
       repo.addBlob({ clubId: club.id, sha256, sizeName, bytes: data.length, storageKey });
       removals.done(storageKey);
+      // Photos whose records came before their files may show now (L19). Counted in the same
+      // transaction, so a retry that finds the file here never misses telling the viewers.
+      showable = repo.eventsShowing(club.id, sha256).map(({ eventId, pathId }) => ({
+        eventId,
+        pathId,
+        seq: eventsRepo(db).bumpSeq(eventId, { resultsChanged: false }),
+      }));
       return 'added';
     });
     if (outcome !== 'added') {
@@ -140,6 +152,17 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
       );
     }
     if (outcome === 'full') throw full();
+    for (const { eventId, pathId, seq } of showable) {
+      hub?.publish(eventId, {
+        pathId,
+        seq,
+        full: false,
+        removed: false,
+        event: null,
+        rows: [],
+        photos: true,
+      });
+    }
     clubKeysRepo(db).touch(keyId);
     res.status(outcome === 'added' ? 201 : 200).json({ ok: true, sha256 });
   });

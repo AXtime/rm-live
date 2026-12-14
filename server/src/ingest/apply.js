@@ -41,6 +41,8 @@ import { photosRepo } from '../db/repos/photos.js';
  * @property {Record<string, unknown> | null} event New event fields, when they changed.
  * @property {{ kind: 'participant' | 'run' | 'stats', id: number, data: Record<string, unknown> | null }[]} rows
  *   Changed rows; `data` null when removed.
+ * @property {boolean} [photos] The event's photos changed: a page showing them loads them again
+ *   (L19).
  */
 
 /**
@@ -135,6 +137,7 @@ export function applyIngest(db, clubId, body) {
     /** @type {Record<string, unknown> | null} */
     let eventFields = null;
     let removedNow = false;
+    let photosChanged = false;
     // A whole send covers every row, even ones it didn't hold: older changes are ignored.
     const snapshotMark = events.snapshotMark(current.id);
     for (const change of changes) {
@@ -146,7 +149,9 @@ export function applyIngest(db, clubId, body) {
       if (change.kind === 'event') {
         removedNow = change.deleted;
         eventFields = change.deleted ? null : change.data;
-      } else if (change.kind !== 'photo') {
+      } else if (change.kind === 'photo') {
+        photosChanged = true;
+      } else {
         const id = change.kind === 'stats' ? 0 : change.rowId;
         // Only the latest change to a row matters to viewers: it moves to the end.
         const key = `${change.kind}:${id}`;
@@ -157,8 +162,9 @@ export function applyIngest(db, clubId, body) {
     if (removedNow) events.setResync(current.id, false);
     const highest = Math.max(0, ...changes.map((c) => c.id));
     events.raiseMaxMark(current.id, highest);
-    const touched = changed.size > 0 || eventFields !== null || removedNow;
-    const seq = touched ? events.bumpSeq(current.id) : current.seq;
+    const resultsChanged = changed.size > 0 || eventFields !== null || removedNow;
+    const touched = resultsChanged || photosChanged;
+    const seq = touched ? events.bumpSeq(current.id, { resultsChanged }) : current.seq;
     outcomes.push({
       liveId: sent.liveId,
       pathId: current.pathId,
@@ -174,6 +180,7 @@ export function applyIngest(db, clubId, body) {
             removed: removedNow,
             event: eventFields,
             rows: [...changed.values()],
+            photos: photosChanged,
           }
         : null,
     });

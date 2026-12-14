@@ -232,3 +232,81 @@ test('merging clubs keeps their photo files; deleting one lists them for removal
   assert.ok(photosRepo(db).blob(b.club.id, sha(own)), 'the rest moves');
   assert.equal(photosRepo(db).blob(b.club.id, sha(shared))?.storageKey !== aShared, true);
 });
+
+test("an event's photos on its club's address, and viewers told when they change (L19)", async (t) => {
+  const { url, a, b, put, running } = await setup(t);
+  running.app.locals.directory.refresh();
+  const client = rm(url, a.key);
+  const liveId = randomUUID();
+  const display = jpeg('gallery-d');
+  const thumb = jpeg('gallery-t');
+  /** @type {any[]} */
+  const updates = [];
+  const stop = running.app.locals.hub.subscribe(
+    (/** @type {number} */ _eventId, /** @type {any} */ update) => updates.push(update),
+  );
+  t.after(stop);
+  const sent = await client.full(liveId, 5, [
+    {
+      kind: 'photo',
+      rowId: 3,
+      data: {
+        photoKind: 'event',
+        sha256: sha(display),
+        thumbSha256: sha(thumb),
+        width: 2048,
+        height: 1365,
+        caption: 'Start line',
+        credit: 'Sam',
+        participantIds: [4],
+      },
+    },
+  ]);
+  const pathId = new URL(sent.body.events[0].url).pathname.split('/').pop();
+  const list = (/** @type {string} */ host = 'nwr.axti.test') =>
+    call(url, 'GET', `/api/v1/events/${pathId}/photos`, { host });
+  assert.deepEqual((await list()).body, { items: [] }, 'not before its files');
+
+  const updatedAt = async () =>
+    (await call(url, 'GET', `/api/v1/events/${pathId}`, { host: 'nwr.axti.test' })).body.event
+      .updatedAt;
+  const before = await updatedAt();
+  updates.length = 0;
+  await put(a.key, display);
+  assert.equal(updates.length, 0, 'not while its thumbnail is missing');
+  await put(a.key, thumb, 'thumb');
+  // The file that lets the photo show tells the event's viewers to look again.
+  assert.equal(updates.filter((u) => u.photos && u.pathId === pathId).length, 1);
+  assert.equal(await updatedAt(), before, 'the results did not change');
+  const shown = await list();
+  assert.equal(shown.status, 200);
+  const [item] = shown.body.items;
+  assert.equal(item.id, 3);
+  assert.equal(item.kind, 'event');
+  assert.equal(item.caption, 'Start line');
+  assert.equal(item.credit, 'Sam');
+  assert.deepEqual(item.participantIds, [4]);
+  // Disk storage: the platform host serves the files, so the URLs are absolute.
+  assert.match(item.url, /^http:\/\/live\.axti\.test(:\d+)?\/photo-files\/p\/[0-9a-f]{32}\.jpg$/);
+  assert.match(item.thumbUrl, /\/photo-files\/p\//);
+  // The club pages' policy allows images from there.
+  const page = await call(url, 'GET', `/e/${pathId}`, { host: 'nwr.axti.test' });
+  assert.match(
+    String(page.headers['content-security-policy']),
+    /img-src 'self' data: http:\/\/live\.axti\.test/,
+  );
+
+  // Another club's address doesn't have it; nor does an unknown event.
+  assert.equal((await list('oreg.axti.test')).status, 404);
+  assert.equal(
+    (await call(url, 'GET', '/api/v1/events/nope/photos', { host: 'nwr.axti.test' })).status,
+    404,
+  );
+  assert.ok(b);
+
+  // A photo change from RM tells viewers too.
+  updates.length = 0;
+  await client.delta(liveId, [{ id: 6, kind: 'photo', rowId: 3, deleted: true }]);
+  assert.equal(updates.at(-1)?.photos, true);
+  assert.deepEqual((await list()).body.items, []);
+});

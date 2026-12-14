@@ -26,3 +26,27 @@ export const listEvents = (limit = 50) => get(`/events?limit=${limit}`);
  * @returns {Promise<{ event: Record<string, any>, seq: number, participants: any[], runs: any[], stats: any }>}
  */
 export const getEvent = (pathId, options) => get(`/events/${encodeURIComponent(pathId)}`, options);
+
+/**
+ * A photo of an event (L19): from RM, approved there, not hidden by the club.
+ * @typedef {object} EventPhoto
+ * @property {number} id RM's photo id.
+ * @property {'event' | 'vehicle'} kind A photo of the event, or an entry's car photo.
+ * @property {string} url The display copy (up to 2048 px).
+ * @property {string} thumbUrl The thumbnail (480 px).
+ * @property {number} width
+ * @property {number} height
+ * @property {string} caption
+ * @property {string} credit
+ * @property {number | null} takenAt
+ * @property {number[]} participantIds The entries (cars) in it.
+ */
+
+/**
+ * An event's photos, newest first.
+ * @param {string} pathId
+ * @param {{ signal?: AbortSignal }} [options]
+ * @returns {Promise<{ items: EventPhoto[] }>}
+ */
+export const getEventPhotos = (pathId, options) =>
+  get(`/events/${encodeURIComponent(pathId)}/photos`, options);

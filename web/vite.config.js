@@ -23,6 +23,8 @@ export default defineConfig({
     proxy: {
       '/api': { target },
       '/socket.io': { target, ws: true },
+      // Photo files with disk storage (L19), served on the platform host.
+      '/photo-files': { target },
     },
   },
   build: {

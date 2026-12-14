@@ -2,6 +2,7 @@
 import express from 'express';
 import { tenantClub } from '../auth/clubAccess.js';
 import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
+import { photosRepo } from '../db/repos/photos.js';
 import { HttpError } from './errors.js';
 import { EventListQuerySchema, PathIdSchema } from './schemas/events.js';
 import { parseBody } from './validate.js';
@@ -52,9 +53,11 @@ export function eventSnapshot(db, clubId, pathId) {
 /**
  * @param {object} deps
  * @param {import('../db/sqlite.js').Db} deps.db
+ * @param {((key: string) => string) | null} [deps.photoUrl] Where a photo file is served; null
+ *   when this server takes no photos.
  * @returns {import('express').Router}
  */
-export function eventsRouter({ db }) {
+export function eventsRouter({ db, photoUrl = null }) {
   const router = express.Router();
 
   router.get('/events', (req, res) => {
@@ -62,6 +65,33 @@ export function eventsRouter({ db }) {
     const { limit } = parseBody(EventListQuerySchema, req.query);
     res.set('Cache-Control', 'no-cache');
     res.json({ events: eventsRepo(db).listVisible(club.id, Number(limit)).map(eventSummary) });
+  });
+
+  // An event's photos (L19): what RM sent and the club didn't hide, with both files here. Only
+  // what a results sheet could show: the cars by RM entry id, caption and credit.
+  router.get('/events/:pathId/photos', (req, res) => {
+    const club = tenantClub(req);
+    const pathId = parseBody(PathIdSchema, req.params.pathId);
+    const event = eventsRepo(db).getVisible(club.id, pathId);
+    if (!event) throw new HttpError('not_found', 'No such event');
+    const items = photoUrl
+      ? photosRepo(db)
+          .shown(club.id, event.id)
+          .map((p) => ({
+            id: p.rowId,
+            kind: p.photoKind,
+            url: photoUrl(p.displayKey),
+            thumbUrl: photoUrl(p.thumbKey),
+            width: p.width,
+            height: p.height,
+            caption: p.caption ?? '',
+            credit: p.credit ?? '',
+            takenAt: p.takenAt ?? null,
+            participantIds: p.participantIds ?? [],
+          }))
+      : [];
+    res.set('Cache-Control', 'no-cache');
+    res.json({ items });
   });
 
   router.get('/events/:pathId', (req, res) => {
