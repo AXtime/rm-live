@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -58,9 +58,8 @@ function call(url, method, p, { key, body } = {}) {
 function filesUnder(dir) {
   /** @type {Buffer[]} */
   const out = [];
-  for (const name of readdirSync(dir, { recursive: true })) {
-    const full = path.join(dir, String(name));
-    if (statSync(full).isFile()) out.push(readFileSync(full));
+  for (const entry of readdirSync(dir, { recursive: true, withFileTypes: true })) {
+    if (entry.isFile()) out.push(readFileSync(path.join(entry.parentPath, entry.name)));
   }
   return out;
 }
