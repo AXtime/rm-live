@@ -106,6 +106,7 @@ export const setOldResultsShown = (shown) => patch('/club/old-results', { shown 
 
 /**
  * @returns {Promise<{ enabled: boolean, usage: { bytes: number, quotaBytes: number },
+ *   backups: { count: number, bytes: number, quotaBytes: number } | null,
  *   events: PhotoEvent[], reports: PhotoReport[] }>}
  */
 export const fetchPhotoAdmin = () => get('/club/photos');

@@ -68,6 +68,20 @@ export function mergeClubs(db, fromId, intoId) {
        (SELECT sha256 FROM photo_blobs WHERE club_id = ?)`,
   ).run(fromId, intoId);
   move('photo_blobs');
+  // Photo backups (L21) both clubs hold: the club kept keeps its copy.
+  const dupPhotoBackups = `FROM photo_backups f WHERE f.club_id = ? AND EXISTS (SELECT 1 FROM
+    photo_backups i WHERE i.club_id = ? AND i.sha256 = f.sha256)`;
+  dropFiles.push(
+    ...db
+      .prepare(`SELECT storage_key ${dupPhotoBackups}`)
+      .all(fromId, intoId)
+      .map((r) => String(r.storage_key)),
+  );
+  db.prepare(
+    `DELETE FROM photo_backups WHERE club_id = ? AND sha256 IN
+       (SELECT sha256 FROM photo_backups WHERE club_id = ?)`,
+  ).run(fromId, intoId);
+  move('photo_backups');
   db.prepare(
     `INSERT INTO photo_hides (club_id, sha256, hidden_at, files_removed)
      SELECT ?, sha256, hidden_at, files_removed FROM photo_hides WHERE club_id = ?
@@ -148,6 +162,8 @@ export function clubFiles(db, clubId) {
   const keys = [
     ...db.prepare('SELECT storage_key FROM reports WHERE club_id = ?').all(clubId),
     ...db.prepare('SELECT storage_key FROM backups WHERE club_id = ?').all(clubId),
+    // Photo backups (L21), in the private storage.
+    ...db.prepare('SELECT storage_key FROM photo_backups WHERE club_id = ?').all(clubId),
     // Old backups it claimed whose file name it already had: they are on no backup row.
     ...db.prepare('SELECT storage_key FROM old_backups WHERE claimed_club_id = ?').all(clubId),
     // Photo files (L18), in the photo bucket (their keys start with `p/`).

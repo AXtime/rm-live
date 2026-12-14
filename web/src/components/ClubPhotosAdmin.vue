@@ -89,12 +89,15 @@ function removeAll(e) {
 const dismiss = (r) => act(() => dismissPhotoReport(r.id), 'The report was dismissed.');
 
 const GB = 2 ** 30;
-const usage = computed(() => {
-  const u = info.value?.usage;
+/** @param {{ bytes: number, quotaBytes: number } | null | undefined} u */
+function spaceOf(u) {
   if (!u) return null;
   const used = u.bytes >= GB ? `${(u.bytes / GB).toFixed(1)} GB` : `${Math.ceil(u.bytes / 2 ** 20)} MB`;
   return { used, of: `${Math.round(u.quotaBytes / GB)} GB`, percent: Math.min(100, (u.bytes / u.quotaBytes) * 100) };
-});
+}
+const usage = computed(() => spaceOf(info.value?.usage));
+// Originals and private photos RM keeps on live (L21), never shown on the pages.
+const backups = computed(() => spaceOf(info.value?.backups));
 /** @param {number} ms */
 const when = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 </script>
@@ -109,6 +112,13 @@ const when = (ms) => new Date(ms).toLocaleString(undefined, { dateStyle: 'medium
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
     <p v-if="note" class="muted" role="status">{{ note }}</p>
     <template v-if="info">
+      <div v-if="backups" class="usage" data-testid="photo-backup-usage">
+        <span>
+          Photo backups (originals, kept private): {{ info.backups?.count }}, {{ backups.used }} of
+          {{ backups.of }}
+        </span>
+        <meter min="0" max="100" :value="backups.percent" :high="90" aria-label="Photo backup space used" />
+      </div>
       <p v-if="!info.enabled" class="muted">Photos aren't set up on this server.</p>
       <template v-else>
         <div v-if="usage" class="usage">

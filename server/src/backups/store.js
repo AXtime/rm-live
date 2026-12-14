@@ -26,21 +26,28 @@ export const CLUB_LIMITS = { count: 500, bytes: 10 * 1024 * 1024 * 1024 };
  * held in memory while they are read and encrypted, so this bounds the memory a burst can take.
  * @param {number} n
  */
-function createGate(n) {
+export function createGate(n) {
   let running = 0;
   /** @type {(() => void)[]} */
   const waiting = [];
   return {
     /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
     async run(fn) {
+      // A turn that ends hands its place straight to the next in line, so `running` never
+      // drops while someone waits.
       if (running >= n) await new Promise((resolve) => waiting.push(() => resolve(undefined)));
-      running++;
+      else running++;
       try {
         return await fn();
       } finally {
-        running--;
-        waiting.shift()?.();
+        const next = waiting.shift();
+        if (next) next();
+        else running--;
       }
+    },
+    /** Whether anyone holds or waits for a turn. */
+    busy() {
+      return running > 0 || waiting.length > 0;
     },
   };
 }

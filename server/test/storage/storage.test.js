@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileRemovalsRepo } from '../../src/db/repos/fileRemovals.js';
-import { removePendingFiles } from '../../src/storage/removals.js';
+import { removePendingFiles, whileUploading } from '../../src/storage/removals.js';
 import {
   checkKey,
   createPhotoStorage,
@@ -112,4 +112,22 @@ test('queued removals of photo files go to the photo storage; without one they w
   fileRemovalsRepo(db).add([...Array.from({ length: 1001 }, (_, i) => `p/${i}.jpg`), 'b/1.gz']);
   await removePendingFiles({ db, storage: store(main), log });
   assert.deepEqual(main, ['reports/1/a.html.gz', 'b/1.gz']);
+});
+
+test('a file queued while it uploads is left alone until the upload ends', async (t) => {
+  const db = testDb(t);
+  /** @type {string[]} */
+  const removed = [];
+  const storage = /** @type {any} */ ({
+    remove: async (/** @type {string} */ k) => removed.push(k),
+  });
+  const log = /** @type {any} */ ({ warn() {} });
+  fileRemovalsRepo(db).add(['photo-backups/1/a.bin']);
+  await whileUploading('photo-backups/1/a.bin', async () => {
+    assert.deepEqual(await removePendingFiles({ db, storage, log }), { removed: 0, failed: 0 });
+  });
+  assert.deepEqual(removed, []);
+  // An upload that never recorded its file (a crash, a failure): the next run removes it.
+  await removePendingFiles({ db, storage, log });
+  assert.deepEqual(removed, ['photo-backups/1/a.bin']);
 });

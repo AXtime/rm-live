@@ -7,6 +7,7 @@ import { auditRepo } from '../db/repos/audit.js';
 import { eventsRepo } from '../db/repos/events.js';
 import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
+import { photoBackupsRepo } from '../db/repos/photoBackups.js';
 import { photosRepo } from '../db/repos/photos.js';
 import { notify } from '../mail/notify.js';
 import * as templates from '../mail/templates.js';
@@ -48,6 +49,8 @@ const RecentSchema = v.object({
  *   this server takes no photos.
  * @param {import('../storage/storage.js').Storage | null} deps.photoFiles
  * @param {number} deps.quotaBytes
+ * @param {number | null} [deps.backupQuotaBytes] The photo backup quota (L21); null when this
+ *   server keeps no photo backups.
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.reportLimit
  *   Reports per address.
  * @returns {import('express').Router}
@@ -61,6 +64,7 @@ export function photoAdminRouter({
   photoUrl,
   photoFiles,
   quotaBytes,
+  backupQuotaBytes = null,
   reportLimit,
 }) {
   const router = express.Router();
@@ -191,6 +195,10 @@ export function photoAdminRouter({
     res.json({
       enabled: Boolean(photoUrl),
       usage: { bytes: photos.usage(club.id), quotaBytes },
+      backups:
+        backupQuotaBytes === null
+          ? null
+          : { ...photoBackupsRepo(db).usage(club.id), quotaBytes: backupQuotaBytes },
       events: photos.adminEvents(club.id),
       reports: photos.openReports(club.id).map((r) => ({
         id: r.id,

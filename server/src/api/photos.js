@@ -6,6 +6,7 @@ import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { eventsRepo } from '../db/repos/events.js';
 import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
 import { photosRepo } from '../db/repos/photos.js';
+import { whileUploading } from '../storage/removals.js';
 import { HttpError } from './errors.js';
 import { authorize, readBody } from './ingest.js';
 import { mediaType, parseBody } from './validate.js';
@@ -125,26 +126,28 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit, hub }) {
     // Queued first, so the public file is found again (nightly, or with the club) if anything
     // below fails before it is recorded or removed.
     removals.add([storageKey]);
-    await photos.files.put(storageKey, data, { contentType: 'image/jpeg' });
     /** @type {{ eventId: number, pathId: string, seq: number }[]} */
     let showable = [];
     /** @type {'added' | 'held' | 'full'} */
-    const outcome = db.transaction(() => {
-      // Another upload of the same file may have finished meanwhile: that is a success, even
-      // if it used up the space.
-      if (repo.blob(club.id, sha256)) return 'held';
-      // The quota again, with the insert: another upload may have finished meanwhile.
-      if (repo.usage(club.id) + data.length > quotaBytes) return 'full';
-      repo.addBlob({ clubId: club.id, sha256, sizeName, bytes: data.length, storageKey });
-      removals.done(storageKey);
-      // Photos whose records came before their files may show now (L19). Counted in the same
-      // transaction, so a retry that finds the file here never misses telling the viewers.
-      showable = repo.eventsShowing(club.id, sha256).map(({ eventId, pathId }) => ({
-        eventId,
-        pathId,
-        seq: eventsRepo(db).bumpSeq(eventId, { resultsChanged: false }),
-      }));
-      return 'added';
+    const outcome = await whileUploading(storageKey, async () => {
+      await photos.files.put(storageKey, data, { contentType: 'image/jpeg' });
+      return db.transaction(() => {
+        // Another upload of the same file may have finished meanwhile: that is a success, even
+        // if it used up the space.
+        if (repo.blob(club.id, sha256)) return 'held';
+        // The quota again, with the insert: another upload may have finished meanwhile.
+        if (repo.usage(club.id) + data.length > quotaBytes) return 'full';
+        repo.addBlob({ clubId: club.id, sha256, sizeName, bytes: data.length, storageKey });
+        removals.done(storageKey);
+        // Photos whose records came before their files may show now (L19). Counted in the same
+        // transaction, so a retry that finds the file here never misses telling the viewers.
+        showable = repo.eventsShowing(club.id, sha256).map(({ eventId, pathId }) => ({
+          eventId,
+          pathId,
+          seq: eventsRepo(db).bumpSeq(eventId, { resultsChanged: false }),
+        }));
+        return 'added';
+      });
     });
     if (outcome !== 'added') {
       await photos.files.remove(storageKey).then(
