@@ -18,6 +18,8 @@ const PLATFORM = [
   'cloud',
   'backup',
   'sync',
+  // Public photo files (L18): photos.axti.me is the photo bucket's address.
+  'photos',
   'ingest',
   'ws',
   'socket',

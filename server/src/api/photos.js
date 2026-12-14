@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import express from 'express';
 import * as v from 'valibot';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
+import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
 import { photosRepo } from '../db/repos/photos.js';
 import { HttpError } from './errors.js';
 import { authorize, readBody } from './ingest.js';
@@ -116,22 +117,28 @@ export function photosRouter({ db, photos, quotaBytes, ingestLimit }) {
       new HttpError('validation', "The club's photo space on live is full", { status: 507 });
     if (repo.usage(club.id) + data.length > quotaBytes) throw full();
     const storageKey = `p/${randomBytes(16).toString('hex')}.jpg`;
+    const removals = fileRemovalsRepo(db);
+    // Queued first, so the public file is found again (nightly, or with the club) if anything
+    // below fails before it is recorded or removed.
+    removals.add([storageKey]);
     await photos.files.put(storageKey, data, { contentType: 'image/jpeg' });
     /** @type {'added' | 'held' | 'full'} */
-    let outcome;
-    try {
+    const outcome = db.transaction(() => {
+      // Another upload of the same file may have finished meanwhile: that is a success, even
+      // if it used up the space.
+      if (repo.blob(club.id, sha256)) return 'held';
       // The quota again, with the insert: another upload may have finished meanwhile.
-      outcome = db.transaction(() => {
-        if (repo.usage(club.id) + data.length > quotaBytes) return 'full';
-        const blob = { clubId: club.id, sha256, sizeName, bytes: data.length, storageKey };
-        return repo.addBlob(blob) ? 'added' : 'held';
-      });
-    } catch (err) {
-      await photos.files.remove(storageKey).catch(() => {});
-      throw err;
+      if (repo.usage(club.id) + data.length > quotaBytes) return 'full';
+      repo.addBlob({ clubId: club.id, sha256, sizeName, bytes: data.length, storageKey });
+      removals.done(storageKey);
+      return 'added';
+    });
+    if (outcome !== 'added') {
+      await photos.files.remove(storageKey).then(
+        () => removals.done(storageKey),
+        () => {}, // Stays queued for the nightly retry.
+      );
     }
-    // Over the quota, or another request stored the same file meanwhile (keep theirs).
-    if (outcome !== 'added') await photos.files.remove(storageKey);
     if (outcome === 'full') throw full();
     clubKeysRepo(db).touch(keyId);
     res.status(outcome === 'added' ? 201 : 200).json({ ok: true, sha256 });

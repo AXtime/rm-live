@@ -161,14 +161,14 @@ export function photosRepo(db) {
         .prepare(
           `SELECT p.row_id, p.data, d.storage_key AS display_key, t.storage_key AS thumb_key
            FROM event_photos p
-           JOIN events e ON e.id = p.event_id AND e.removed_at IS NULL
+           JOIN events e ON e.id = p.event_id AND e.club_id = ? AND e.removed_at IS NULL
            JOIN photo_blobs d ON d.club_id = ? AND d.sha256 = p.sha256
            JOIN photo_blobs t ON t.club_id = ? AND t.sha256 = p.thumb_sha256
            WHERE p.event_id = ? AND p.data IS NOT NULL
              AND NOT EXISTS (SELECT 1 FROM photo_hides h WHERE h.club_id = ? AND h.sha256 = p.sha256)
            ORDER BY p.row_id DESC`,
         )
-        .all(clubId, clubId, eventId, clubId)
+        .all(clubId, clubId, clubId, eventId, clubId)
         .map((row) => ({
           .../** @type {PhotoData} */ (JSON.parse(String(row.data))),
           rowId: Number(row.row_id),

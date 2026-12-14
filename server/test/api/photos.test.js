@@ -128,10 +128,13 @@ test("a club's photo space has a limit", async (t) => {
   const res = await put(a.key, jpeg('one more'));
   assert.equal(res.status, 507);
   assert.match(res.body.error.message, /full/);
+  // The refused file's public copy isn't left behind untracked.
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM file_removals').get()?.n, 0);
 });
 
 test('the photo kind: shown once both files are here, removed, hidden, and replaced whole', async (t) => {
-  const { url, a, put, db } = await setup(t);
+  const ctx = await setup(t);
+  const { url, a, put, db } = ctx;
   const client = rm(url, a.key);
   const liveId = randomUUID();
   const display = jpeg('d');
@@ -166,6 +169,12 @@ test('the photo kind: shown once both files are here, removed, hidden, and repla
   assert.deepEqual(one.participantIds, [1, 2]);
   assert.equal(/** @type {any} */ (one).uploadedBy, undefined);
   assert.match(one.displayKey, /^p\/[0-9a-f]{32}\.jpg$/);
+
+  // Another club holding the same files can't read this club's event.
+  const { b } = ctx;
+  await put(b.key, display);
+  await put(b.key, thumb, 'thumb');
+  assert.deepEqual(photosRepo(db).shown(b.club.id, event.id), []);
 
   // A file is served (disk storage) with a long cache.
   const file = await call(url, 'GET', `/photo-files/${one.displayKey}`);

@@ -69,7 +69,7 @@ test('slug shape: 3 to 30 characters, a-z 0-9 and single inner hyphens', () => {
 });
 
 test('reserved names are never available, and the platform labels are reserved', () => {
-  for (const name of ['www', 'live', 'api', 'admin', 'mail', 'staging', 'reports']) {
+  for (const name of ['www', 'live', 'api', 'admin', 'mail', 'staging', 'reports', 'photos']) {
     assert.ok(RESERVED_SLUGS.has(name) || name.length < 3, name);
     assert.ok(!isAvailableShape(name), name);
   }
