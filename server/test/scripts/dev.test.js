@@ -53,6 +53,17 @@ test('applyEnvFiles skips missing files, and refuses a named profile with none',
   const env = {};
   assert.deepEqual(applyEnvFiles(env, ['.env'], { read }), []);
   assert.deepEqual(env, {});
+  /** @type {NodeJS.ProcessEnv} */
+  const blank = { RMLIVE_PORT: '' };
+  applyEnvFiles(blank, ['a.local.env', 'a.env'], {
+    read: (file) =>
+      file === 'a.env' ? 'RMLIVE_PORT=4000\nRMLIVE_LOG_LEVEL=debug\n' : 'RMLIVE_LOG_LEVEL=\n',
+  });
+  assert.deepEqual(
+    blank,
+    { RMLIVE_PORT: '4000', RMLIVE_LOG_LEVEL: 'debug' },
+    'empty counts as unset',
+  );
   assert.throws(
     () => applyEnvFiles(env, ['a.local.env', 'a.env'], { required: true, read }),
     /No env file found/,

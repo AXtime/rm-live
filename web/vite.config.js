@@ -15,6 +15,9 @@ export const WEB_PORT = Number(process.env.RMLIVE_WEB_PORT || 5180);
 
 export default defineConfig({
   plugins: [vue()],
+  // A dev server on another port (a settings profile beside the usual one) keeps its own
+  // dependency cache, so two never rewrite the same files.
+  cacheDir: WEB_PORT === 5180 ? 'node_modules/.vite' : `node_modules/.vite-${WEB_PORT}`,
   server: {
     port: WEB_PORT,
     strictPort: true,
