@@ -46,7 +46,7 @@ web/src/       api/ stores/ layouts/ views/ components/ styles/
 | Task | Command |
 |---|---|
 | Install | `npm ci` |
-| Dev (server + Vite) | `npm run dev` from the repo root, then open `http://live.localhost:5180` (a club: `http://<slug>.localhost:5180`). Ports: `RMLIVE_WEB_PORT` (pages, default 5180), `RMLIVE_PORT` (API server, default 3000) |
+| Dev (server + Vite) | `npm run dev` from the repo root, then open `http://live.localhost:5180` (a club: `http://<slug>.localhost:5180`). Ports: `RMLIVE_WEB_PORT` (pages, default 5180), `RMLIVE_PORT` (API server, default 3000). Settings from `.env`; a profile: `npm run dev -- --env second-site` reads `env/second-site.env` and `env/second-site.local.env` (README, Settings profiles) |
 | Tests | `npm test`; one file: `node --test server/test/app.test.js`; with coverage into `coverage/lcov.info` (CI sends it to Codecov): `npm run test:coverage` |
 | Lint / format | `npm run lint` / `npm run format` |
 | Type check | `npm run typecheck` |
