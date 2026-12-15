@@ -51,31 +51,21 @@ live.axti.me runs this way. Visitors reach the server only through Cloudflare, s
    - Names with their own DNS records (`docs`, `www`, `photos`, `demo`, the bare `axti.me`) aren't affected by the `*` record.
 2. **HTTPS settings** (SSL/TLS in the dashboard):
    - Set the encryption mode to Full (strict).
-   - Turn **Always Use HTTPS off**, and leave Cloudflare's HSTS setting off. Both cover every name in the zone, and RM 2.3 sends to `http://live.axti.me` and can't follow a redirect (SEC-04). The rules below do the same job with an exception for RM 2.3.
-3. **Rules** (Rules → Overview; the Free plan has room for all of them):
-   - **Redirect Rule**, "Redirect from HTTP to HTTPS", with this filter (Edit expression), a dynamic target `concat("https://", http.host, http.request.uri.path)`, status 308, and Preserve query string ticked:
-     ```
-     not ssl and not (http.host eq "live.axti.me" and (http.request.uri.path in {"/api/olr" "/api/results" "/api/backup" "/api/version/latest" "/api/upgrade"} or starts_with(http.request.uri.path, "/api/result/") or starts_with(http.request.uri.path, "/api/backup/")))
-     ```
-     These are the same RM 2.3 paths as in `deploy/Caddyfile`. The rule covers the whole zone, so the public site and docs keep their redirect to HTTPS.
-   - **Response Header Transform Rule**: set `Strict-Transport-Security` to `max-age=31536000` when
-     ```
-     http.host wildcard "*.axti.me" and not http.host in {"live.axti.me" "docs.axti.me" "photos.axti.me" "demo.axti.me"}
-     ```
-     Club addresses get HSTS; `live.axti.me` never does, and never add `includeSubDomains`.
-   - **Cache Rule**: Bypass cache when `starts_with(http.request.uri.path, "/api/") or starts_with(http.request.uri.path, "/socket.io/")`.
+   - Edge Certificates: turn **Always Use HTTPS on**, and turn on **HSTS** (max-age 6 months or more; leave Include subdomains and Preload off unless every name in the zone is meant to be HTTPS-only for good).
+   - RM 2.3 sends to `http://live.axti.me`, and its uploads (results, backups) don't follow a redirect, so on the hosted site RM 2.3 must be pointed at `https://live.axti.me` (Chris, 2026-12-15: clubs still on RM 2.3 are helped to change it). Its address is written into its code, in `server.js`, `utils.js`, `settings.js`, `lib/backupRestore.js` and `lib/olr.js`.
+3. **Cache Rule** (Rules → Overview): Bypass cache when `starts_with(http.request.uri.path, "/api/") or starts_with(http.request.uri.path, "/socket.io/")`.
 4. **Let RM through.** Leave Bot Fight Mode and "I'm Under Attack" off: they challenge callers that aren't browsers, which blocks RM's sync. If you add a WAF rule later, skip it for `/api/*`.
-5. **Check:** `https://live.axti.me/api/v1/health` answers 200, `http://live.axti.me/api/version/latest` answers without a redirect, and `http://<a club>.axti.me` redirects to HTTPS.
+5. **Check:** `https://live.axti.me/api/v1/health` answers 200, and `http://live.axti.me` and `http://<a club>.axti.me` redirect to HTTPS.
 
 Good to know:
 - `cloudflared` connects from `127.0.0.1` and Cloudflare puts the visitor's address last in `X-Forwarded-For`, so `RMLIVE_TRUST_PROXY=true` gives the rate limits each visitor, as with Caddy.
 - Cloudflare refuses request bodies over 100 MB on its Free and Pro plans. RM Live's largest upload, an RM 3 backup, is capped at 95 MB to stay under it.
 - WebSockets pass through on every plan. If Cloudflare drops a connection, pages reconnect on their own.
-- Cloudflare sees each request, including RM 2.3's `?cloudkey=`. RM 2.3 already sends it over plain HTTP, and the Free plan keeps no request logs.
+- Cloudflare sees each request, including RM 2.3's `?cloudkey=`. The Free plan keeps no request logs.
 - The nightly certificate check sees Cloudflare's certificate, which Cloudflare renews.
 
 ## Behind Caddy
-Use this when the domain's DNS isn't on Cloudflare, or you'd rather not send traffic through Cloudflare.
+Use this when the domain's DNS isn't on Cloudflare, or you'd rather not send traffic through Cloudflare. The Caddyfile keeps RM 2.3's API on plain HTTP at `live.`, so RM 2.3 works with its address unchanged.
 
 - Copy `deploy/Caddyfile` to `/etc/caddy/Caddyfile`.
 - Give Caddy `ACME_EMAIL`, `RMLIVE_BASE_DOMAIN` and `CLOUDFLARE_API_TOKEN`, for example with `sudo systemctl edit caddy`:
@@ -125,10 +115,10 @@ sudo npm ci && sudo npm run build && sudo systemctl restart rmlive
 What you lose: anything since the copy was made. RM 3 sends whole events again when the server asks, so live results catch up the next time RM sends. Backups and posted results made since then are still in the bucket, but they aren't listed.
 
 ## Going live
-The old site is no longer running, so there's nothing to switch over from: the new server is set up on its real names (`live.axti.me`, `*.axti.me`, `RMLIVE_BASE_DOMAIN=axti.me`) from the start. Don't use a temporary name like `new.axti.me`: its clubs would be `club.new.axti.me`, two levels deep, which Cloudflare's free certificate doesn't cover. Clubs running RM 2.3 start working again as soon as it's up, because RM 2.3's key, API and plain-HTTP address all carry over.
+The old site is no longer running, so there's nothing to switch over from: the new server is set up on its real names (`live.axti.me`, `*.axti.me`, `RMLIVE_BASE_DOMAIN=axti.me`) from the start. Don't use a temporary name like `new.axti.me`: its clubs would be `club.new.axti.me`, two levels deep, which Cloudflare's free certificate doesn't cover. RM 2.3's key and API carry over, but behind Cloudflare it must send to `https://live.axti.me` (see [Behind Cloudflare](#behind-cloudflare), step 2).
 
 1. **Set up and check** (install above, including the first site admin, step 6)
-   - Check that `https://live.axti.me/api/v1/health` is fine and that `http://live.axti.me/api/version/latest` answers without a redirect.
+   - Check that `https://live.axti.me/api/v1/health` is fine.
    - Register a test club, send from RM 3 and RM 2.3, and check backups and posted results.
    - Run the load test against it (see [load-test.md](load-test.md)).
 2. **Bring the old data across** (after the first site admin exists)

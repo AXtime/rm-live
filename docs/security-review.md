@@ -33,7 +33,7 @@ This review covers the code at L10, on December 9, 2026. It is a read-through ag
   - **Fixed:** the Caddyfile now says not to add an access log, which would record it.
 
 ## Transport
-- HTTPS everywhere except RM 2.3's API on `http://live.axti.me`, which RM 2.3 needs (SEC-04). Other plain-HTTP requests are redirected.
+- HTTPS everywhere. Behind Cloudflare (live.axti.me) there are no exceptions, and RM 2.3 is pointed at `https://live.axti.me`. Behind Caddy, RM 2.3's API stays on plain HTTP at `live.` (SEC-04), and other plain-HTTP requests are redirected.
   - **Fixed:** the first Caddyfile draft sent HSTS with `includeSubDomains` on every host, which would have told browsers to stop using plain HTTP for live.axti.me. HSTS is now sent on club addresses only, without `includeSubDomains`.
 - Security headers come from the app: CSP, `X-Content-Type-Options`, `Referrer-Policy`, and `frame-ancestors` (any site for the embed widget, only the same site otherwise).
 
