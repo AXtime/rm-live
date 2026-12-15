@@ -4,6 +4,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
+import { MAX_BACKUP_BYTES } from '../../src/backups/store.js';
 import { newLegacyKey } from '../../src/clubs/keys.js';
 import { auditRepo } from '../../src/db/repos/audit.js';
 import { clubKeysRepo } from '../../src/db/repos/clubKeys.js';
@@ -345,4 +346,45 @@ test('Admins and Managers see, download and delete the club’s backups on its p
   assert.deepEqual((await admin.get('/club/backups')).body.items, []);
   const [entry] = auditRepo(db).listForClub(1, { limit: 1 });
   assert.equal(entry.action, 'backup.deleted');
+});
+
+test('an RM 3 backup over 95 MB gets this server’s 413, under Cloudflare’s 100 MB limit', async (t) => {
+  const { a, url } = await setup(t);
+  // Cloudflare (Free and Pro) refuses bodies over 100 MB with its own page; the app's limit must
+  // stay below that so RM gets a JSON error it can show.
+  assert.equal(MAX_BACKUP_BYTES, 95 * 1024 * 1024);
+  assert.ok(MAX_BACKUP_BYTES < 100 * 1000 * 1000);
+  // Only the declared size is sent: the server refuses it before reading the body.
+  const answer = await new Promise((resolve, reject) => {
+    const u = new URL(url);
+    const req = http.request(
+      {
+        hostname: u.hostname,
+        port: u.port,
+        path: '/api/v1/backups',
+        method: 'POST',
+        headers: {
+          host: 'live.axti.test',
+          authorization: `Bearer ${a.key}`,
+          'content-type': 'application/octet-stream',
+          'x-backup-label': 'Too big',
+          'x-backup-format': 'axtbak',
+          'content-length': String(MAX_BACKUP_BYTES + 1),
+        },
+      },
+      (res) => {
+        /** @type {Buffer[]} */
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(chunks).toString()) });
+          req.destroy();
+        });
+      },
+    );
+    req.on('error', reject);
+    req.flushHeaders();
+  });
+  assert.equal(answer.status, 413);
+  assert.equal(answer.body.error.code, 'validation');
 });
