@@ -102,18 +102,24 @@ function main() {
   }
 
   // The pages' port (Vite). Links in emails point there, where the pages are.
-  const webPort = fromFiles.RMLIVE_WEB_PORT || '5180';
+  // A number, so nothing else from the env files (they can hold keys) can reach the log below.
+  const webPort = Number(fromFiles.RMLIVE_WEB_PORT) || 5180;
   /** @type {NodeJS.ProcessEnv} */
   const env = {
     ...fromFiles,
     RMLIVE_DEV: '1',
-    RMLIVE_WEB_PORT: webPort,
-    RMLIVE_PUBLIC_PORT: fromFiles.RMLIVE_PUBLIC_PORT ?? webPort,
+    RMLIVE_WEB_PORT: String(webPort),
+    RMLIVE_PUBLIC_PORT: fromFiles.RMLIVE_PUBLIC_PORT ?? String(webPort),
   };
+  /** @type {number | undefined} */
+  let apiPort;
   try {
-    const target = proxyTarget(loadConfig({ env }));
-    if (target) env.RMLIVE_DEV_PROXY_TARGET = target;
-    else console.warn('[dev] port is 0, so the web dev server cannot proxy to the API server.');
+    const config = loadConfig({ env });
+    const target = proxyTarget(config);
+    if (target) {
+      env.RMLIVE_DEV_PROXY_TARGET = target;
+      apiPort = Number(config.port);
+    } else console.warn('[dev] port is 0, so the web dev server cannot proxy to the API server.');
   } catch {
     // The server reports a bad config itself when it starts, and that stops both.
   }
@@ -164,7 +170,7 @@ function main() {
   }
 
   console.log(
-    `[dev] Open http://live.localhost:${webPort} (a club: http://<slug>.localhost:${webPort}). The API server runs on ${env.RMLIVE_DEV_PROXY_TARGET ?? 'its configured port'} behind it.`,
+    `[dev] Open http://live.localhost:${webPort} (a club: http://<slug>.localhost:${webPort}). The API server runs on ${apiPort ? `port ${apiPort}` : 'its configured port'} behind it.`,
   );
   process.on('SIGINT', () => stopAll(0));
   process.on('SIGTERM', () => stopAll(0));
