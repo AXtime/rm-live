@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { startServer } from '../src/index.js';
@@ -16,7 +16,8 @@ test('startServer boots on a free port, migrates the database and stops cleanly'
     assert.equal(body.status, 'ok');
     assert.ok(body.db.schemaVersion >= 1);
     assert.ok(existsSync(path.join(cwd, 'data', 'rmlive.db')));
-    assert.ok(existsSync(path.join(cwd, 'data', 'logs', 'rmlive.log')));
+    const log = readFileSync(path.join(cwd, 'data', 'logs', 'rmlive.log'), 'utf8');
+    assert.match(log, /There is no site admin/, 'a fresh server says to make one (L17)');
   } finally {
     await running.stop();
   }

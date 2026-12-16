@@ -72,6 +72,23 @@ test('copies the database, encrypted, and reads it back', async (t) => {
   assert.equal(await fetchDatabaseBackup({ storage, key: KEY }, '2027-04-12'), null);
 });
 
+test('warns every night while there is no site admin to tell (L17)', async (t) => {
+  const { dir, db, log, boss, storage, mailer } = setup(t);
+  const night = () =>
+    runNightly({ db, storage, key: KEY, dataDir: dir, mailer, log, certHost: null });
+  await night();
+  assert.equal(
+    log.lines.some((l) => l.includes('There is no site admin')),
+    false,
+  );
+  usersRepo(db).setSiteAdmin(boss.id, false);
+  await night();
+  assert.equal(
+    log.lines.some((l) => l.includes('There is no site admin')),
+    true,
+  );
+});
+
 test('daily copies are kept 30 days; copies from the 1st of a month a year', () => {
   assert.deepEqual(expiredBackups(new Date(Date.UTC(2027, 3, 11))), [dbBackupKey('2027-03-12')]);
   // 30 days before May 1 is April 1, which is kept; a year-old 1st goes.
@@ -151,6 +168,6 @@ test('npm run db -- backup and fetch', async (t) => {
     1,
   );
 
-  assert.equal(await run(['site-admin', 'nobody@example.com'], { env, cwd: dir, out }), 1);
+  // The site-admin commands have their own tests (server/test/cli/siteAdmin.test.js).
   assert.equal(await run(['site-admin', 'boss@example.com'], { env, cwd: dir, out }), 0);
 });

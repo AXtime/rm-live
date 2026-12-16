@@ -3,18 +3,23 @@ import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadBackupKey } from '../backups/crypto.js';
 import { loadConfig } from '../config.js';
-import { auditRepo } from '../db/repos/audit.js';
-import { usersRepo } from '../db/repos/users.js';
 import { DB_FILE_NAME, openDatabase } from '../db/sqlite.js';
 import { backupDatabase, fetchDatabaseBackup } from '../ops/dbBackup.js';
 import { createStorage } from '../storage/storage.js';
+import { siteAdminCommand } from './siteAdmin.js';
 
 const USAGE = `Usage:
   npm run db -- backup             Copy the database to file storage now (as the nightly job does)
   npm run db -- fetch <YYYY-MM-DD> <file>
                                    Download that day's copy, decrypted, to <file> (a new file)
-  npm run db -- site-admin <email> Make that account a site admin (for the first one; after
-                                   that, site admins do it on the site admin page)
+  npm run db -- site-admin <email> [--name <name>]
+                                   Make that account a site admin (for the first one; after
+                                   that, site admins do it on the site admin page). With no
+                                   account yet, or its email not confirmed, prints a one-time
+                                   link to set its password
+  npm run db -- site-admin <email> --remove
+                                   Take site admin away (to undo a mistake)
+  npm run db -- site-admins        List the site admins
 
 Uses the same settings as the server (data/rmlive.config.json and RMLIVE_* variables).`;
 
@@ -41,24 +46,17 @@ export async function run(
       db.close();
     }
   }
-  if (command === 'site-admin' && day) {
+  if (command === 'site-admin' || command === 'site-admins') {
     const db = openDatabase(path.join(config.dataDir, DB_FILE_NAME));
     try {
-      const users = usersRepo(db);
-      const user = users.getByEmail(day);
-      if (!user || user.emailVerifiedAt == null || user.disabled) {
-        out(`No verified, enabled account uses ${day}; sign up on the site first`);
-        return 1;
+      const list = command === 'site-admins';
+      if (list && args.length > 1) {
+        out(USAGE);
+        return 2;
       }
-      users.setSiteAdmin(user.id, true);
-      auditRepo(db).add({
-        clubId: null,
-        userId: null,
-        action: 'user.site_admin',
-        detail: { name: user.name, email: user.email, by: 'command line' },
-      });
-      out(`${user.email} is a site admin`);
-      return 0;
+      const code = siteAdminCommand({ db, config, args: args.slice(1), list, out });
+      if (code === 2) out(`\n${USAGE}`);
+      return code;
     } finally {
       db.close();
     }

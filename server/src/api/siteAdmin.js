@@ -378,6 +378,17 @@ export function siteAdminRouter({
         });
       }
       if (change.siteAdmin !== undefined && change.siteAdmin !== user.isSiteAdmin) {
+        // A site admin always has a confirmed address and a password chosen on this site
+        // (L17): an old-site account is confirmed only once it's taken back with a reset link.
+        if (change.siteAdmin && user.emailVerifiedAt == null) {
+          throw new HttpError(
+            'conflict',
+            'Only an account that has confirmed its email can be a site admin',
+          );
+        }
+        if (change.siteAdmin && (change.disabled ?? user.disabled)) {
+          throw new HttpError('conflict', 'Enable the account before making it a site admin');
+        }
         users.setSiteAdmin(id, change.siteAdmin);
         audit.add({
           clubId: null,

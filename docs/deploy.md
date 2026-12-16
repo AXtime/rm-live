@@ -41,12 +41,13 @@ This is how live.axti.me is set up and moved over from the old site (L10). Files
      EnvironmentFile=/etc/caddy/env
      ```
    - Then `sudo systemctl reload caddy`.
-6. The first site admin. Do this straight after the first start, before importing the old site's data and before cutover: until there's a site admin, nobody is told about clubs waiting for approval or a failed nightly copy.
-   - Sign up on the site and verify the email. The verification email goes through SES; if SES is still in its sandbox, verify your own address in SES first, or the email never arrives.
-   - Then run `sudo systemd-run --pty --wait --collect -p User=rmlive -p EnvironmentFile=/etc/rmlive/env -p WorkingDirectory=/opt/rmlive/app npm run db -- site-admin you@example.com`. systemd reads the env file the same way the service does.
-   - Use your own new account, not one brought over from the old site. The import never makes anyone a site admin, whatever they were on the old site. If the import already ran and has your address, take that account back with Forgot password on the login page first; it then works with the command.
+6. The first site admin. Do this straight after the first start, before importing the old site's data and before cutover: until there's a site admin, nobody is told about clubs waiting for approval or a failed nightly copy, and the server logs a warning on start and every night.
+   - Run `sudo systemd-run --pty --wait --collect -p User=rmlive -p EnvironmentFile=/etc/rmlive/env -p WorkingDirectory=/opt/rmlive/app npm run db -- site-admin you@example.com --name "Your Name"`. systemd reads the env file the same way the service does.
+   - If the address has no account yet (or hasn't confirmed its email), the command makes it a site admin and prints a link to set its password. Open it within an hour; it works once, and setting the password also confirms the address, so SES doesn't need to reach you yet. Anyone with the link can set the password, so don't paste it anywhere. Run the command again for a new one.
+   - If you've already signed up and confirmed your email, the command just makes you a site admin.
+   - Use your own new account, not one brought over from the old site. The import never makes anyone a site admin, whatever they were on the old site, and the command refuses an old-site account that hasn't been taken back. If the import already ran and has your address, take that account back with Forgot password on the login page first; it then works with the command.
    - After that, site admins add others on the site admin page. Keep at least two, so one can undo the other's mistakes (site admins can't change their own account).
-   - Planned (L17 in the plan): the command will also take an address with no account yet and print a one-time link to set its password, so the first site admin won't need email working.
+   - `npm run db -- site-admins` lists them. If nobody can log in, `npm run db -- site-admin <email> --remove` takes the flag off an account, and the command above makes a new one. Both are in the history as "command line".
 
 ## Updating
 ```bash
