@@ -94,6 +94,21 @@ test('an account that never confirmed its email gets a link too', async (t) => {
   linkIn();
   assert.equal(users.getByEmail('sam@example.com')?.name, 'Sam', 'the account is kept');
   assert.equal(users.getByEmail('sam@example.com')?.isSiteAdmin, false);
+
+  // Sam confirms the address first: the printed link can't set another password.
+  const token = new URL(linkIn()).searchParams.get('token') ?? '';
+  const sam = apiClient(url);
+  const verified = await sam.post('/auth/verify', {
+    token: tokenFromMail(sent, 'sam@example.com', '/verify'),
+    password: PASSWORD,
+  });
+  assert.equal(verified.status, 200);
+  const late = await apiClient(url).post('/auth/password-reset/confirm', {
+    token,
+    password: 'another long password',
+  });
+  assert.equal(late.status, 400);
+  assert.equal(users.getByEmail('sam@example.com')?.isSiteAdmin, false);
 });
 
 test('an unused or expired link leaves no site admin behind', async (t) => {

@@ -228,6 +228,9 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
         throw new HttpError('validation', BAD_LINK);
       }
       users.markEmailVerified(found.user.id);
+      // The owner has a password and a confirmed address now: a site-admin command's link
+      // (L17) made before can't set another. Run the command again to make them a site admin.
+      siteAdminLinks.removeUnused(found.user.id);
       sessions.destroyForUser(found.user.id);
     });
     startSession(req, res, found.user.id);
@@ -384,6 +387,7 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
       // Following the link proves the address too. Older links that could log in go.
       users.markEmailVerified(user.id);
       tokens.removeUnused(user.id, 'verify');
+      siteAdminLinks.removeUnused(user.id);
       sessions.destroyForUser(user.id);
       if (grant) {
         tokens.removeUnused(user.id, 'reset');
@@ -422,6 +426,7 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
       // Links sent before the change can't set or use a password any more.
       tokens.removeUnused(auth.user.id, 'verify');
       tokens.removeUnused(auth.user.id, 'reset');
+      siteAdminLinks.removeUnused(auth.user.id);
       // Everyone else using the old password is logged out; this browser stays logged in.
       sessions.destroyOthersForUser(auth.user.id, auth.session.id);
     });
