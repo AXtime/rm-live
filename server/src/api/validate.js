@@ -30,12 +30,16 @@ export const UPLOAD_HEADER = 'x-rmlive-upload';
  * that cross-site without a CORS preflight (which we never allow), so together with
  * SameSite=Lax cookies it blocks cross-site form posts (CSRF). File uploads
  * send the raw file with an `X-RMLive-Upload: 1` header instead: a custom header needs the same
- * preflight, so it protects them the same way.
+ * preflight, so it protects them the same way. Calls from RM's server that carry a bearer
+ * token (a club key or a pairing's poll secret) pass too: a browser can't add an Authorization
+ * header cross-site without the same preflight, and RM 3.0.0-alpha.5 polls a pairing with no
+ * body at all, which was refused here, so its pairings never finished.
  * @type {import('express').RequestHandler}
  */
 export function requireJsonWrites(req, _res, next) {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return next();
   if (req.headers[UPLOAD_HEADER] === '1') return next();
+  if (/^Bearer\s+\S/i.test(req.headers.authorization ?? '')) return next();
   if (mediaType(req.headers['content-type']) !== 'application/json') {
     next(new HttpError('validation', 'Requests that change data must send JSON', { status: 415 }));
     return;
