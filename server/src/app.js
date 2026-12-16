@@ -6,6 +6,7 @@ import compression from 'compression';
 import express from 'express';
 import { authRouter } from './api/auth.js';
 import { backupsRouter, clubBackupsRouter } from './api/backups.js';
+import { CAPTURE_LIMITS, captureAdminRouter, capturesRouter } from './api/captures.js';
 import { clubRouter } from './api/club.js';
 import { clubAdminRouter } from './api/clubAdmin.js';
 import { clubsRouter } from './api/clubs.js';
@@ -203,6 +204,22 @@ export function createApp({
       }),
     );
   }
+  // Timer captures from RM's timer test (L33): anyone may send one (no account), so they need
+  // the private storage and the backup key, as cloud backups do. The raw zip, before the JSON
+  // parser.
+  const captures = db && storage && backupKey ? { db, storage, key: backupKey } : null;
+  if (captures) {
+    api.use(
+      capturesRouter({
+        ...captures,
+        addressLimit: createRateLimiter({
+          limit: CAPTURE_LIMITS.perAddressPerHour,
+          windowMs: 60 * 60 * 1000,
+          clock,
+        }),
+      }),
+    );
+  }
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
@@ -309,6 +326,7 @@ export function createApp({
         hub,
       }),
     );
+    if (captures) api.use(captureAdminRouter(captures));
     api.use(ingestRouter({ db, urls, ingestLimit, hub, photos: Boolean(photos), photoBackups }));
     api.use(standingsRouter({ db, urls, ingestLimit }));
     api.use(eventsRouter({ db, photoUrl }));
