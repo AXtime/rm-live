@@ -162,6 +162,22 @@ test('path A: RM pairs, an Admin approves on live, and RM collects the club’s 
   assert.equal(listed.body.installs[0].installId, undefined);
 });
 
+test('RM 3.0.0-alpha.5 polls with no body and no content type, and still collects its key', async (t) => {
+  const { url, alex, key, rmServer, unthrottle } = await setup(t);
+  const { code, pollSecret } = (await rmServer.post('/link/start', start('Old RM'))).body;
+  assert.equal((await alex.post(`/link/${code}/approve`, { club: 'nwr' })).status, 200);
+  unthrottle(code);
+  // An IP address is the platform's host, so fetch (which can't set Host) reaches it.
+  const res = await fetch(`${url}/api/v1/link/poll`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${pollSecret}` },
+  });
+  assert.equal(res.status, 200);
+  const body = /** @type {{ status: string, key: string }} */ (await res.json());
+  assert.equal(body.status, 'linked');
+  assert.equal(body.key, key);
+});
+
 test('a second computer gets the same key; a club whose key live never kept gets a new one', async (t) => {
   const { db, url, alex, key, rmServer, poll, unthrottle, sent } = await setup(t);
   const pair = async (
