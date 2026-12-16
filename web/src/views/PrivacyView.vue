@@ -40,6 +40,14 @@ const site = useSiteStore();
       club's Admins and Managers can download them.
     </p>
 
+    <h2>Timer recordings</h2>
+    <p>
+      RM's timer test can send a recording of what a club's timer sent, with the timer's name and
+      anything the sender typed (a club name, a note). Nothing else about the sender is kept with
+      it. Recordings are encrypted, only RM Live's site admins can see them, and they are never
+      published. Senders agree they may be used, anonymized, to test RM's timer support.
+    </p>
+
     <h2>Cookies and your browser</h2>
     <p>
       Logging in sets one cookie that keeps you logged in for up to 30 days. RM Live doesn't use

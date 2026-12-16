@@ -1,0 +1,338 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { createHash, randomBytes, randomInt } from 'node:crypto';
+import express from 'express';
+import * as v from 'valibot';
+import { mustBePlatform } from '../auth/clubAccess.js';
+import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
+import { decrypt, encrypt } from '../backups/crypto.js';
+import { createGate } from '../backups/store.js';
+import { zipEntries } from '../backups/zip.js';
+import { auditRepo } from '../db/repos/audit.js';
+import { capturesRepo } from '../db/repos/captures.js';
+import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
+import { whileUploading } from '../storage/removals.js';
+import { HttpError } from './errors.js';
+import { readBody } from './ingest.js';
+import { parseBody } from './validate.js';
+
+// Timer captures (L33): RM's timer test (its P5.9 capture kit) records what a club's timer
+// sends, labels it, and offers "Send to AXti.me". That send comes here with no account: a zip of
+// cap-*.axtcap recordings with the draft truth and report. Chris (2026-12-16): the readings are
+// not public. They are kept encrypted in the private file storage, only site admins list and
+// download them, and nothing here publishes them or sends them anywhere else (GitHub included).
+// A developer picks the ones that become test fixtures by hand.
+
+/** Most bytes one capture may be (the RM capture kit checks the same before sending). */
+export const MAX_CAPTURE_BYTES = 5 * 1024 * 1024;
+
+/** Most entries one capture's zip may list. */
+const MAX_ENTRIES = 200;
+
+/**
+ * Limits on what anyone can send, since no account is needed: per address, all together per
+ * day, and what is kept at once. Past the last two, sends are refused until a site admin clears
+ * old captures.
+ */
+export const CAPTURE_LIMITS = {
+  perAddressPerHour: 10,
+  perDay: 200,
+  count: 2000,
+  bytes: 2 * 1024 ** 3,
+};
+
+/** Crockford base32: no I, L, O or U, so a receipt read aloud or by phone can't be misheard. */
+const RECEIPT_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+/** A new receipt such as `CAP-7K3Q-M9XA`. */
+export function newReceipt() {
+  let s = '';
+  for (let i = 0; i < 8; i++) s += RECEIPT_ALPHABET[randomInt(RECEIPT_ALPHABET.length)];
+  return `CAP-${s.slice(0, 4)}-${s.slice(4)}`;
+}
+
+const ReceiptSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.toUpperCase(),
+  v.regex(/^CAP-[0-9A-Z]{4}-[0-9A-Z]{4}$/, 'not a receipt'),
+);
+
+/**
+ * Optional free text from a header, URL-encoded by RM.
+ * @param {number} max
+ * @param {string} label
+ */
+const text = (max, label) =>
+  v.optional(
+    v.pipe(
+      v.string(),
+      v.trim(),
+      v.maxLength(max, `${label} is at most ${max} characters`),
+      v.regex(/^[^\p{Cc}]*$/u, `${label} has control characters`),
+    ),
+    '',
+  );
+
+const HeadersSchema = v.object({
+  'x-capture-consent': v.literal(
+    'test-data',
+    'X-Capture-Consent must be test-data: the person agrees it may be used, anonymized, as test data',
+  ),
+  'x-capture-mode': v.picklist(
+    ['guided', 'event-day'],
+    'X-Capture-Mode must be guided or event-day',
+  ),
+  'x-capture-timer': text(100, 'X-Capture-Timer'),
+  'x-capture-club': text(100, 'X-Capture-Club'),
+  // The note may keep its line breaks; no other control characters.
+  'x-capture-note': v.optional(
+    v.pipe(
+      v.string(),
+      v.transform((s) => s.replace(/\r\n?/g, '\n')),
+      v.trim(),
+      v.maxLength(500, 'X-Capture-Note is at most 500 characters'),
+      v.regex(/^(?:[^\p{Cc}]|\n)*$/u, 'X-Capture-Note has control characters'),
+    ),
+    '',
+  ),
+  'x-rm-version': text(40, 'X-RM-Version'),
+});
+
+/**
+ * A header's value, URL-decoded (RM encodes them so any text fits). Missing → undefined.
+ * @param {import('express').Request} req
+ * @param {string} name
+ */
+function decodedHeader(req, name) {
+  const raw = req.headers[name];
+  if (typeof raw !== 'string') return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new HttpError('validation', `${name} is not valid URL encoding`, {
+      fields: { [name]: 'is not valid URL encoding' },
+    });
+  }
+}
+
+/**
+ * The zip's entry names, or a 415 when the body isn't a zip with at least one recording in it.
+ * @param {Buffer} data
+ * @returns {string[]}
+ */
+export function captureFiles(data) {
+  const notZip = (/** @type {string} */ why) =>
+    new HttpError('validation', `The capture must be a zip of timer recordings: ${why}`, {
+      status: 415,
+    });
+  if (data.length < 4 || data.readUInt32LE(0) !== 0x04034b50) throw notZip('this is not a zip');
+  let entries;
+  try {
+    entries = zipEntries(data);
+  } catch {
+    throw notZip('the zip is damaged');
+  }
+  if (entries.length > MAX_ENTRIES) throw notZip(`it has more than ${MAX_ENTRIES} files`);
+  const names = entries.map((e) => e.name.slice(0, 200));
+  if (!names.some((n) => /\.axtcap$/i.test(n))) throw notZip('it has no .axtcap recording');
+  return names;
+}
+
+/**
+ * A capture as the site admin list shows it.
+ * @param {import('../db/repos/captures.js').Capture} c
+ */
+const captureItem = (c) => ({
+  receipt: c.id,
+  mode: c.mode,
+  timer: c.timer,
+  clubName: c.clubName,
+  note: c.note,
+  rmVersion: c.rmVersion,
+  files: c.files,
+  size: c.size,
+  receivedAt: c.createdAt,
+  downloadedAt: c.downloadedAt,
+});
+
+/**
+ * Mounted before the JSON body parser: the upload is the raw zip. On the platform host only.
+ * @param {object} deps
+ * @param {import('../db/sqlite.js').Db} deps.db
+ * @param {import('../storage/storage.js').Storage} deps.storage The private file storage.
+ * @param {Buffer} deps.key The backup key; captures are encrypted with it.
+ * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.addressLimit
+ *   Sends per address.
+ * @param {typeof CAPTURE_LIMITS} [deps.limits]
+ * @returns {import('express').Router}
+ */
+export function capturesRouter({ db, storage, key, addressLimit, limits = CAPTURE_LIMITS }) {
+  const router = express.Router();
+  const repo = capturesRepo(db);
+  const removals = fileRemovalsRepo(db);
+  // Uploads are held in memory while read and encrypted: two at once at most.
+  const uploads = createGate(2);
+  const day = 24 * 60 * 60 * 1000;
+  const unavailable = () =>
+    new HttpError(
+      'internal',
+      'AXti.me is not taking timer captures right now. Download the zip and send it another way.',
+      { status: 503 },
+    );
+
+  router.post('/captures', async (req, res) => {
+    if (req.tenant?.kind !== 'platform') throw new HttpError('not_found', 'No such API endpoint');
+    const gate = addressLimit.hit(req.ip ?? '');
+    if (!gate.allowed) {
+      req.resume();
+      res.setHeader('Retry-After', String(Math.ceil(gate.retryAfterMs / 1000)));
+      throw new HttpError('validation', 'Too many captures from here. Try again later.', {
+        status: 429,
+      });
+    }
+    const headers = parseBody(HeadersSchema, {
+      'x-capture-consent': decodedHeader(req, 'x-capture-consent'),
+      'x-capture-mode': decodedHeader(req, 'x-capture-mode'),
+      'x-capture-timer': decodedHeader(req, 'x-capture-timer'),
+      'x-capture-club': decodedHeader(req, 'x-capture-club'),
+      'x-capture-note': decodedHeader(req, 'x-capture-note'),
+      'x-rm-version': decodedHeader(req, 'x-rm-version'),
+    });
+    if (repo.countSince(db.clock() - day) >= limits.perDay) {
+      req.resume();
+      res.setHeader('Retry-After', String(60 * 60));
+      throw new HttpError('validation', 'AXti.me has had too many captures today. Try tomorrow.', {
+        status: 429,
+      });
+    }
+    const full = () => {
+      const use = repo.usage();
+      return use.count >= limits.count || use.bytes + MAX_CAPTURE_BYTES > limits.bytes;
+    };
+    if (full()) {
+      req.resume();
+      throw unavailable();
+    }
+    const saved = await uploads.run(async () => {
+      const data = await readBody(req, MAX_CAPTURE_BYTES);
+      const files = captureFiles(data);
+      const storageKey = `captures/${randomBytes(16).toString('hex')}.bin`;
+      // Queued first, so a crash before it's recorded leaves no file behind (removed nightly).
+      removals.add([storageKey]);
+      const row = await whileUploading(storageKey, async () => {
+        await storage.put(storageKey, encrypt(key, data), {
+          contentType: 'application/octet-stream',
+        });
+        return db.transaction(() => {
+          if (full()) return null;
+          // A clash among 32^8 receipts is unlikely, but a second try costs nothing.
+          let id = newReceipt();
+          while (repo.get(id)) id = newReceipt();
+          const row = repo.insert({
+            id,
+            mode: headers['x-capture-mode'],
+            timer: headers['x-capture-timer'],
+            clubName: headers['x-capture-club'],
+            note: headers['x-capture-note'],
+            rmVersion: headers['x-rm-version'],
+            files,
+            size: data.length,
+            sha256: createHash('sha256').update(data).digest('hex'),
+            storageKey,
+          });
+          removals.done(storageKey);
+          return row;
+        });
+      });
+      if (!row) {
+        // Filled up while this one was arriving.
+        await storage.remove(storageKey).then(
+          () => removals.done(storageKey),
+          () => {}, // Stays queued for the nightly retry.
+        );
+        throw unavailable();
+      }
+      return row;
+    });
+    res.status(201).json({
+      receipt: saved.id,
+      receivedAt: new Date(saved.createdAt).toISOString(),
+      size: saved.size,
+    });
+  });
+
+  return router;
+}
+
+/**
+ * The site admin's list: see, download and delete captures.
+ * @param {object} deps
+ * @param {import('../db/sqlite.js').Db} deps.db
+ * @param {import('../storage/storage.js').Storage} deps.storage
+ * @param {Buffer} deps.key
+ * @param {typeof CAPTURE_LIMITS} [deps.limits]
+ * @returns {import('express').Router}
+ */
+export function captureAdminRouter({ db, storage, key, limits = CAPTURE_LIMITS }) {
+  const router = express.Router();
+  const repo = capturesRepo(db);
+  const removals = fileRemovalsRepo(db);
+  const downloads = createGate(2);
+
+  router.get('/admin/captures', requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    res.set('Cache-Control', 'no-store');
+    res.json({
+      items: repo.list().map(captureItem),
+      usage: repo.usage(),
+      limits: { count: limits.count, bytes: limits.bytes },
+    });
+  });
+
+  router.get('/admin/captures/:receipt/file', requireSiteAdmin, async (req, res) => {
+    mustBePlatform(req);
+    const capture = repo.get(parseBody(ReceiptSchema, req.params.receipt));
+    if (!capture) throw new HttpError('not_found', 'No such capture');
+    const data = await downloads.run(async () => {
+      const file = await storage.get(capture.storageKey);
+      if (!file) throw new HttpError('internal', 'The capture file is missing');
+      const plain = decrypt(key, file);
+      if (createHash('sha256').update(plain).digest('hex') !== capture.sha256) {
+        throw new HttpError('internal', 'The capture file is damaged');
+      }
+      return plain;
+    });
+    repo.markDownloaded(capture.id);
+    res.attachment(`${capture.id}.zip`);
+    res.set({ 'Content-Type': 'application/zip', 'Cache-Control': 'no-store' });
+    res.send(data);
+  });
+
+  router.delete('/admin/captures/:receipt', requireSiteAdmin, async (req, res) => {
+    mustBePlatform(req);
+    const receipt = parseBody(ReceiptSchema, req.params.receipt);
+    const auth = mustAuth(req);
+    const capture = db.transaction(() => {
+      const found = repo.get(receipt);
+      if (!found) return null;
+      repo.remove(found.id);
+      removals.add([found.storageKey]);
+      auditRepo(db).add({
+        clubId: null,
+        userId: auth.user.id,
+        action: 'capture.deleted',
+        detail: { receipt: found.id, timer: found.timer, clubName: found.clubName },
+        ip: req.ip,
+      });
+      return found;
+    });
+    if (!capture) throw new HttpError('not_found', 'No such capture');
+    await storage.remove(capture.storageKey).then(
+      () => removals.done(capture.storageKey),
+      () => {}, // Stays queued for the nightly retry.
+    );
+    res.status(204).end();
+  });
+
+  return router;
+}
