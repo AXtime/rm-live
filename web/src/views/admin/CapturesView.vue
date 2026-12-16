@@ -38,6 +38,9 @@ async function remove(c) {
   if (!page.error.value) await load();
 }
 
+/** @type {Record<string, string>} */
+const MODES = { guided: 'guided test', 'event-day': 'event day', live: 'live view' };
+
 /** @param {number} bytes */
 const size = (bytes) =>
   bytes >= 1024 ** 3
@@ -72,7 +75,7 @@ const recordings = (files) => files.filter((f) => /\.axtcap$/i.test(f)).length;
           <span>
             <strong>{{ c.receipt }}</strong>
             <span class="muted">
-              · {{ when(c.receivedAt) }} · {{ c.mode === 'event-day' ? 'event day' : 'guided test' }}
+              · {{ when(c.receivedAt) }} · {{ MODES[c.mode] ?? c.mode }}
               · {{ recordings(c.files) }} {{ recordings(c.files) === 1 ? 'recording' : 'recordings' }}, {{ size(c.size) }}
               <template v-if="c.rmVersion"> · RM {{ c.rmVersion }}</template>
               <template v-if="!c.downloadedAt"> · new</template>

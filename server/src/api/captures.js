@@ -80,8 +80,8 @@ const HeadersSchema = v.object({
     'X-Capture-Consent must be test-data: the person agrees it may be used, anonymized, as test data',
   ),
   'x-capture-mode': v.picklist(
-    ['guided', 'event-day'],
-    'X-Capture-Mode must be guided or event-day',
+    ['guided', 'event-day', 'live'],
+    'X-Capture-Mode must be guided, event-day or live',
   ),
   'x-capture-timer': text(100, 'X-Capture-Timer'),
   'x-capture-club': text(100, 'X-Capture-Club'),

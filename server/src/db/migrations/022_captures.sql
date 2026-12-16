@@ -6,7 +6,7 @@
 -- Numbered 022 so it never shares a number with L23's 021 on its own branch.
 CREATE TABLE captures (
   id           TEXT PRIMARY KEY,       -- the receipt the club quotes, e.g. CAP-7K3Q-M9XA
-  mode         TEXT NOT NULL CHECK (mode IN ('guided', 'event-day')),
+  mode         TEXT NOT NULL CHECK (mode IN ('guided', 'event-day', 'live')),
   timer        TEXT NOT NULL DEFAULT '',
   club_name    TEXT NOT NULL DEFAULT '',
   note         TEXT NOT NULL DEFAULT '',

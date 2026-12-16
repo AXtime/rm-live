@@ -5,7 +5,7 @@ import { del, get } from './client.js';
  * A timer capture sent from RM's timer test (L33).
  * @typedef {object} CaptureItem
  * @property {string} receipt
- * @property {'guided' | 'event-day'} mode
+ * @property {'guided' | 'event-day' | 'live'} mode
  * @property {string} timer
  * @property {string} clubName
  * @property {string} note

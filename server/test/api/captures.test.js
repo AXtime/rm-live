@@ -192,6 +192,7 @@ test('only the headers RM must send are required, and the zip must hold a record
   const { url } = await setup(t);
   const minimal = { 'x-capture-consent': 'test-data', 'x-capture-mode': 'event-day' };
   assert.equal((await send(url, ZIP, minimal)).status, 201);
+  assert.equal((await send(url, ZIP, { ...minimal, 'x-capture-mode': 'live' })).status, 201);
 
   const noConsent = await send(url, ZIP, { ...GOOD, 'x-capture-consent': '' });
   assert.equal(noConsent.status, 400);

@@ -5,7 +5,7 @@
 /**
  * @typedef {object} Capture
  * @property {string} id The receipt.
- * @property {'guided' | 'event-day'} mode
+ * @property {'guided' | 'event-day' | 'live'} mode
  * @property {string} timer
  * @property {string} clubName
  * @property {string} note
@@ -28,7 +28,7 @@ function toCapture(row) {
   }
   return {
     id: String(row.id),
-    mode: row.mode === 'event-day' ? 'event-day' : 'guided',
+    mode: row.mode === 'event-day' || row.mode === 'live' ? row.mode : 'guided',
     timer: String(row.timer),
     clubName: String(row.club_name),
     note: String(row.note),
