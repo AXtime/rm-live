@@ -107,6 +107,8 @@ const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
  * @param {string} [deps.webDist] Folder with the built web app.
  * @param {import('./push/webPush.js').PushSender | null} [deps.pushSender] Sends notifications
  *   to followed drivers' browsers (A1); without it they are off.
+ * @param {{ mailTransport: 'log' | 'memory' | 'ses', storageKind: 'disk' | 's3' }} [deps.serverInfo]
+ *   How the server is set up, for the site admin's Overview (L23).
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
  * @returns {import('express').Express}
@@ -122,6 +124,7 @@ export function createApp({
   mailer,
   clock = Date.now,
   getDbInfo = () => null,
+  serverInfo = { mailTransport: 'log', storageKind: 'disk' },
   findClub = () => null,
   webDist = DEFAULT_WEB_DIST,
   sourceUrl = DEFAULT_SOURCE_URL,
@@ -324,6 +327,14 @@ export function createApp({
         photoFiles: photos?.files ?? null,
         log,
         hub,
+        server: {
+          version,
+          startedAt,
+          clock,
+          getDbInfo,
+          ...serverInfo,
+          photosOn: Boolean(photos),
+        },
       }),
     );
     if (captures) api.use(captureAdminRouter(captures));

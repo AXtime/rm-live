@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { run } from '../../src/cli/db.js';
 import { migrate } from '../../src/db/migrate.js';
+import { nightlyRunsRepo } from '../../src/db/repos/nightlyRuns.js';
 import { usersRepo } from '../../src/db/repos/users.js';
 import { openDatabase } from '../../src/db/sqlite.js';
 import { createMailer } from '../../src/mail/mailer.js';
@@ -87,6 +88,33 @@ test('warns every night while there is no site admin to tell (L17)', async (t) =
     log.lines.some((l) => l.includes('There is no site admin')),
     true,
   );
+});
+
+test('each night is recorded for the Overview, failures too (L23)', async (t) => {
+  const { dir, db, log, storage, mailer } = setup(t);
+  let now = Date.UTC(2027, 3, 11, 10);
+  const clock = () => now;
+  await runNightly({ db, storage, key: KEY, dataDir: dir, mailer, log, certHost: null, clock });
+  const ok = nightlyRunsRepo(db).last();
+  assert.equal(ok?.copyKey, dbBackupKey('2027-04-11'));
+  assert.deepEqual(ok?.problems, []);
+
+  now += DAY;
+  const broken = { ...storage, put: async () => Promise.reject(new Error('bucket gone')) };
+  await runNightly({
+    db,
+    storage: broken,
+    key: KEY,
+    dataDir: dir,
+    mailer,
+    log,
+    certHost: null,
+    clock,
+  });
+  const failed = nightlyRunsRepo(db).last();
+  assert.equal(failed?.copyKey, null);
+  assert.match(failed?.problems[0] ?? '', /bucket gone/);
+  assert.equal(nightlyRunsRepo(db).lastCopy()?.startedAt, Date.UTC(2027, 3, 11, 10));
 });
 
 test('daily copies are kept 30 days; copies from the 1st of a month a year', () => {

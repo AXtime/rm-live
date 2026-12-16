@@ -1,0 +1,73 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-only -->
+<!-- The site admin area on live.axti.me (L23): a tab per kind of work, each with its own
+     address so emails and bookmarks can point straight at it. -->
+<script setup>
+import { computed } from 'vue';
+import PageHeader from '../../components/PageHeader.vue';
+import ApprovalsView from './ApprovalsView.vue';
+import CapturesView from './CapturesView.vue';
+import OldBackupsView from './OldBackupsView.vue';
+import SiteAnnouncementView from './SiteAnnouncementView.vue';
+import SiteClubsView from './SiteClubsView.vue';
+import SiteHistoryView from './SiteHistoryView.vue';
+import SiteOverviewView from './SiteOverviewView.vue';
+import SiteUsersView from './SiteUsersView.vue';
+
+const props = defineProps({
+  section: {
+    type: String,
+    default: 'overview',
+    validator: (/** @type {string} */ s) =>
+      ['overview', 'clubs', 'accounts', 'storage', 'mail', 'history'].includes(s),
+  },
+});
+
+const TABS = [
+  { section: 'overview', label: 'Overview', to: '/admin' },
+  { section: 'clubs', label: 'Clubs', to: '/admin/clubs' },
+  { section: 'accounts', label: 'Accounts', to: '/admin/accounts' },
+  { section: 'storage', label: 'Storage', to: '/admin/storage' },
+  { section: 'mail', label: 'Mail', to: '/admin/mail' },
+  { section: 'history', label: 'History', to: '/admin/history' },
+];
+const current = computed(() => TABS.find((t) => t.section === props.section) ?? TABS[0]);
+</script>
+
+<template>
+  <div class="stack" data-testid="site-admin">
+    <PageHeader title="Site admin" />
+    <nav class="admin-tabs" aria-label="Site admin">
+      <RouterLink
+        v-for="t in TABS"
+        :key="t.section"
+        :to="t.to"
+        class="btn"
+        :class="{ 'btn-primary': t.section === current.section }"
+        :aria-current="t.section === current.section ? 'page' : undefined"
+      >
+        {{ t.label }}
+      </RouterLink>
+    </nav>
+
+    <SiteOverviewView v-if="current.section === 'overview'" />
+    <div v-else-if="current.section === 'clubs'" class="panels">
+      <ApprovalsView class="panel-wide" />
+      <SiteClubsView class="card panel-wide" />
+    </div>
+    <SiteUsersView v-else-if="current.section === 'accounts'" class="card" />
+    <div v-else-if="current.section === 'storage'" class="panels">
+      <OldBackupsView class="card panel-wide" />
+      <CapturesView class="card panel-wide" />
+    </div>
+    <SiteAnnouncementView v-else-if="current.section === 'mail'" class="card readable" />
+    <SiteHistoryView v-else-if="current.section === 'history'" class="card" />
+  </div>
+</template>
+
+<style scoped>
+.admin-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+</style>

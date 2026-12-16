@@ -3,7 +3,6 @@
 <script setup>
 import { onMounted, ref } from 'vue';
 import { decideApproval, fetchApprovals } from '../../api/clubs.js';
-import PageHeader from '../../components/PageHeader.vue';
 import { useForm } from '../../composables/useForm.js';
 
 /** @type {import('vue').Ref<any[] | null>} */
@@ -29,12 +28,12 @@ async function decide(id, decision) {
 </script>
 
 <template>
-  <section class="stack readable" data-testid="approvals">
-    <PageHeader title="Clubs waiting for approval" />
+  <section class="stack readable" aria-labelledby="approvals-h" data-testid="approvals">
+    <h2 id="approvals-h">Clubs waiting for approval</h2>
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
     <p v-if="approvals && approvals.length === 0" class="muted">Nothing is waiting.</p>
     <article v-for="a in approvals ?? []" :key="a.id" class="card stack">
-      <h2>{{ a.clubName }} <span class="muted">({{ a.clubSlug }})</span></h2>
+      <h3>{{ a.clubName }} <span class="muted">({{ a.clubSlug }})</span></h3>
       <p>
         {{ a.reason }}<template v-if="a.matchedClubName">: looks like {{ a.matchedClubName }}</template>
       </p>
