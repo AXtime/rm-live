@@ -121,6 +121,19 @@ export function oldBackupsRepo(db) {
     },
 
     /**
+     * How many backups have been given to this club. For a club still waiting to be claimed,
+     * these are the ones the importer gave it because the club already held their cloud key.
+     * @param {number} clubId
+     * @returns {number}
+     */
+    countGivenTo(clubId) {
+      const row = /** @type {any} */ (
+        db.prepare('SELECT COUNT(*) AS n FROM old_backups WHERE claimed_club_id = ?').get(clubId)
+      );
+      return Number(row.n);
+    },
+
+    /**
      * Mark a backup as claimed by a club.
      * @param {string} id
      * @param {number} clubId

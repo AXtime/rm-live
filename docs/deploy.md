@@ -133,8 +133,8 @@ The old site is no longer running, so there's nothing to switch over from: the n
    - Register a test club, send from RM 3 and RM 2.3, and check backups and posted results.
    - Run the load test against it (see [load-test.md](load-test.md)).
 2. **Bring the old data across** (after the first site admin exists)
-   - Import the old backups: `npm run import:old-backups -- <folder>` (L7).
    - Import the old site's database: L11.
+   - Then import the old backups (L7): copy the old bucket down with `aws s3 sync s3://axtime-backups <folder>` and run `npm run import:old-backups -- <folder>` on the server the same way, dry run first. Each backup goes straight to its waiting club, matched by the cloud key inside. The real bucket (1,216 zips, 1.6 GB) took a few seconds.
 3. **After**
    - Watch the logs for a day.
    - Delete the test club.

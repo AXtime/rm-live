@@ -132,9 +132,14 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
     const body = parseBody(CheckSchema, req.body);
     if ('key' in body) limitKeyTries(res, auth.user.id);
     const club = clubToClaim(body, auth.user.id);
+    // Backups still filed under the club's old id, plus those the backup import already gave
+    // it by cloud key (the old site's import stores each waiting club's key first).
     const backups = old
       .legacyIdsOf(club.id)
-      .reduce((n, id) => n + oldBackups.unclaimedByOldClub(id).length, 0);
+      .reduce(
+        (n, id) => n + oldBackups.unclaimedByOldClub(id).length,
+        oldBackups.countGivenTo(club.id),
+      );
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       club: { slug: club.slug, name: club.name, url: urls.club(club.slug, '/') },

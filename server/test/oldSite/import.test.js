@@ -523,13 +523,30 @@ test('claiming checks the club first, then takes its new address and the opt-in'
   const byKey = await stranger.post('/clubs/claim/check', { key: KEY_B });
   assert.equal(byKey.status, 200);
   assert.equal(byKey.body.club.slug, 'bax');
+  // A backup the backup import already gave the waiting club (it held the old cloud key) counts
+  // too, as it comes with the claim.
+  const { oldBackupsRepo } = await import('../../src/db/repos/oldBackups.js');
+  const given = oldBackupsRepo(server.db).insert({
+    id: 'oldbk0002',
+    keyHash: 'a'.repeat(64),
+    oldClubId: CLUB_A,
+    clubName: 'Tri Rivers Region',
+    label: 'later',
+    fileName: 'axtime-backup_later_2019-07-01-12-00-00.zip',
+    size: 10,
+    sha256: 'd'.repeat(64),
+    storageKey: 'old-backups/given.zip.rmlb',
+    madeAt: Date.UTC(2019, 6, 1, 12),
+  });
+  const trr = /** @type {any} */ (clubsRepo(server.db).getBySlug('trr'));
+  oldBackupsRepo(server.db).markClaimed(given.id, trr.id);
   const check = await owner.post('/clubs/claim/check', { slug: 'trr' });
   assert.equal(check.status, 200);
   assert.deepEqual(check.body, {
     club: { slug: 'trr', name: 'Tri Rivers Region', url: 'http://trr.axti.test/' },
     events: 1,
     reports: 1,
-    backups: 1,
+    backups: 2,
   });
 
   // A new address must be free, not reserved, and the right shape; the opt-in a yes or no.
