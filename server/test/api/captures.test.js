@@ -288,8 +288,9 @@ test('site admins list, download and delete captures; others cannot', async (t) 
  * The upload router alone, with small limits, on a platform host.
  * @param {import('node:test').TestContext} t
  * @param {Partial<typeof import('../../src/api/captures.js').CAPTURE_LIMITS>} limits
+ * @param {number} [readDeadlineMs]
  */
-async function smallServer(t, limits) {
+async function smallServer(t, limits, readDeadlineMs = 60_000) {
   let now = 1_750_000_000_000;
   const db = testDb(t, { clock: () => now });
   const storage = diskStorage(tempDir(t));
@@ -306,6 +307,7 @@ async function smallServer(t, limits) {
       key: randomBytes(32),
       addressLimit: createRateLimiter({ limit: 100, windowMs: 60 * 60 * 1000 }),
       limits: { perAddressPerHour: 100, perDay: 100, count: 100, bytes: 2 ** 40, ...limits },
+      readDeadlineMs,
     }),
   );
   app.use(
@@ -342,6 +344,25 @@ test('when the space for captures is full, sends get 503 until some are deleted'
   const res = await send(url, ZIP, GOOD);
   assert.equal(res.status, 503);
   capturesRepo(db).remove(first.body.receipt);
+  assert.equal((await send(url, ZIP, GOOD)).status, 201);
+});
+
+test('a send that stalls is cut off, and the next one from that address goes through', async (t) => {
+  const { url } = await smallServer(t, {}, 200);
+  const base = new URL(url);
+  const stalled = await new Promise((resolve) => {
+    const req = http.request({
+      hostname: base.hostname,
+      port: base.port,
+      path: '/api/v1/captures',
+      method: 'POST',
+      headers: { ...GOOD, 'content-length': String(ZIP.length) },
+    });
+    req.on('response', (res) => resolve(res.statusCode));
+    req.on('error', () => resolve('closed'));
+    req.write(ZIP.subarray(0, 10)); // and never the rest
+  });
+  assert.ok(stalled === 408 || stalled === 'closed', String(stalled));
   assert.equal((await send(url, ZIP, GOOD)).status, 201);
 });
 

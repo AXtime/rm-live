@@ -164,14 +164,54 @@ const captureItem = (c) => ({
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.addressLimit
  *   Sends per address.
  * @param {typeof CAPTURE_LIMITS} [deps.limits]
+ * @param {number} [deps.readDeadlineMs] How long a body may take to arrive (5 MB in two minutes
+ *   is about 350 kbit/s, slower than a weak phone hotspot).
  * @returns {import('express').Router}
  */
-export function capturesRouter({ db, storage, key, addressLimit, limits = CAPTURE_LIMITS }) {
+export function capturesRouter({
+  db,
+  storage,
+  key,
+  addressLimit,
+  limits = CAPTURE_LIMITS,
+  readDeadlineMs = 2 * 60 * 1000,
+}) {
   const router = express.Router();
   const repo = capturesRepo(db);
   const removals = fileRemovalsRepo(db);
-  // Uploads are held in memory while read and encrypted: two at once at most.
+  // A body is read under its address's own turn (one at a time per address), with a deadline,
+  // so a sender on a slow or stalling link only ever holds up itself. Encrypting and storing
+  // then takes one of two shared turns, which no network wait can hold.
   const uploads = createGate(2);
+  /** @type {Map<string, ReturnType<typeof createGate>>} */
+  const addressTurns = new Map();
+  /** @template T @param {string} address @param {() => Promise<T>} fn @returns {Promise<T>} */
+  const addressTurn = async (address, fn) => {
+    let gate = addressTurns.get(address);
+    if (!gate) {
+      gate = createGate(1);
+      addressTurns.set(address, gate);
+    }
+    try {
+      return await gate.run(fn);
+    } finally {
+      if (!gate.busy()) addressTurns.delete(address);
+    }
+  };
+  /** @param {import('express').Request} req @returns {Promise<Buffer>} */
+  const readWithDeadline = (req) => {
+    /** @type {NodeJS.Timeout | undefined} */
+    let timer;
+    const late = new Promise((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(new HttpError('validation', 'The capture took too long to arrive', { status: 408 }));
+        req.destroy();
+      }, readDeadlineMs);
+    });
+    return /** @type {Promise<Buffer>} */ (
+      Promise.race([readBody(req, MAX_CAPTURE_BYTES), late]).finally(() => clearTimeout(timer))
+    );
+  };
   const day = 24 * 60 * 60 * 1000;
   const unavailable = () =>
     new HttpError(
@@ -213,9 +253,9 @@ export function capturesRouter({ db, storage, key, addressLimit, limits = CAPTUR
       req.resume();
       throw unavailable();
     }
+    const data = await addressTurn(req.ip ?? '', () => readWithDeadline(req));
+    const files = captureFiles(data);
     const saved = await uploads.run(async () => {
-      const data = await readBody(req, MAX_CAPTURE_BYTES);
-      const files = captureFiles(data);
       const storageKey = `captures/${randomBytes(16).toString('hex')}.bin`;
       // Queued first, so a crash before it's recorded leaves no file behind (removed nightly).
       removals.add([storageKey]);
