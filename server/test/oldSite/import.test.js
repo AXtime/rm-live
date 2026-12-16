@@ -148,7 +148,8 @@ function makeDump(t) {
       email: 'Old.Admin@example.com',
       name: 'Old Admin',
       password: 'not-a-real-hash',
-      role: 'club admin',
+      // The old site's owner role: it imports as the club's Admin at most (L17).
+      role: 'admin',
       club: CLUB_A,
       enabled: true,
       emailVerified: true,
@@ -253,6 +254,7 @@ test('imports clubs, keys, events, results and accounts, once, without private d
 
   const user = /** @type {any} */ (usersRepo(db).getByEmail('old.admin@example.com'));
   assert.equal(user.emailVerifiedAt, null);
+  assert.equal(user.isSiteAdmin, false, 'the old site never makes a site admin');
   assert.equal(usersRepo(db).getByEmail('gone@example.com'), null);
 
   // Nothing private was kept: no member ids, contact details or phone numbers.

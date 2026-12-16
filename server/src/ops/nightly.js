@@ -10,6 +10,10 @@ import { backupDatabase } from './dbBackup.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
+/** Logged on start and every night while nobody would get the site admins' emails (L17). */
+export const NO_SITE_ADMIN =
+  'There is no site admin, so nobody is told about clubs waiting for approval or nightly problems. Make one: npm run db -- site-admin <email>';
+
 /** Warn site admins when the certificate has fewer days than this left. */
 export const CERT_WARN_DAYS = 14;
 
@@ -82,9 +86,11 @@ export async function runNightly({
       );
     }
   }
+  const siteAdmins = usersRepo(db).siteAdminEmails();
+  if (!siteAdmins.length) log.warn(NO_SITE_ADMIN);
   if (problems.length) {
     log.warn('Nightly checks found problems', { problems });
-    await notify({ mailer, log }, usersRepo(db).siteAdminEmails(), {
+    await notify({ mailer, log }, siteAdmins, {
       subject: 'RM Live: nightly checks need a look',
       text: `${problems.map((p) => `- ${p}`).join('\n')}\n\n— RM Live`,
     });

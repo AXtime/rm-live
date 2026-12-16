@@ -205,6 +205,27 @@ test('site admins disable accounts and make site admins, never their own', async
   assert.equal((await boss.get('/admin/audit?before=x')).status, 400);
 });
 
+test('only a confirmed, enabled account can be made a site admin (L17)', async (t) => {
+  const { db, boss, alex, id } = await setup(t);
+  const users = usersRepo(db);
+  const waiting = users.insert({ email: 'new@example.com', name: 'New', passwordHash: 'x' });
+  const res = await boss.patch(`/admin/users/${waiting.id}`, { siteAdmin: true });
+  assert.equal(res.status, 409);
+  assert.equal(users.getById(waiting.id)?.isSiteAdmin, false);
+
+  // An old-site account that hasn't been taken back has no confirmed address either.
+  db.prepare('UPDATE users SET legacy_id = ? WHERE id = ?').run('old-1', waiting.id);
+  assert.equal((await boss.patch(`/admin/users/${waiting.id}`, { siteAdmin: true })).status, 409);
+
+  const alexId = id('alex@example.com');
+  assert.equal(
+    (await boss.patch(`/admin/users/${alexId}`, { disabled: true, siteAdmin: true })).status,
+    409,
+  );
+  assert.equal(users.getById(alexId)?.disabled, false, 'nothing changed');
+  assert.equal((await alex.patch(`/admin/users/${alexId}`, { siteAdmin: true })).status, 403);
+});
+
 test('announcements reach every club’s Admins once, each with a link that stops them', async (t) => {
   const { url, sent, boss, alex } = await setup(t);
   const body = { subject: 'RM 3 is out', text: 'Get it from the usual place.' };

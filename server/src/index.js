@@ -11,10 +11,12 @@ import { emailTokensRepo } from './db/repos/emailTokens.js';
 import { linksRepo } from './db/repos/links.js';
 import { loginHandoffsRepo } from './db/repos/loginHandoffs.js';
 import { pushRepo } from './db/repos/push.js';
+import { siteAdminLinksRepo } from './db/repos/siteAdminLinks.js';
+import { usersRepo } from './db/repos/users.js';
 import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
 import { createMailer } from './mail/mailer.js';
-import { everyDayAt, runNightly } from './ops/nightly.js';
+import { everyDayAt, NO_SITE_ADMIN, runNightly } from './ops/nightly.js';
 import { loadVapidKeys } from './push/vapid.js';
 import { createWebPushSender } from './push/webPush.js';
 import { attachSockets } from './realtime/sockets.js';
@@ -78,6 +80,7 @@ export async function startServer({
     throw err;
   }
   const openDb = db;
+  if (!usersRepo(openDb).siteAdminEmails().length) log.warn(NO_SITE_ADMIN);
 
   // Expired sessions and old email links are only removed on use; sweep the rest hourly.
   const sessions = sessionStore(openDb);
@@ -90,6 +93,7 @@ export async function startServer({
       handoffs.purge(openDb.clock());
       linksRepo(openDb).purge(openDb.clock());
       pushRepo(openDb).purge();
+      siteAdminLinksRepo(openDb).purge(openDb.clock());
     },
     60 * 60 * 1000,
   );

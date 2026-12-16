@@ -13,6 +13,12 @@
  * @property {number} createdAt
  */
 
+/**
+ * The password hash of an account made by the site-admin command (L17) before its owner follows
+ * the set-password link: no password matches it.
+ */
+export const NO_PASSWORD_YET = '!not-set';
+
 const COLUMNS = `id, email, name, email_verified_at, is_site_admin, disabled, last_login_at,
   created_at`;
 
@@ -208,6 +214,29 @@ export function usersRepo(db) {
         db.clock(),
         id,
       );
+    },
+
+    /** @returns {User[]} Every account flagged site admin, whatever its state (L17). */
+    listSiteAdmins() {
+      return db
+        .prepare(`SELECT ${COLUMNS} FROM users WHERE is_site_admin = 1 ORDER BY id`)
+        .all()
+        .map(toUser);
+    },
+
+    /**
+     * True for an account brought from the old site (L11) whose owner hasn't taken it back with
+     * a reset link yet: it has no password on this site, so it must never become a site admin.
+     * @param {number} id
+     */
+    isOldSiteNotTakenBack(id) {
+      const row = db
+        .prepare(
+          `SELECT 1 FROM users WHERE id = ? AND legacy_id IS NOT NULL
+             AND email_verified_at IS NULL`,
+        )
+        .get(id);
+      return Boolean(row);
     },
   };
 }
