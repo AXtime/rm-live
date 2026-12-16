@@ -229,14 +229,14 @@ test('writes must be JSON, and errors never leak details', async (t) => {
     body: '{}',
   });
   assert.equal(withCharset.status, 409);
-  // RM's server, with a bearer token, may write without JSON (a browser can't send that header
-  // cross-site); a bearer header with no token is not one.
-  const bearer = await fetch(`${base}/api/v1/teapot`, {
+  // Only RM's pairing poll with its bearer secret may skip JSON (RM 3.0.0-alpha.5 sends none);
+  // a bearer token elsewhere, or a bearer header with no token, doesn't.
+  const elsewhere = await fetch(`${base}/api/v1/teapot`, {
     method: 'POST',
     headers: { authorization: 'Bearer some-token' },
   });
-  assert.equal(bearer.status, 409);
-  const emptyBearer = await fetch(`${base}/api/v1/teapot`, {
+  assert.equal(elsewhere.status, 415);
+  const emptyBearer = await fetch(`${base}/api/v1/link/poll`, {
     method: 'POST',
     headers: { authorization: 'Bearer ' },
   });
