@@ -2,12 +2,14 @@ node_modules/
 dist/
 coverage/
 data/
+/data-*/
 *.db
 *.db-wal
 *.db-shm
 rmlive.config.json
 .env
 .env.*
+env/*.local.env
 .DS_Store
 Thumbs.db
 playwright-report/

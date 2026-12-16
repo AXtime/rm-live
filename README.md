@@ -33,7 +33,25 @@ If a port is taken, choose others:
 RMLIVE_WEB_PORT=5190 RMLIVE_PORT=3010 npm run dev
 ```
 
-Vite allows one dev server per checkout, so stop any other `npm run dev` here first. Running `npm run dev` inside `web/` on its own starts only the pages, so every API call fails until the API server is running too. Emails in development are written to `data/mail/` instead of being sent.
+### Settings profiles
+Instead of typing `RMLIVE_*` variables each time, put them in a file:
+
+| Command | Settings from |
+|---|---|
+| `npm run dev` | `.env` in the checkout, if there is one (not committed) |
+| `npm run dev -- --env second-site` | `env/second-site.env`, with your own `env/second-site.local.env` (not committed) over it |
+| `npm run dev -- --env path/to/my.env` | that file |
+
+Committed profiles, each with its own data folder (`data-<name>/`, not committed) and ports, so they run beside your usual `npm run dev`:
+
+| Profile | What it is | Open |
+|---|---|---|
+| `second-site` | A fresh RM Live: no clubs, no site admin | `http://live.localhost:5182` |
+| `r2` | Files in an R2 (or S3) test bucket, as in production; put the bucket and keys in `env/r2.local.env` | `http://live.localhost:5184` |
+
+[`env/example.env`](env/example.env) lists every setting; copy it to `.env` or `env/<name>.local.env` for your own. Variables set in your shell win over the files, and the files win over `rmlive.config.json` in the data folder. Keys and passwords go only in `.env` or `*.local.env`. Other commands take a profile with Node's own flag, for example the first site admin of the second site: `node --env-file=env/second-site.env server/src/cli/db.js site-admin you@example.com`. RM 3's `live-local` profile (`npm run dev -- --env live-local` in axtime-rm) sends to the usual one here, on port 3000.
+
+Vite allows one dev server per checkout, so stop any other plain `npm run dev` here first (a profile is let through, since it has its own port). Running `npm run dev` inside `web/` on its own starts only the pages, so every API call fails until the API server is running too. Emails in development are written to `data/mail/` instead of being sent.
 
 `npm test` runs the tests and `npm run check` runs everything CI runs. [AGENTS.md](AGENTS.md) has the rest of the commands and settings.
 
