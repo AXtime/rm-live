@@ -4,7 +4,7 @@ import { RESET_TTL_MS } from '../api/auth.js';
 import { EmailSchema, NameSchema } from '../api/schemas/auth.js';
 import { newToken, tokenToId } from '../auth/sessions.js';
 import { auditRepo } from '../db/repos/audit.js';
-import { emailTokensRepo } from '../db/repos/emailTokens.js';
+import { siteAdminLinksRepo } from '../db/repos/siteAdminLinks.js';
 import { NO_PASSWORD_YET, usersRepo } from '../db/repos/users.js';
 
 /**
@@ -24,9 +24,10 @@ export function platformUrlFor(config, path) {
  *
  * An address with no account yet, or an account whose email isn't confirmed, gets a one-time
  * set-password link printed here only: never logged, emailed or kept in the history. Following
- * it sets the password and proves the address, as a password reset does, so the first site admin
- * doesn't need mail working. An account from the old site that hasn't been taken back is refused:
- * a site admin always has a password chosen on this site.
+ * it sets the password, proves the address and only then makes the account a site admin, so the
+ * first site admin doesn't need mail working, and a mistyped address or an unused link leaves no
+ * site admin behind. An account from the old site that hasn't been taken back is refused: a site
+ * admin always has a password chosen on this site.
  *
  * @param {object} deps
  * @param {import('../db/sqlite.js').Db} deps.db
@@ -38,9 +39,11 @@ export function platformUrlFor(config, path) {
  */
 export function siteAdminCommand({ db, config, args, list, out }) {
   const users = usersRepo(db);
+  const links = siteAdminLinksRepo(db);
   if (list) {
     const admins = users.listSiteAdmins();
-    if (!admins.length) {
+    const waiting = links.listWaiting();
+    if (!admins.length && !waiting.length) {
       out('No site admins. Make one: npm run db -- site-admin <email>');
       return 0;
     }
@@ -50,6 +53,10 @@ export function siteAdminCommand({ db, config, args, list, out }) {
         u.disabled ? 'disabled' : '',
       ].filter(Boolean);
       out(`${u.email}  ${u.name}${state.length ? `  (${state.join(', ')})` : ''}`);
+    }
+    for (const w of waiting) {
+      const until = new Date(w.expiresAt).toISOString().slice(0, 16).replace('T', ' ');
+      out(`${w.email}  ${w.name}  (waiting for its set-password link, until ${until} UTC)`);
     }
     return 0;
   }
@@ -64,9 +71,13 @@ export function siteAdminCommand({ db, config, args, list, out }) {
   const existing = users.getByEmail(email);
 
   if (remove) {
+    // An unused set-password link would make the account a site admin later: it goes too.
+    const dropped = existing ? db.transaction(() => links.removeUnused(existing.id)) : 0;
     if (!existing?.isSiteAdmin) {
-      out(`${email} is not a site admin`);
-      return 1;
+      out(
+        dropped ? `${email}'s set-password link no longer works` : `${email} is not a site admin`,
+      );
+      return dropped ? 0 : 1;
     }
     db.transaction(() => {
       users.setSiteAdmin(existing.id, false);
@@ -101,28 +112,35 @@ export function siteAdminCommand({ db, config, args, list, out }) {
         name: name ?? email.split('@')[0],
         passwordHash: NO_PASSWORD_YET,
       });
-    if (!user.isSiteAdmin) {
-      users.setSiteAdmin(user.id, true);
-      audit.add({
-        clubId: null,
-        userId: null,
-        action: 'user.site_admin',
-        detail: {
-          name: user.name,
-          email: user.email,
-          by: 'command line',
-          ...(existing ? {} : { created: true }),
-        },
-      });
+    if (user.emailVerifiedAt != null) {
+      if (!user.isSiteAdmin) {
+        users.setSiteAdmin(user.id, true);
+        audit.add({
+          clubId: null,
+          userId: null,
+          action: 'user.site_admin',
+          detail: { name: user.name, email: user.email, by: 'command line' },
+        });
+      }
+      return null;
     }
-    if (user.emailVerifiedAt != null) return null;
     const token = newToken();
-    emailTokensRepo(db).replace({
+    links.replace({
       id: tokenToId(token),
       userId: user.id,
-      purpose: 'reset',
       email: user.email,
       expiresAt: db.clock() + RESET_TTL_MS,
+    });
+    audit.add({
+      clubId: null,
+      userId: null,
+      action: 'user.site_admin_link',
+      detail: {
+        name: user.name,
+        email: user.email,
+        by: 'command line',
+        ...(existing ? {} : { created: true }),
+      },
     });
     return platformUrlFor(config, `/reset-password?token=${token}`);
   });
@@ -131,7 +149,9 @@ export function siteAdminCommand({ db, config, args, list, out }) {
     out(`${email} is a site admin`);
     return 0;
   }
-  out(`${email} is a site admin once its password is set. Open this link within an hour, once:`);
+  out(
+    `${email} becomes a site admin when its password is set. Open this link within an hour, once:`,
+  );
   out('');
   out(`  ${link}`);
   out('');

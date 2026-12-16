@@ -4,8 +4,10 @@ import { createSessionStarter } from '../auth/login.js';
 import { authOf, mustAuth, requireAuth } from '../auth/middleware.js';
 import { hashPassword, needsRehash, verifyPassword } from '../auth/password.js';
 import { clearSessionCookie, newToken, sessionStore, tokenToId } from '../auth/sessions.js';
+import { auditRepo } from '../db/repos/audit.js';
 import { emailTokensRepo } from '../db/repos/emailTokens.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
+import { siteAdminLinksRepo } from '../db/repos/siteAdminLinks.js';
 import { usersRepo } from '../db/repos/users.js';
 import * as templates from '../mail/templates.js';
 import { HttpError } from './errors.js';
@@ -65,6 +67,7 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
   const users = usersRepo(db);
   const tokens = emailTokensRepo(db);
   const sessions = sessionStore(db);
+  const siteAdminLinks = siteAdminLinksRepo(db);
   // Checked against when the email has no account, so a wrong email takes as long as a wrong
   // password.
   const dummyHash = hashPassword('not a real password');
@@ -347,20 +350,53 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
     res.status(202).json({ ok: true });
   });
 
+  /**
+   * A set-password link from the site-admin command (L17) that is unused, unexpired and still
+   * for the account's current address.
+   * @param {string} token
+   */
+  function validSiteAdminLink(token) {
+    const row = siteAdminLinks.get(tokenToId(token));
+    if (!row || row.usedAt != null || row.expiresAt <= db.clock()) return null;
+    const user = users.getById(row.userId);
+    if (!user || user.disabled || user.email !== row.email) return null;
+    return { row, user };
+  }
+
+  // The reset page also takes the site-admin command's link (L17): it sets the password the same
+  // way, and only then makes the account a site admin.
   router.post('/auth/password-reset/confirm', async (req, res) => {
     const { token, password } = parseBody(ResetConfirmSchema, req.body);
-    if (!validToken(token, 'reset')) throw new HttpError('validation', BAD_LINK);
+    if (!validToken(token, 'reset') && !validSiteAdminLink(token)) {
+      throw new HttpError('validation', BAD_LINK);
+    }
     const hash = await hashPassword(password);
     const userId = db.transaction(() => {
       // Checked again after hashing: the link may have been used meanwhile.
-      const found = validToken(token, 'reset');
-      if (!found || !tokens.markUsed(found.row.id)) throw new HttpError('validation', BAD_LINK);
-      users.setPasswordHash(found.user.id, hash);
+      const reset = validToken(token, 'reset');
+      const grant = reset ? null : validSiteAdminLink(token);
+      const used = reset
+        ? tokens.markUsed(reset.row.id)
+        : grant != null && siteAdminLinks.markUsed(grant.row.id);
+      const user = (reset ?? grant)?.user;
+      if (!user || !used) throw new HttpError('validation', BAD_LINK);
+      users.setPasswordHash(user.id, hash);
       // Following the link proves the address too. Older links that could log in go.
-      users.markEmailVerified(found.user.id);
-      tokens.removeUnused(found.user.id, 'verify');
-      sessions.destroyForUser(found.user.id);
-      return found.user.id;
+      users.markEmailVerified(user.id);
+      tokens.removeUnused(user.id, 'verify');
+      sessions.destroyForUser(user.id);
+      if (grant) {
+        tokens.removeUnused(user.id, 'reset');
+        users.setSiteAdmin(user.id, true);
+        auditRepo(db).add({
+          clubId: null,
+          userId: user.id,
+          action: 'user.site_admin',
+          detail: { name: user.name, email: user.email, by: 'set-password link' },
+          ip: req.ip,
+        });
+      }
+      return user.id;
     });
     startSession(req, res, userId);
   });

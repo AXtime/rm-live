@@ -39,13 +39,13 @@ test('an address with no account gets a one-time link that makes a working site 
   assert.match(link, /^http:\/\/live\.axti\.test\/reset-password\?token=[\w-]+$/);
   const made = /** @type {any} */ (users.getByEmail('first@example.com'));
   assert.equal(made.name, 'Chris');
-  assert.equal(made.isSiteAdmin, true);
+  assert.equal(made.isSiteAdmin, false, 'not until the link is used');
   assert.equal(made.emailVerifiedAt, null);
 
   // Nothing about the link is kept in the history or the log.
   const token = new URL(link).searchParams.get('token') ?? '';
   const entry = auditRepo(db).listAll()[0];
-  assert.equal(entry.action, 'user.site_admin');
+  assert.equal(entry.action, 'user.site_admin_link');
   assert.equal(entry.detail.by, 'command line');
   assert.equal(JSON.stringify(entry).includes(token), false);
   const logFile = path.join(config.dataDir, 'logs', 'rmlive.log');
@@ -57,10 +57,18 @@ test('an address with no account gets a one-time link that makes a working site 
     (await api.post('/auth/login', { email: 'first@example.com', password: '!not-set' })).status,
     200,
   );
+  // A password reset asked for on the site doesn't spoil the link.
+  assert.equal(
+    (await apiClient(url).post('/auth/password-reset', { email: 'first@example.com' })).status,
+    202,
+  );
   const set = await api.post('/auth/password-reset/confirm', { token, password: PASSWORD });
   assert.equal(set.status, 200);
   assert.equal((await api.get('/admin/clubs')).status, 200, 'a site admin now');
   assert.notEqual(users.getByEmail('first@example.com')?.emailVerifiedAt, null);
+  const granted = auditRepo(db).listAll()[0];
+  assert.equal(granted.action, 'user.site_admin');
+  assert.equal(granted.detail.by, 'set-password link');
   assert.equal(
     (await apiClient(url).post('/auth/password-reset/confirm', { token, password: PASSWORD }))
       .status,
@@ -85,7 +93,36 @@ test('an account that never confirmed its email gets a link too', async (t) => {
   assert.equal(await cli(['site-admin', 'sam@example.com']), 0);
   linkIn();
   assert.equal(users.getByEmail('sam@example.com')?.name, 'Sam', 'the account is kept');
-  assert.equal(users.getByEmail('sam@example.com')?.isSiteAdmin, true);
+  assert.equal(users.getByEmail('sam@example.com')?.isSiteAdmin, false);
+});
+
+test('an unused or expired link leaves no site admin behind', async (t) => {
+  const { url, db, users, lines, cli, linkIn } = await setup(t);
+  await cli(['site-admin', 'typo@example.com']);
+  const token = new URL(linkIn()).searchParams.get('token') ?? '';
+  const typo = /** @type {any} */ (users.getByEmail('typo@example.com'));
+
+  // Whoever has the mailbox and uses Forgot password gets a password, not site admin.
+  const api = apiClient(url);
+  await api.post('/auth/password-reset', { email: 'typo@example.com' });
+  assert.equal(users.getById(typo.id)?.isSiteAdmin, false);
+
+  // --remove makes the link useless.
+  lines.length = 0;
+  assert.equal(await cli(['site-admin', 'typo@example.com', '--remove']), 0);
+  assert.match(lines.at(-1) ?? '', /no longer works/);
+  const used = await api.post('/auth/password-reset/confirm', { token, password: PASSWORD });
+  assert.equal(used.status, 400);
+  assert.equal(users.getById(typo.id)?.isSiteAdmin, false);
+
+  // An expired link doesn't work either.
+  lines.length = 0;
+  await cli(['site-admin', 'typo@example.com']);
+  const late = new URL(linkIn()).searchParams.get('token') ?? '';
+  db.prepare('UPDATE site_admin_links SET expires_at = 1').run();
+  const res = await api.post('/auth/password-reset/confirm', { token: late, password: PASSWORD });
+  assert.equal(res.status, 400);
+  assert.equal(users.getById(typo.id)?.isSiteAdmin, false);
 });
 
 test('an old-site account not taken back, or a disabled one, is refused', async (t) => {
@@ -128,10 +165,12 @@ test('site-admins lists them and --remove takes the flag off', async (t) => {
   await cli(['site-admin', 'new@example.com']);
   lines.length = 0;
   assert.equal(await cli(['site-admins']), 0);
-  assert.deepEqual(lines, [
-    'boss@example.com  Boss',
-    'new@example.com  new  (email not confirmed)',
-  ]);
+  assert.equal(lines[0], 'boss@example.com  Boss');
+  assert.match(
+    lines[1],
+    /^new@example\.com {2}new {2}\(waiting for its set-password link, until .+ UTC\)$/,
+  );
+  assert.equal(lines.length, 2);
 
   assert.equal(await cli(['site-admin', 'nobody@example.com', '--remove']), 1);
   assert.equal(await cli(['site-admin', 'boss@example.com', '--remove']), 0);

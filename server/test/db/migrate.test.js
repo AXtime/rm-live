@@ -66,6 +66,7 @@ test('the real migrations apply to an empty database, once', (t) => {
     'season_standings',
     'sessions',
     'settings',
+    'site_admin_links',
     'users',
   ]);
   const row = db.prepare('SELECT name, applied_at FROM schema_migrations WHERE version = 1').get();
