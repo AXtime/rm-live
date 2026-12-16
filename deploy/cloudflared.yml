@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Cloudflare Tunnel in front of RM Live, managed from the server. See docs/deploy.md
+# ("Behind Cloudflare"). Only needed when the dashboard can't add the *.axti.me hostname;
+# a tunnel made in the dashboard needs no file.
+#
+#   cloudflared tunnel login
+#   cloudflared tunnel create rmlive          # prints the tunnel id, writes its credentials file
+#   sudo mkdir -p /etc/cloudflared && sudo cp deploy/cloudflared.yml /etc/cloudflared/config.yml
+#   (fill in the id below, move the credentials file next to it)
+#   cloudflared tunnel route dns rmlive live.axti.me
+#   (add a proxied CNAME `*` -> <tunnel id>.cfargotunnel.com in the dashboard)
+#   sudo cloudflared service install
+
+tunnel: <tunnel id>
+credentials-file: /etc/cloudflared/<tunnel id>.json
+
+ingress:
+  - hostname: live.axti.me
+    service: http://127.0.0.1:3000
+  - hostname: "*.axti.me"
+    service: http://127.0.0.1:3000
+  # Anything else that reaches this tunnel.
+  - service: http_status:404

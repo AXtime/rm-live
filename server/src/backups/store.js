@@ -15,8 +15,12 @@ import { decrypt, encrypt } from './crypto.js';
 export const RM2_BACKUP_NAME =
   /^axtime-backup_([^/\\?#%&\s\p{Cc}]{0,120})_(\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2})\.zip$/u;
 
-/** The protocol's limit for one RM 3 backup. */
-export const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
+/**
+ * The protocol's limit for one RM 3 backup. Kept under Cloudflare's 100 MB request body limit
+ * (Free and Pro plans), so a backup that's too big gets this server's own error instead of
+ * Cloudflare's bare 413. Real backups are far smaller: they leave photo files out.
+ */
+export const MAX_BACKUP_BYTES = 95 * 1024 * 1024;
 
 /** Default limits for one club. */
 export const CLUB_LIMITS = { count: 500, bytes: 10 * 1024 * 1024 * 1024 };
