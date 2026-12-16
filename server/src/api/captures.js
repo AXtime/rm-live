@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash, randomBytes, randomInt } from 'node:crypto';
 import express from 'express';
+import { rateLimit } from 'express-rate-limit';
 import * as v from 'valibot';
 import { mustBePlatform } from '../auth/clubAccess.js';
 import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
@@ -318,8 +319,17 @@ export function captureAdminRouter({ db, storage, key, limits = CAPTURE_LIMITS }
   const repo = capturesRepo(db);
   const removals = fileRemovalsRepo(db);
   const downloads = createGate(2);
+  // Each download decrypts a file in memory, so even site admins get a generous ceiling.
+  const adminLimit = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 120,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, _res, next) =>
+      next(new HttpError('validation', 'Too many requests: try again shortly', { status: 429 })),
+  });
 
-  router.get('/admin/captures', requireSiteAdmin, (req, res) => {
+  router.get('/admin/captures', adminLimit, requireSiteAdmin, (req, res) => {
     mustBePlatform(req);
     res.set('Cache-Control', 'no-store');
     res.json({
@@ -329,7 +339,7 @@ export function captureAdminRouter({ db, storage, key, limits = CAPTURE_LIMITS }
     });
   });
 
-  router.get('/admin/captures/:receipt/file', requireSiteAdmin, async (req, res) => {
+  router.get('/admin/captures/:receipt/file', adminLimit, requireSiteAdmin, async (req, res) => {
     mustBePlatform(req);
     const capture = repo.get(parseBody(ReceiptSchema, req.params.receipt));
     if (!capture) throw new HttpError('not_found', 'No such capture');
@@ -348,7 +358,7 @@ export function captureAdminRouter({ db, storage, key, limits = CAPTURE_LIMITS }
     res.send(data);
   });
 
-  router.delete('/admin/captures/:receipt', requireSiteAdmin, async (req, res) => {
+  router.delete('/admin/captures/:receipt', adminLimit, requireSiteAdmin, async (req, res) => {
     mustBePlatform(req);
     const receipt = parseBody(ReceiptSchema, req.params.receipt);
     const auth = mustAuth(req);
