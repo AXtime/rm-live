@@ -167,6 +167,8 @@ const captureItem = (c) => ({
  * @param {typeof CAPTURE_LIMITS} [deps.limits]
  * @param {number} [deps.readDeadlineMs] How long a body may take to arrive (5 MB in two minutes
  *   is about 350 kbit/s, slower than a weak phone hotspot).
+ * @param {number} [deps.maxReading] Bodies read at once, from all addresses together; past it,
+ *   a send is refused (503) rather than queued, so memory stays bounded (8 × 5 MB).
  * @returns {import('express').Router}
  */
 export function capturesRouter({
@@ -176,14 +178,17 @@ export function capturesRouter({
   addressLimit,
   limits = CAPTURE_LIMITS,
   readDeadlineMs = 2 * 60 * 1000,
+  maxReading = 8,
 }) {
   const router = express.Router();
   const repo = capturesRepo(db);
   const removals = fileRemovalsRepo(db);
   // A body is read under its address's own turn (one at a time per address), with a deadline,
   // so a sender on a slow or stalling link only ever holds up itself. Encrypting and storing
-  // then takes one of two shared turns, which no network wait can hold.
+  // then takes one of two shared turns, which no network wait can hold. At most `maxReading`
+  // bodies are held at once across every address; a send past that is refused, not queued.
   const uploads = createGate(2);
+  let reading = 0;
   /** @type {Map<string, ReturnType<typeof createGate>>} */
   const addressTurns = new Map();
   /** @template T @param {string} address @param {() => Promise<T>} fn @returns {Promise<T>} */
@@ -239,22 +244,38 @@ export function capturesRouter({
       'x-capture-note': decodedHeader(req, 'x-capture-note'),
       'x-rm-version': decodedHeader(req, 'x-rm-version'),
     });
-    if (repo.countSince(db.clock() - day) >= limits.perDay) {
-      req.resume();
+    const tooManyToday = () => {
       res.setHeader('Retry-After', String(60 * 60));
-      throw new HttpError('validation', 'AXti.me has had too many captures today. Try tomorrow.', {
+      return new HttpError('validation', 'AXti.me has had too many captures today. Try tomorrow.', {
         status: 429,
       });
-    }
-    const full = () => {
-      const use = repo.usage();
-      return use.count >= limits.count || use.bytes + MAX_CAPTURE_BYTES > limits.bytes;
     };
-    if (full()) {
+    if (repo.countSince(db.clock() - day) >= limits.perDay) {
+      req.resume();
+      throw tooManyToday();
+    }
+    /** @param {number} size Bytes about to be added. */
+    const full = (size) => {
+      const use = repo.usage();
+      return use.count >= limits.count || use.bytes + size > limits.bytes;
+    };
+    if (full(1)) {
       req.resume();
       throw unavailable();
     }
-    const data = await addressTurn(req.ip ?? '', () => readWithDeadline(req));
+    const data = await addressTurn(req.ip ?? '', async () => {
+      if (reading >= maxReading) {
+        req.resume();
+        res.setHeader('Retry-After', '60');
+        throw unavailable();
+      }
+      reading++;
+      try {
+        return await readWithDeadline(req);
+      } finally {
+        reading--;
+      }
+    });
     const files = captureFiles(data);
     const saved = await uploads.run(async () => {
       const storageKey = `captures/${randomBytes(16).toString('hex')}.bin`;
@@ -264,8 +285,11 @@ export function capturesRouter({
         await storage.put(storageKey, encrypt(key, data), {
           contentType: 'application/octet-stream',
         });
+        // The limits again, in the transaction that records it, so sends arriving together
+        // can't go past them.
         return db.transaction(() => {
-          if (full()) return null;
+          if (repo.countSince(db.clock() - day) >= limits.perDay) return 'daily';
+          if (full(data.length)) return 'full';
           // A clash among 32^8 receipts is unlikely, but a second try costs nothing.
           let id = newReceipt();
           while (repo.get(id)) id = newReceipt();
@@ -285,12 +309,13 @@ export function capturesRouter({
           return row;
         });
       });
-      if (!row) {
-        // Filled up while this one was arriving.
+      if (typeof row === 'string') {
+        // A limit was reached while this one was arriving.
         await storage.remove(storageKey).then(
           () => removals.done(storageKey),
           () => {}, // Stays queued for the nightly retry.
         );
+        if (row === 'daily') throw tooManyToday();
         throw unavailable();
       }
       return row;

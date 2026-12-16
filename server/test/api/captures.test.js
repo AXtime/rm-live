@@ -290,12 +290,15 @@ test('site admins list, download and delete captures; others cannot', async (t) 
  * @param {import('node:test').TestContext} t
  * @param {Partial<typeof import('../../src/api/captures.js').CAPTURE_LIMITS>} limits
  * @param {number} [readDeadlineMs]
+ * @param {number} [maxReading]
  */
-async function smallServer(t, limits, readDeadlineMs = 60_000) {
+async function smallServer(t, limits, readDeadlineMs = 60_000, maxReading = 8) {
   let now = 1_750_000_000_000;
   const db = testDb(t, { clock: () => now });
   const storage = diskStorage(tempDir(t));
   const app = express();
+  // Tests choose the sender's address with X-Forwarded-For.
+  app.set('trust proxy', 'loopback');
   app.use((req, _res, next) => {
     /** @type {any} */ (req).tenant = { kind: 'platform' };
     next();
@@ -309,6 +312,7 @@ async function smallServer(t, limits, readDeadlineMs = 60_000) {
       addressLimit: createRateLimiter({ limit: 100, windowMs: 60 * 60 * 1000 }),
       limits: { perAddressPerHour: 100, perDay: 100, count: 100, bytes: 2 ** 40, ...limits },
       readDeadlineMs,
+      maxReading,
     }),
   );
   app.use(
@@ -365,6 +369,34 @@ test('a send that stalls is cut off, and the next one from that address goes thr
   });
   assert.ok(stalled === 408 || stalled === 'closed', String(stalled));
   assert.equal((await send(url, ZIP, GOOD)).status, 201);
+});
+
+test('the space limit counts the zip as sent, not the 5 MB maximum', async (t) => {
+  const { url } = await smallServer(t, { bytes: ZIP.length * 2 });
+  assert.equal((await send(url, ZIP, GOOD)).status, 201);
+  assert.equal((await send(url, ZIP, GOOD)).status, 201);
+  assert.equal((await send(url, ZIP, GOOD)).status, 503);
+});
+
+test('past the bodies read at once, a send from another address is refused, not queued', async (t) => {
+  const { url } = await smallServer(t, {}, 60_000, 1);
+  const base = new URL(url);
+  const slow = http.request({
+    hostname: base.hostname,
+    port: base.port,
+    path: '/api/v1/captures',
+    method: 'POST',
+    headers: { ...GOOD, 'content-length': String(ZIP.length), 'x-forwarded-for': '192.0.2.1' },
+  });
+  slow.on('error', () => {});
+  slow.write(ZIP.subarray(0, 10));
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const res = await send(url, ZIP, { ...GOOD, 'x-forwarded-for': '192.0.2.2' });
+  assert.equal(res.status, 503);
+  assert.equal(res.headers['retry-after'], '60');
+  slow.end(ZIP.subarray(10));
+  await new Promise((resolve) => slow.on('response', resolve));
+  assert.equal((await send(url, ZIP, { ...GOOD, 'x-forwarded-for': '192.0.2.2' })).status, 201);
 });
 
 test('captureFiles reads the entry names and refuses what is not a capture zip', () => {
