@@ -22,7 +22,7 @@ This review covers the code at L10, on December 9, 2026. It is a read-through ag
 
 ## Inputs and limits
 - Every write route validates its body with valibot and checks permission; the tests cover 400, 401 and 403.
-- Request size limits: JSON bodies 1 MB, ingest 5 MB as sent (50 MB unzipped), backups 200 MB, socket messages 4 KB.
+- Request size limits: JSON bodies 1 MB, ingest 5 MB as sent (50 MB unzipped), backups 95 MB, socket messages 4 KB.
 - SQL is all prepared statements in `db/repos/`. The one place a number is put into SQL text (`clubMerge.js`) is the club's integer id, passed through `Number()`.
 - Storage keys are made by the server and checked against a strict pattern, so a request can't reach a path outside storage.
 

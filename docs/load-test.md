@@ -27,4 +27,4 @@ A busy Saturday might have 10 clubs live at once, with a few dozen people watchi
 
 A production server would be slower than this laptop: a small cloud machine has perhaps a third of the single-core speed. Even so, the headroom is wide. Memory, at about 80 KB a socket, is the first limit for very large audiences; 1 GB of RAM covers well over 5,000 viewers.
 
-Run the script again on the production machine before cutover (see [deploy.md](deploy.md)). Pick figures that match the expected season.
+Run the script again on the production machine before going live (see [deploy.md](deploy.md)). Pick figures that match the expected season.
