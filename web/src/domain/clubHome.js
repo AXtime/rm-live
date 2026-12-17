@@ -12,18 +12,20 @@
 
 /**
  * The event the page leads with: today's (the most recently updated, if a club runs two), else
- * the newest. `live` says it is today's.
+ * the latest that has happened (RM may publish a later one ahead of its day), else the soonest
+ * to come. `live` says it is today's; `alsoToday` lists the day's other events.
  * @param {readonly EventSummary[]} events Newest first, as the API sends them.
  * @param {string} today YYYY-MM-DD in the club's time zone.
- * @returns {{ event: EventSummary, live: boolean } | null}
+ * @returns {{ event: EventSummary, live: boolean, alsoToday: EventSummary[] } | null}
  */
 export function featuredEvent(events, today) {
   const todays = events.filter((e) => e.date === today);
   if (todays.length) {
     const event = todays.reduce((a, b) => (b.updatedAt > a.updatedAt ? b : a));
-    return { event, live: true };
+    return { event, live: true, alsoToday: todays.filter((e) => e !== event) };
   }
-  return events.length ? { event: events[0], live: false } : null;
+  const event = events.find((e) => e.date < today) ?? events.at(-1);
+  return event ? { event, live: false, alsoToday: [] } : null;
 }
 
 /**

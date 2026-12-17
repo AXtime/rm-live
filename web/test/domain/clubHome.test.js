@@ -62,8 +62,22 @@ test('the page leads with today’s event (the latest updated), else the newest'
     ev({ pathId: 'b', date: '2026-06-02', updatedAt: 5 }),
     ev({ pathId: 'c', date: '2026-05-01' }),
   ];
-  assert.deepEqual(featuredEvent(events, '2026-06-02'), { event: events[1], live: true });
-  assert.deepEqual(featuredEvent(events, '2026-06-09'), { event: events[0], live: false });
+  assert.deepEqual(featuredEvent(events, '2026-06-02'), {
+    event: events[1],
+    live: true,
+    alsoToday: [events[0]],
+  });
+  assert.deepEqual(featuredEvent(events, '2026-06-09'), {
+    event: events[0],
+    live: false,
+    alsoToday: [],
+  });
+  // An event published ahead of its day doesn't push the latest results off the page.
+  const ahead = [ev({ pathId: 'next', date: '2026-07-01' }), ...events];
+  assert.equal(featuredEvent(ahead, '2026-06-09')?.event.pathId, 'a');
+  // Only events to come: the soonest.
+  const future = [ev({ pathId: 'z', date: '2026-08-01' }), ev({ pathId: 'y', date: '2026-07-01' })];
+  assert.equal(featuredEvent(future, '2026-06-09')?.event.pathId, 'y');
   assert.equal(featuredEvent([], '2026-06-09'), null);
 });
 

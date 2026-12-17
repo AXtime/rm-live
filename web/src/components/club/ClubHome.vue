@@ -66,6 +66,7 @@ const latestSeasonCount = computed(
         :reports="reports"
         :seasons="seasons"
         :featured="featured"
+        :today="today"
       />
     </div>
   </div>

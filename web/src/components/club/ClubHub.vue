@@ -23,8 +23,10 @@ const props = defineProps({
   reports: { type: Array, required: true },
   /** @type {import('vue').PropType<{ year: number, name: string }[]>} */
   seasons: { type: Array, required: true },
-  /** @type {import('vue').PropType<{ event: import('../../api/events.js').EventSummary, live: boolean } | null>} */
+  /** @type {import('vue').PropType<{ event: import('../../api/events.js').EventSummary, live: boolean, alsoToday: import('../../api/events.js').EventSummary[] } | null>} */
   featured: { type: Object, default: null },
+  /** Today in the club's time zone. */
+  today: { type: String, default: '' },
 });
 
 const site = useSiteStore();
@@ -50,6 +52,7 @@ const notified = computed(() => push?.cars.value.size ?? 0);
         class="hub-featured"
         :summary="props.featured.event"
         :live="props.featured.live"
+        :also-today="props.featured.alsoToday"
         :status="lead.status.value"
         :event="lead.event.value"
         :participants="lead.participants.value"
@@ -60,7 +63,7 @@ const notified = computed(() => push?.cars.value.size ?? 0);
       <p v-else class="card muted hub-featured">
         No events yet. They appear here when the club publishes them from AXti.me RM.
       </p>
-      <SeasonEvents v-if="events.length" class="hub-events" :events="events" :live-path="live ? pathId : ''" />
+      <SeasonEvents v-if="events.length" class="hub-events" :events="events" :today="today" />
       <ResultsArchive v-if="reports.length" class="hub-archive" :reports="reports" />
     </div>
     <div class="hub-col hub-side">

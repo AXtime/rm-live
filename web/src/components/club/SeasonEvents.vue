@@ -9,8 +9,8 @@ import { driverName, formatTime } from '../../domain/results.js';
 const props = defineProps({
   /** @type {import('vue').PropType<import('../../api/events.js').EventSummary[]>} */
   events: { type: Array, required: true },
-  /** Today's event, marked live. */
-  livePath: { type: String, default: '' },
+  /** Today in the club's time zone: every event that day is marked live. */
+  today: { type: String, default: '' },
 });
 
 const seasons = computed(() => seasonsOf(props.events));
@@ -48,11 +48,11 @@ const shortDate = (date) =>
     </div>
     <ul class="se-list">
       <li v-for="e in shown" :key="e.pathId">
-        <RouterLink class="se-row" :class="{ 'is-live': e.pathId === livePath }" :to="`/e/${e.pathId}`">
+        <RouterLink class="se-row" :class="{ 'is-live': e.date === today }" :to="`/e/${e.pathId}`">
           <span class="se-num" aria-hidden="true">{{ e.eventNumber || '–' }}</span>
           <span class="se-name">
             {{ label(e) }}
-            <span v-if="e.pathId === livePath" class="se-live">Live</span>
+            <span v-if="e.date === today" class="se-live">Live</span>
           </span>
           <span class="se-date muted">{{ shortDate(e.date) }}<span class="se-where-inline"><template v-if="e.locationName"> · {{ e.locationName }}</template></span></span>
           <span class="se-where muted">{{ e.locationName }}</span>

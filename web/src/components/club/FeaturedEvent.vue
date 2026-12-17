@@ -10,6 +10,9 @@ const props = defineProps({
   /** @type {import('vue').PropType<import('../../api/events.js').EventSummary>} */
   summary: { type: Object, required: true },
   live: { type: Boolean, default: false },
+  /** The day's other events, when a club runs more than one. */
+  /** @type {import('vue').PropType<import('../../api/events.js').EventSummary[]>} */
+  alsoToday: { type: Array, default: () => [] },
   status: { type: String, default: 'loading' },
   /** @type {import('vue').PropType<Record<string, any> | null>} */
   event: { type: Object, default: null },
@@ -119,6 +122,9 @@ const tiles = computed(() => {
     </dl>
     <div class="featured-actions">
       <RouterLink class="btn btn-primary" :to="`/e/${summary.pathId}`">{{ live ? 'Live results' : 'Results' }}</RouterLink>
+      <RouterLink v-for="e in alsoToday" :key="e.pathId" class="btn" :to="`/e/${e.pathId}`">
+        Also live: {{ e.name || `${e.seasonName} #${e.eventNumber}` }}
+      </RouterLink>
     </div>
   </section>
 </template>
