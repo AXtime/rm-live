@@ -5,7 +5,7 @@ import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
 import { photosRepo } from '../db/repos/photos.js';
 import { driversNotBack, publicMultiDay } from '../results/multiDay.js';
 import { HttpError } from './errors.js';
-import { EventListQuerySchema, PathIdSchema } from './schemas/events.js';
+import { PathIdSchema, SeasonListQuerySchema } from './schemas/events.js';
 import { parseBody } from './validate.js';
 
 // The public read API (SY-12): a club's events and one event's results, on the club's own host.
@@ -116,13 +116,25 @@ export function eventsRouter({ db, photoUrl = null }) {
 
   router.get('/events', (req, res) => {
     const club = tenantClub(req);
-    const { limit } = parseBody(EventListQuerySchema, req.query);
+    const { season, limit } = parseBody(SeasonListQuerySchema, req.query);
     res.set('Cache-Control', 'no-cache');
     const repo = eventsRepo(db);
-    const events = repo.listVisible(club.id, Number(limit));
+    const events =
+      season === undefined
+        ? repo.listVisible(club.id, Number(limit ?? 50))
+        : repo.listVisibleInSeason(club.id, season, Number(limit ?? 200));
     const glances = eventRowsRepo(db).glances(events.map((e) => e.id));
     const paths = events.some((e) => e.multiDay) ? repo.visiblePathsByLiveId(club.id) : new Map();
     res.json({ events: events.map((e) => eventSummary(e, glances.get(e.id), paths)) });
+  });
+
+  // The seasons of the club's events with how many each has, latest first: the club home's
+  // season switch reaches every season, however many events the club has (old-site imports have
+  // hundreds). Before `/events/:pathId`; no event has this address (they start with a date).
+  router.get('/events/seasons', (req, res) => {
+    const club = tenantClub(req);
+    res.set('Cache-Control', 'no-cache');
+    res.json({ seasons: eventsRepo(db).visibleSeasons(club.id) });
   });
 
   // An event's photos (L19): what RM sent and the club didn't hide, with both files here. Only

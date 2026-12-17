@@ -1,5 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- The whole history (L9): every club's changes and the site admin's, newest first. -->
+<!-- The whole history (L9): every club's changes and the site admin's, newest first. A deleted
+     account's entries show "deleted account" as who did it (L24). -->
 <script setup>
 import { onMounted, ref } from 'vue';
 import { fetchSiteAudit } from '../../api/siteAdmin.js';
@@ -22,7 +23,7 @@ onMounted(() => load());
 /** @param {Record<string, any>} d */
 function detail(d) {
   return Object.entries(d)
-    .filter(([, v]) => v !== null && v !== '' && typeof v !== 'object')
+    .filter(([k, v]) => k !== 'actor' && v !== null && v !== '' && typeof v !== 'object')
     .map(([k, v]) => `${k}: ${v}`)
     .join(' · ');
 }

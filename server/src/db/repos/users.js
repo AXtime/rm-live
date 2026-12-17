@@ -144,7 +144,7 @@ export function usersRepo(db) {
 
     /**
      * Every account, newest first, with the clubs each helps run (site admin, L9).
-     * @returns {(User & { clubs: { slug: string, role: string }[] })[]}
+     * @returns {(User & { oldSite: boolean, clubs: { slug: string, role: string }[] })[]}
      */
     listAll() {
       const roles = db
@@ -161,11 +161,11 @@ export function usersRepo(db) {
         byUser.set(Number(r.user_id), list);
       }
       return db
-        .prepare(`SELECT ${COLUMNS} FROM users ORDER BY id DESC`)
+        .prepare(`SELECT ${COLUMNS}, legacy_id IS NOT NULL AS old_site FROM users ORDER BY id DESC`)
         .all()
         .map((row) => {
           const u = toUser(row);
-          return { ...u, clubs: byUser.get(u.id) ?? [] };
+          return { ...u, oldSite: row.old_site === 1, clubs: byUser.get(u.id) ?? [] };
         });
     },
 
@@ -214,6 +214,52 @@ export function usersRepo(db) {
         db.clock(),
         id,
       );
+    },
+
+    /**
+     * The new address a site admin asked for (L24), once its owner followed the link sent to it
+     * and gave the account's password: it is confirmed from now.
+     * @param {number} id @param {string} email
+     */
+    setEmail(id, email) {
+      const now = db.clock();
+      db.prepare(
+        'UPDATE users SET email = ?, email_verified_at = ?, updated_at = ? WHERE id = ?',
+      ).run(normalizeEmail(email), now, now, id);
+    },
+
+    /**
+     * Clubs where this account is the only Admin able to run it (an enabled one), so deleting
+     * it would leave the club with nobody (L24).
+     * @param {number} id
+     * @returns {{ slug: string, name: string }[]}
+     */
+    soleAdminClubs(id) {
+      return db
+        .prepare(
+          `SELECT c.slug, c.name FROM memberships m JOIN clubs c ON c.id = m.club_id
+           WHERE m.user_id = ? AND m.role = 'admin' AND NOT EXISTS (
+             SELECT 1 FROM memberships o JOIN users u ON u.id = o.user_id
+             WHERE o.club_id = m.club_id AND o.role = 'admin' AND o.user_id <> m.user_id
+               AND u.disabled = 0)
+           ORDER BY c.name`,
+        )
+        .all(id)
+        .map((row) => ({ slug: String(row.slug), name: String(row.name) }));
+    },
+
+    /**
+     * Delete an account for good (a privacy request, L24). Its sessions, links, memberships and
+     * rejoin requests go with it (ON DELETE CASCADE), and invitations sent to its address are
+     * dropped. The history keeps what was done, with "deleted account" in place of the person
+     * (see auditRepo().forgetPerson, called first).
+     * @param {number} id
+     */
+    remove(id) {
+      const user = this.getById(id);
+      if (!user) return;
+      db.prepare('DELETE FROM invitations WHERE email = ?').run(user.email);
+      db.prepare('DELETE FROM users WHERE id = ?').run(id);
     },
 
     /** @returns {User[]} Every account flagged site admin, whatever its state (L17). */

@@ -27,6 +27,24 @@ import { get, post } from './client.js';
 export const listEvents = (limit = 50) => get(`/events?limit=${limit}`);
 
 /**
+ * A season of the club's events: how many, and the dates of its first and last.
+ * @typedef {{ season: string, events: number, firstDate: string, lastDate: string }} EventSeason
+ */
+
+/**
+ * Every season of the club's events, the one with the latest event first.
+ * @returns {Promise<{ seasons: EventSeason[] }>}
+ */
+export const listEventSeasons = () => get('/events/seasons');
+
+/**
+ * One season's events (by `EventSeason.season`), newest first.
+ * @param {string} season
+ * @returns {Promise<{ events: EventSummary[] }>}
+ */
+export const listSeasonEvents = (season) => get(`/events?season=${encodeURIComponent(season)}`);
+
+/**
  * One event, whole (docs/public-api.md).
  * @param {string} pathId
  * @param {{ signal?: AbortSignal }} [options]

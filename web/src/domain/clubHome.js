@@ -29,18 +29,47 @@ export function featuredEvent(events, today) {
 }
 
 /**
- * The season an event belongs to, for grouping: RM's season name, else the event's year.
+ * The season an event belongs to, for grouping: RM's season name, else the event's year, else
+ * 'Other' (as the server groups them).
  * @param {Pick<EventSummary, 'seasonName' | 'date'>} e
  */
-export const seasonOf = (e) => e.seasonName || e.date.slice(0, 4);
+export const seasonOf = (e) => e.seasonName || e.date.slice(0, 4) || 'Other';
 
 /**
- * The seasons of the club's events, newest first (the order the events come in).
- * @param {readonly EventSummary[]} events
- * @returns {string[]}
+ * The seasons of a list of events with their counts, latest first: the season switch's fallback
+ * when the server's full list can't be had (it then holds only these events' seasons).
+ * @param {readonly EventSummary[]} events Newest first.
+ * @returns {import('../api/events.js').EventSeason[]}
  */
 export function seasonsOf(events) {
-  return [...new Set(events.map(seasonOf))];
+  /** @type {Map<string, import('../api/events.js').EventSeason>} */
+  const seasons = new Map();
+  for (const e of events) {
+    const season = seasonOf(e);
+    const s = seasons.get(season);
+    if (s) {
+      s.events += 1;
+      if (e.date < s.firstDate) s.firstDate = e.date;
+    } else seasons.set(season, { season, events: 1, firstDate: e.date, lastDate: e.date });
+  }
+  return [...seasons.values()];
+}
+
+/**
+ * The seasons whose events are all in a list already loaded (the newest events, for the featured
+ * event), so the season switch needn't ask for them again.
+ * @param {readonly EventSummary[]} events
+ * @param {readonly { season: string, events: number }[]} seasons With their counts, from the API.
+ * @returns {Map<string, EventSummary[]>}
+ */
+export function loadedSeasons(events, seasons) {
+  /** @type {Map<string, EventSummary[]>} */
+  const loaded = new Map();
+  for (const s of seasons) {
+    const its = events.filter((e) => seasonOf(e) === s.season);
+    if (its.length === s.events) loaded.set(s.season, its);
+  }
+  return loaded;
 }
 
 /**
@@ -76,23 +105,6 @@ export function followedDrivers(participants, watched, cars) {
   return participants
     .filter((p) => watched.has(p.id) || cars.has(p.carNumber.trim().toUpperCase()))
     .sort((a, b) => place(a) - place(b) || a.carNumber.localeCompare(b.carNumber));
-}
-
-/**
- * Posted results sheets by season, newest season first, with how many each has.
- * @param {readonly import('../api/reports.js').ReportSummary[]} reports
- * @returns {{ season: string, count: number }[]}
- */
-export function archiveSeasons(reports) {
-  /** @type {Map<string, number>} */
-  const counts = new Map();
-  for (const r of reports) {
-    const season = r.season || r.eventDate.slice(0, 4) || 'Other';
-    counts.set(season, (counts.get(season) ?? 0) + 1);
-  }
-  return [...counts]
-    .map(([season, count]) => ({ season, count }))
-    .sort((a, b) => b.season.localeCompare(a.season));
 }
 
 /**

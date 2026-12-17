@@ -7,7 +7,7 @@ import { tenantClub } from '../auth/clubAccess.js';
 import { reportsRepo } from '../db/repos/reports.js';
 import { parseSheet } from '../reports/sheet.js';
 import { HttpError } from './errors.js';
-import { EventListQuerySchema } from './schemas/events.js';
+import { SeasonListQuerySchema } from './schemas/events.js';
 import { parseBody } from './validate.js';
 
 // Posted results reports on a club's address (PB-07, PB-08). The HTML is RM 2.3's own and is
@@ -55,9 +55,23 @@ export function reportsRouter({ db, storage }) {
 
   router.get('/reports', (req, res) => {
     const club = tenantClub(req);
-    const { limit } = parseBody(EventListQuerySchema, req.query);
+    const { season, limit } = parseBody(SeasonListQuerySchema, req.query);
+    const reports =
+      season === undefined
+        ? reportsRepo(db).listPublic(club.id, Number(limit ?? 50))
+        : reportsRepo(db).listPublicInSeason(club.id, season, Number(limit ?? 200));
     res.set('Cache-Control', 'no-cache');
-    res.json({ reports: reportsRepo(db).listPublic(club.id, Number(limit)).map(reportSummary) });
+    res.json({ reports: reports.map(reportSummary) });
+  });
+
+  // The seasons of the club's posted sheets with how many each has, newest first, and the total:
+  // the results archive counts every sheet, not only the newest the lists send. Before
+  // `/reports/:id`: new ids are 12 characters and the old-site import never keeps `seasons`.
+  router.get('/reports/seasons', (req, res) => {
+    const club = tenantClub(req);
+    const seasons = reportsRepo(db).publicSeasons(club.id);
+    res.set('Cache-Control', 'no-cache');
+    res.json({ seasons, total: seasons.reduce((n, s) => n + s.reports, 0) });
   });
 
   router.get('/reports/:id', (req, res) => {

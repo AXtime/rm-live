@@ -24,6 +24,7 @@ import { pushRouter } from './api/push.js';
 import { reportsRouter } from './api/reports.js';
 import { rm2Router } from './api/rm2.js';
 import { siteRouter } from './api/site.js';
+import { siteAccountsRouter } from './api/siteAccounts.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
 import { standingsRouter } from './api/standings.js';
 import { requireJsonWrites } from './api/validate.js';
@@ -318,6 +319,7 @@ export function createApp({
         }),
       );
     }
+    api.use(siteAccountsRouter({ db, mailer, urls, log }));
     api.use(
       siteAdminRouter({
         db,
