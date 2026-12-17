@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createHash, randomBytes } from 'node:crypto';
+import { statfsSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import * as v from 'valibot';
 import { mustBePlatform } from '../auth/clubAccess.js';
 import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
@@ -12,7 +15,9 @@ import { clubFiles, forgetClaimedOldBackups, mergeClubs } from '../db/repos/club
 import { clubsRepo } from '../db/repos/clubs.js';
 import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
+import { nightlyRunsRepo } from '../db/repos/nightlyRuns.js';
 import { oldBackupsRepo } from '../db/repos/oldBackups.js';
+import { siteOverviewRepo } from '../db/repos/siteOverview.js';
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
 import * as templates from '../mail/templates.js';
@@ -65,6 +70,36 @@ const AnnouncementSchema = v.object({
 const UnsubscribeSchema = v.object({ token: TokenSchema });
 
 /**
+ * @typedef {object} ServerInfo
+ * @property {string} version
+ * @property {number} startedAt Epoch ms.
+ * @property {() => number} clock
+ * @property {() => import('./health.js').DbInfo | null} getDbInfo
+ * @property {'log' | 'memory' | 'ses'} mailTransport
+ * @property {'disk' | 's3'} storageKind The nightly copy runs only with `s3`.
+ * @property {boolean} photosOn
+ */
+
+/** @param {string} file @returns {number | null} */
+function fileBytes(file) {
+  try {
+    return statSync(file).size;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {string} dir @returns {number | null} Bytes free to this process. */
+function freeBytes(dir) {
+  try {
+    const s = statfsSync(dir);
+    return Number(s.bavail) * Number(s.bsize);
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Site admin (NR-02, L9): the approval queue, every club (suspend, reactivate, merge, delete),
  * every account (disable, site admin), the whole history, unclaimed old backups, and news to
  * every club's Admins with a link to stop it. All on the platform host, for site admins only,
@@ -81,6 +116,7 @@ const UnsubscribeSchema = v.object({ token: TokenSchema });
  *   (L18), for a deleted club's photo files.
  * @param {import('../log.js').Logger} deps.log
  * @param {import('../realtime/hub.js').Hub} deps.hub
+ * @param {ServerInfo} [deps.server] What the Overview's status shows (L23).
  * @returns {import('express').Router}
  */
 export function siteAdminRouter({
@@ -92,6 +128,15 @@ export function siteAdminRouter({
   photoFiles = null,
   log,
   hub,
+  server = {
+    version: '',
+    startedAt: Date.now(),
+    clock: Date.now,
+    getDbInfo: () => null,
+    mailTransport: 'log',
+    storageKind: 'disk',
+    photosOn: false,
+  },
 }) {
   const router = Router();
   const approvals = approvalsRepo(db);
@@ -214,6 +259,42 @@ export function siteAdminRouter({
       .map((a) => a.email);
     await notify({ mailer, log }, to, templates.clubStatusChanged({ clubName, what }));
   }
+
+  // The Overview (L23): what needs a site admin, how big the site is, and the server's state.
+  // It reads files on disk for its sizes, so it is limited per address like the claim routes
+  // (express-rate-limit, which CodeQL recognises): far more than a person reloading needs.
+  const overviewLimit = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 60,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, _res, next) =>
+      next(new HttpError('validation', 'Too many requests. Wait a minute.', { status: 429 })),
+  });
+  router.get('/admin/overview', overviewLimit, requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    res.setHeader('Cache-Control', 'no-store');
+    const dbInfo = server.getDbInfo();
+    const runs = nightlyRunsRepo(db);
+    res.json({
+      ...siteOverviewRepo(db).get(),
+      server: {
+        version: server.version,
+        node: process.version,
+        uptimeSec: Math.floor((server.clock() - server.startedAt) / 1000),
+        schemaVersion: dbInfo?.schemaVersion ?? null,
+        dbBytes: dbInfo ? fileBytes(dbInfo.path) : null,
+        walBytes: dbInfo ? (fileBytes(`${dbInfo.path}-wal`) ?? 0) : null,
+        diskFreeBytes: dbInfo ? freeBytes(path.dirname(dbInfo.path)) : null,
+        mail: server.mailTransport,
+        storage: server.storageKind,
+        photos: server.photosOn,
+        nightly: server.storageKind === 's3',
+        lastNightly: runs.last(),
+        lastCopy: runs.lastCopy(),
+      },
+    });
+  });
 
   // Every club, with its status, last RM version (Q-07) and counts (AD-01, AD-02, AD-11).
   router.get('/admin/clubs', requireSiteAdmin, (req, res) => {

@@ -138,6 +138,7 @@ export async function startServer({
     db: openDb,
     mailer: appMailer,
     getDbInfo: () => ({ path: dbPath, schemaVersion }),
+    serverInfo: { mailTransport: config.mailTransport, storageKind: config.storage },
     sourceUrl: config.sourceUrl,
     contactEmail: config.contactEmail,
     storage,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
+import { nightlyRunsRepo } from '../db/repos/nightlyRuns.js';
 import { photosRepo, UNUSED_FILE_GRACE_MS } from '../db/repos/photos.js';
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
@@ -47,8 +48,12 @@ export async function runNightly({
 }) {
   /** @type {string[]} */
   const problems = [];
+  const startedAt = clock();
+  /** @type {{ key: string, bytes: number } | null} */
+  let copy = null;
   try {
     const { key: where, bytes } = await backupDatabase({ db, storage, key, dataDir, clock });
+    copy = { key: where, bytes };
     log.info('Database copied to file storage', { key: where, bytes });
   } catch (err) {
     log.error('Nightly database copy failed', { err });
@@ -77,7 +82,7 @@ export async function runNightly({
       const days = Math.floor((ends.getTime() - clock()) / DAY);
       if (days < CERT_WARN_DAYS) {
         problems.push(
-          `The certificate for ${certHost} expires in ${days} days (${ends.toISOString()}). Check that Caddy is renewing it.`,
+          `The certificate for ${certHost} expires in ${days} days (${ends.toISOString()}). Check that whatever serves it (Cloudflare or Caddy) is renewing it.`,
         );
       }
     } catch (err) {
@@ -85,6 +90,18 @@ export async function runNightly({
         `Could not check the certificate for ${certHost}: ${err instanceof Error ? err.message : err}`,
       );
     }
+  }
+  // Kept for the site admin's Overview (L23); a failure here never stops the night's mail.
+  try {
+    nightlyRunsRepo(db).add({
+      startedAt,
+      finishedAt: clock(),
+      copyKey: copy?.key ?? null,
+      copyBytes: copy?.bytes ?? null,
+      problems,
+    });
+  } catch (err) {
+    log.error('Recording the nightly run failed', { err });
   }
   const siteAdmins = usersRepo(db).siteAdminEmails();
   if (!siteAdmins.length) log.warn(NO_SITE_ADMIN);

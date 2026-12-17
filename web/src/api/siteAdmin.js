@@ -4,6 +4,28 @@ import { del, get, patch, post } from './client.js';
 // Site admin (L9), on the platform host.
 
 /**
+ * @typedef {object} NightlyRun
+ * @property {number} startedAt
+ * @property {number} finishedAt
+ * @property {string | null} copyKey
+ * @property {number | null} copyBytes
+ * @property {string[]} problems
+ */
+
+/**
+ * The site admin's Overview (L23).
+ * @typedef {object} SiteOverview
+ * @property {{ approvals: number, photoReports: number, clubsWithoutAdmin: { slug: string, name: string }[], unclaimedOldBackups: number }} todo
+ * @property {{ active: number, pending: number, unclaimed: number, suspended: number }} clubs
+ * @property {{ total: number, confirmed: number, siteAdmins: number, disabled: number, oldSiteWaiting: number }} accounts
+ * @property {{ events: number, backupBytes: number, photoBytes: number, photoBackupBytes: number }} data
+ * @property {{ version: string, node: string, uptimeSec: number, schemaVersion: number | null, dbBytes: number | null, walBytes: number | null, diskFreeBytes: number | null, mail: string, storage: string, photos: boolean, nightly: boolean, lastNightly: NightlyRun | null, lastCopy: NightlyRun | null }} server
+ */
+
+/** @returns {Promise<SiteOverview>} */
+export const fetchSiteOverview = () => get('/admin/overview');
+
+/**
  * @typedef {object} SiteClub
  * @property {number} id
  * @property {string} slug

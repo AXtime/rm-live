@@ -7,6 +7,7 @@ import { auditRepo } from '../../src/db/repos/audit.js';
 import { clubsRepo } from '../../src/db/repos/clubs.js';
 import { fileRemovalsRepo } from '../../src/db/repos/fileRemovals.js';
 import { membershipsRepo } from '../../src/db/repos/memberships.js';
+import { nightlyRunsRepo } from '../../src/db/repos/nightlyRuns.js';
 import { oldBackupsRepo } from '../../src/db/repos/oldBackups.js';
 import { reportsRepo } from '../../src/db/repos/reports.js';
 import { usersRepo } from '../../src/db/repos/users.js';
@@ -323,4 +324,52 @@ test('a file storage would not remove stays queued and is removed later', async 
   });
   assert.deepEqual(fileRemovalsRepo(db).pending(10), []);
   assert.equal(await storage.get('reports/test.html.gz'), null);
+});
+
+test('the Overview shows what needs a site admin, the counts and the server (L23)', async (t) => {
+  const { db, boss, alex, dup } = await setup(t);
+  assert.equal((await alex.get('/admin/overview')).status, 403);
+
+  // nwrdup loses its only Admin; an imported club waits to be claimed.
+  db.prepare('DELETE FROM memberships WHERE club_id = ? AND role = ?').run(dup.club.id, 'admin');
+  const old = addClub(db, 'oldclub');
+  db.prepare(`UPDATE clubs SET status = 'pending', unclaimed = 1 WHERE id = ?`).run(old.club.id);
+  nightlyRunsRepo(db).add({
+    startedAt: 1000,
+    finishedAt: 2000,
+    copyKey: 'db/x.enc',
+    copyBytes: 42,
+    problems: [],
+  });
+  nightlyRunsRepo(db).add({
+    startedAt: 3000,
+    finishedAt: 4000,
+    copyKey: null,
+    copyBytes: null,
+    problems: ['The nightly database copy failed: boom'],
+  });
+
+  const res = await boss.get('/admin/overview');
+  assert.equal(res.status, 200);
+  assert.equal(res.headers['cache-control'], 'no-store');
+  const o = res.body;
+  assert.deepEqual(o.todo.clubsWithoutAdmin, [{ slug: 'nwrdup', name: dup.club.name }]);
+  // A club whose only Admin is disabled has nobody to run it either.
+  db.prepare('UPDATE users SET disabled = 1 WHERE email = ?').run('alex@example.com');
+  const again = (await boss.get('/admin/overview')).body;
+  assert.deepEqual(again.todo.clubsWithoutAdmin.map((/** @type {any} */ c) => c.slug).sort(), [
+    'nwr',
+    'nwrdup',
+  ]);
+  assert.equal(o.todo.approvals, 0);
+  assert.deepEqual(o.clubs, { active: 2, pending: 0, unclaimed: 1, suspended: 0 });
+  assert.equal(o.accounts.total, 3);
+  assert.equal(o.accounts.siteAdmins, 1);
+  assert.equal(o.server.schemaVersion > 0, true);
+  assert.equal(o.server.dbBytes > 0, true);
+  assert.equal(typeof o.server.diskFreeBytes, 'number');
+  assert.equal(o.server.storage, 'disk');
+  assert.equal(o.server.nightly, false);
+  assert.deepEqual(o.server.lastNightly.problems, ['The nightly database copy failed: boom']);
+  assert.equal(o.server.lastCopy.copyBytes, 42);
 });

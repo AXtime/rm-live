@@ -83,10 +83,18 @@ export const routes = [
     component: () => import('./views/admin/AdminView.vue'),
     meta: { layout: 'admin', auth: 'required', title: 'Admin' },
   },
-  // Links in club emails (/admin/people) and approval emails (/admin/approvals) open the
-  // admin page, which shows the club's people or the approval queue by site.
+  // The site admin area's other tabs (L23), on live.axti.me only. /admin itself is its Overview.
+  ...['clubs', 'accounts', 'storage', 'mail', 'history'].map((section) => ({
+    path: `/admin/${section}`,
+    name: `site-admin-${section}`,
+    component: () => import('./views/admin/SiteAdminArea.vue'),
+    props: { section },
+    meta: { layout: 'admin', auth: 'required', site: 'platform', title: 'Site admin' },
+  })),
+  // Links in club emails (/admin/people) open the club's admin page; approval emails
+  // (/admin/approvals) open the site admin's Clubs tab, where the queue is.
   { path: '/admin/people', redirect: '/admin' },
-  { path: '/admin/approvals', redirect: '/admin' },
+  { path: '/admin/approvals', redirect: '/admin/clubs' },
   {
     path: '/embed/e/:pathId',
     name: 'embed-event',
