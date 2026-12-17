@@ -13,6 +13,7 @@ import SiteClubsView from './SiteClubsView.vue';
 import SiteClubView from './SiteClubView.vue';
 import SiteDuplicatesView from './SiteDuplicatesView.vue';
 import SiteHistoryView from './SiteHistoryView.vue';
+import SiteMailView from './SiteMailView.vue';
 import SiteOverviewView from './SiteOverviewView.vue';
 import SiteStorageView from './SiteStorageView.vue';
 import SiteUsersView from './SiteUsersView.vue';
@@ -79,7 +80,10 @@ const current = computed(() => TABS.find((t) => t.section === props.section) ?? 
       <OldBackupsView class="card panel-wide" />
       <CapturesView class="card panel-wide" />
     </div>
-    <SiteAnnouncementView v-else-if="current.section === 'mail'" class="card readable" />
+    <div v-else-if="current.section === 'mail'" class="panels">
+      <SiteMailView class="card panel-wide" />
+      <SiteAnnouncementView class="card readable" />
+    </div>
     <SiteHistoryView v-else-if="current.section === 'history'" class="card" />
   </div>
 </template>

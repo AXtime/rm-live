@@ -192,6 +192,7 @@ export const changeUser = (id, change) => patch(`/admin/users/${id}`, change);
  * @typedef {object} SiteAuditEntry
  * @property {number} id
  * @property {string | null} clubSlug
+ * @property {number | null} userId Who did it, when it was an account.
  * @property {string | null} userName
  * @property {string} action
  * @property {Record<string, any>} detail
@@ -199,9 +200,34 @@ export const changeUser = (id, change) => patch(`/admin/users/${id}`, change);
  * @property {number} createdAt
  */
 
-/** @param {number} [before] @returns {Promise<{ entries: SiteAuditEntry[] }>} */
-export const fetchSiteAudit = (before) =>
-  get(before ? `/admin/audit?before=${before}` : '/admin/audit');
+/**
+ * Filters for the whole history (L27). Dates are YYYY-MM-DD (UTC), both included.
+ * @typedef {{ club?: string, account?: number, group?: string, from?: string, to?: string }} AuditFilter
+ */
+
+/** @param {number} [before] @param {AuditFilter} [filter] @returns {Promise<{ entries: SiteAuditEntry[] }>} */
+export function fetchSiteAudit(before, filter = {}) {
+  const q = new URLSearchParams();
+  if (before) q.set('before', String(before));
+  for (const [k, value] of Object.entries(filter)) {
+    if (value !== undefined && value !== '') q.set(k, String(value));
+  }
+  const s = q.toString();
+  return get(s ? `/admin/audit?${s}` : '/admin/audit');
+}
+
+/**
+ * The Mail tab (L27).
+ * @typedef {object} SiteMail
+ * @property {'log' | 'memory' | 'ses'} transport
+ * @property {{ account: { productionAccess: boolean, sendingEnabled: boolean, max24HourSend: number | null, sentLast24Hours: number | null, maxSendRate: number | null, enforcementStatus: string | null } | null, error: string | null } | null} ses
+ * @property {number} keepDays
+ * @property {{ kind: string, sent: number, failed: number, lastAt: number, lastError: string | null }[]} byKind
+ * @property {{ day: string, sent: number, failed: number }[]} byDay
+ */
+
+/** @returns {Promise<SiteMail>} */
+export const fetchSiteMail = () => get('/admin/mail');
 
 /** @param {{ subject: string, text: string }} a @returns {Promise<{ recipients: number, sent: number }>} */
 export const sendAnnouncement = (a) => post('/admin/announcements', a);

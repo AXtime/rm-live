@@ -108,6 +108,7 @@ export async function runNightly({
   if (problems.length) {
     log.warn('Nightly checks found problems', { problems });
     await notify({ mailer, log }, siteAdmins, {
+      kind: 'nightlyProblems',
       subject: 'RM Live: nightly checks need a look',
       text: `${problems.map((p) => `- ${p}`).join('\n')}\n\n— RM Live`,
     });
