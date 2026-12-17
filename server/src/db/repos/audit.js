@@ -180,8 +180,10 @@ export function auditRepo(db) {
         params.push(clubId);
       }
       if (userId !== undefined) {
-        where.push("(a.user_id = ? OR json_extract(a.detail, '$.userId') = ?)");
-        params.push(userId, userId);
+        // A deleted account's own deletion names it as `detail.id` (the site admin did it).
+        where.push(`(a.user_id = ? OR json_extract(a.detail, '$.userId') = ?
+          OR (a.action = 'user.deleted' AND json_extract(a.detail, '$.id') = ?))`);
+        params.push(userId, userId, userId);
       }
       if (group) {
         const prefixes = AUDIT_GROUPS[group];

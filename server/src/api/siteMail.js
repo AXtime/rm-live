@@ -24,7 +24,7 @@ export function siteMailRouter({ db, transport, sesAccount, log }) {
   const router = Router();
   const sends = mailSendsRepo(db);
   /** SES is asked at most once a minute, however often the page is opened. */
-  /** @type {{ at: number, value: { account: any, error: string | null } } | null} */
+  /** @type {{ at: number, value: Promise<{ account: any, error: string | null }> } | null} */
   let cached = null;
 
   const limit = rateLimit({
@@ -36,10 +36,16 @@ export function siteMailRouter({ db, transport, sesAccount, log }) {
       next(new HttpError('validation', 'Too many requests. Wait a minute.', { status: 429 })),
   });
 
-  async function sesStatus() {
-    if (transport !== 'ses' || !sesAccount) return null;
+  /** SES's answer, asked at most once a minute: pages loading together share one request. */
+  function sesStatus() {
+    if (transport !== 'ses' || !sesAccount) return Promise.resolve(null);
     const now = db.clock();
     if (cached && now - cached.at < 60 * 1000) return cached.value;
+    cached = { at: now, value: readSes() };
+    return cached.value;
+  }
+
+  async function readSes() {
     let value;
     try {
       value = { account: await sesAccount(), error: null };
@@ -54,7 +60,6 @@ export function siteMailRouter({ db, transport, sesAccount, log }) {
             : `SES did not answer (${name}).`,
       };
     }
-    cached = { at: now, value };
     return value;
   }
 

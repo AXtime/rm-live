@@ -101,10 +101,11 @@ test('SES status: production access and quota, or what to fix when it can’t be
     },
     { RMLIVE_MAIL_TRANSPORT: 'ses' },
   );
-  const res = await boss.get('/admin/mail');
+  const [res] = await Promise.all([boss.get('/admin/mail'), boss.get('/admin/mail')]);
   assert.equal(res.body.transport, 'ses');
   assert.deepEqual(res.body.ses, { account, error: null });
-  await boss.get('/admin/mail');
+  // Pages loading together share one request too.
+  await Promise.all([boss.get('/admin/mail'), boss.get('/admin/mail')]);
   assert.equal(calls, 1, 'SES is asked at most once a minute');
 });
 
@@ -168,6 +169,7 @@ test('the history filters by club, account, kind of action and dates', async (t)
   assert.equal((await boss.get('/admin/audit?group=nonsense')).status, 400);
   assert.equal((await boss.get('/admin/audit?from=2027-13-45')).status, 400);
   assert.equal((await boss.get('/admin/audit?from=yesterday')).status, 400);
+  assert.equal((await boss.get('/admin/audit?to=2027-02-31')).status, 400);
 
   /** @param {string} q */
   const actions = async (q) =>
@@ -177,8 +179,14 @@ test('the history filters by club, account, kind of action and dates', async (t)
   assert.deepEqual(await actions('club=nwr'), ['person.removed', 'club.details_changed']);
   assert.deepEqual(await actions('club=nope'), []);
   assert.deepEqual(await actions(`account=${alexId}`), ['person.removed', 'club.details_changed']);
+  // A deleted account's own deletion is found by its id too.
+  add(
+    { clubId: null, userId: bossId, action: 'user.deleted', detail: { id: 4242 }, ip: null },
+    '2027-04-13',
+  );
+  assert.deepEqual(await actions('account=4242'), ['user.deleted']);
   assert.deepEqual(await actions('group=people'), ['person.removed']);
-  assert.deepEqual(await actions('group=accounts'), ['user.disabled']);
+  assert.deepEqual(await actions('group=accounts'), ['user.deleted', 'user.disabled']);
   assert.deepEqual(await actions('from=2027-04-11&to=2027-04-11'), ['person.removed']);
   assert.deepEqual(await actions('club=nwr&from=2027-04-11'), ['person.removed']);
 });

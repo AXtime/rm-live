@@ -51,8 +51,12 @@ const UserChangeSchema = v.pipe(
 const DaySchema = v.pipe(
   v.string(),
   v.regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-04-11'),
+  // Date.parse rolls 2027-02-31 over into March, so the day must come back as it was written.
+  v.check((d) => {
+    const ms = Date.parse(`${d}T00:00:00Z`);
+    return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === d;
+  }, 'Use a real date'),
   v.transform((d) => Date.parse(`${d}T00:00:00Z`)),
-  v.check((ms) => Number.isFinite(ms), 'Use a real date'),
 );
 const AuditQuerySchema = v.object({
   before: v.optional(v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,15}$/), v.transform(Number))),
