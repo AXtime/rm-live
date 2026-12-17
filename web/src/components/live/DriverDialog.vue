@@ -69,6 +69,12 @@ onMounted(() => {
           Overall <strong>{{ driver.rankOverall || '–' }}</strong> · Class
           <strong>{{ driver.rankClass || '–' }}</strong> · PAX <strong>{{ driver.rankPax || '–' }}</strong>
         </p>
+        <p v-if="'combinedMs' in driver" data-testid="driver-combined">
+          Combined <span class="mono">{{ formatTime(driver.combinedMs) || '–' }}</span> ·
+          Overall <strong>{{ driver.rankCombinedOverall || '–' }}</strong> · Class
+          <strong>{{ driver.rankCombinedClass || '–' }}</strong> · PAX
+          <strong>{{ driver.rankCombinedPax || '–' }}</strong>
+        </p>
       </header>
       <table v-if="driverRuns.length" class="runs">
         <thead>
