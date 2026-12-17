@@ -22,6 +22,23 @@ export function sessionsRepo(db) {
       ).run(s.id, s.userId, s.host, s.userAgent ?? null, now, s.expiresAt, now);
     },
 
+    /**
+     * How many live sessions an account has and when one was last used (site admin, L24).
+     * @param {number} userId @param {number} now
+     * @returns {{ count: number, lastSeenAt: number | null }}
+     */
+    summaryForUser(userId, now) {
+      const row = /** @type {any} */ (
+        db
+          .prepare(
+            `SELECT COUNT(*) AS n, MAX(last_seen_at) AS last FROM sessions
+             WHERE user_id = ? AND expires_at > ?`,
+          )
+          .get(userId, now)
+      );
+      return { count: Number(row.n), lastSeenAt: row.last == null ? null : Number(row.last) };
+    },
+
     /** @param {string} id @returns {SessionRow | null} */
     get(id) {
       const row = db

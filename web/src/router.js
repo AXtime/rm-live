@@ -91,6 +91,17 @@ export const routes = [
     props: { section },
     meta: { layout: 'admin', auth: 'required', site: 'platform', title: 'Site admin' },
   })),
+  // One account (L24), under the Accounts tab.
+  {
+    path: '/admin/accounts/:id(\\d+)',
+    name: 'site-admin-account',
+    component: () => import('./views/admin/SiteAdminArea.vue'),
+    props: (/** @type {import('vue-router').RouteLocationNormalized} */ route) => ({
+      section: 'accounts',
+      accountId: Number(route.params.id),
+    }),
+    meta: { layout: 'admin', auth: 'required', site: 'platform', title: 'Site admin' },
+  },
   // Links in club emails (/admin/people) open the club's admin page; approval emails
   // (/admin/approvals) open the site admin's Clubs tab, where the queue is.
   { path: '/admin/people', redirect: '/admin' },
