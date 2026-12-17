@@ -223,6 +223,62 @@ test('a capture over 5 MB is refused with 413', async (t) => {
   assert.equal(capturesRepo(db).usage().count, 0);
 });
 
+// An event-day recording (RM Phase 17): a zip holding an anonymized .axtrec, itself a zip.
+const AXTREC = makeZip({
+  'manifest.json': '{"format":1,"anonymized":true}',
+  'start.db': 'SQLite format 3',
+  'inputs.jsonl': '{"t":0,"op":"queue"}\n',
+  'end.json': '{}',
+});
+const RECORDING_ZIP = makeZip({ 'event-2026-12-17.axtrec': AXTREC });
+const AS_RECORDING = { ...GOOD, 'x-capture-mode': 'recording' };
+
+test('an event-day recording is taken as a capture in recording mode', async (t) => {
+  const { url, db } = await setup(t);
+  const res = await send(url, RECORDING_ZIP, AS_RECORDING);
+  assert.equal(res.status, 201);
+  const row = /** @type {any} */ (capturesRepo(db).get(res.body.receipt));
+  assert.equal(row.mode, 'recording');
+  assert.deepEqual(row.files, ['event-2026-12-17.axtrec']);
+
+  // Each mode needs its own kind of recording in the zip.
+  const timerZipAsRecording = await send(url, ZIP, AS_RECORDING);
+  assert.equal(timerZipAsRecording.status, 415);
+  assert.match(timerZipAsRecording.body.error.message, /axtrec/);
+  assert.equal((await send(url, RECORDING_ZIP, GOOD)).status, 415);
+
+  // Only an anonymized recording is taken: its manifest must say so.
+  const named = makeZip({
+    'day.axtrec': makeZip({ 'manifest.json': '{"format":1,"anonymized":false}', 'start.db': 'x' }),
+  });
+  const notAnonymized = await send(url, named, AS_RECORDING);
+  assert.equal(notAnonymized.status, 415);
+  assert.match(notAnonymized.body.error.message, /anonymized/);
+  const noManifest = makeZip({ 'day.axtrec': makeZip({ 'start.db': 'x' }) });
+  assert.equal((await send(url, noManifest, AS_RECORDING)).status, 415);
+  assert.equal((await send(url, makeZip({ 'day.axtrec': 'not a zip' }), AS_RECORDING)).status, 415);
+});
+
+test('a recording may be up to 10 MB; timer captures stay at 5 MB', async (t) => {
+  const { url, db } = await setup(t);
+  const sized = (/** @type {number} */ bytes) =>
+    makeZip(
+      {
+        'day.axtrec': makeZip(
+          { 'manifest.json': '{"anonymized":true}', 'start.db': randomBytes(bytes) },
+          { store: true },
+        ),
+      },
+      { store: true },
+    );
+  const eight = sized(8 * 1024 * 1024);
+  assert.equal((await send(url, eight, AS_RECORDING)).status, 201);
+  assert.equal((await send(url, sized(10 * 1024 * 1024 + 10), AS_RECORDING)).status, 413);
+  const eightCapture = makeZip({ 'cap-1.axtcap': randomBytes(8 * 1024 * 1024) }, { store: true });
+  assert.equal((await send(url, eightCapture, GOOD)).status, 413);
+  assert.equal(capturesRepo(db).usage().count, 1);
+});
+
 test('captures are taken on live.axti.me only, not on a club address', async (t) => {
   const { url } = await setup(t);
   assert.equal((await send(url, ZIP, GOOD, 'nwr.axti.test')).status, 404);
@@ -404,6 +460,18 @@ test('captureFiles reads the entry names and refuses what is not a capture zip',
     'a/cap-1.AXTCAP',
     'b.json',
   ]);
+  assert.deepEqual(captureFiles(makeZip({ 'day.AXTREC': AXTREC }), 'recording'), ['day.AXTREC']);
+  assert.deepEqual(captureFiles(makeZip({ 'rec/day.axtrec': AXTREC }), 'recording'), [
+    'rec/day.axtrec',
+  ]);
+  assert.throws(
+    () => captureFiles(makeZip({ 'a/day.axtrec': AXTREC, 'b/day.axtrec': 'x' }), 'recording'),
+    { status: 415 },
+  );
+  assert.throws(() => captureFiles(makeZip({ 'cap-1.axtcap': 'x' }), 'recording'), {
+    status: 415,
+  });
+  assert.throws(() => captureFiles(makeZip({ 'day.axtrec': 'x' })), { status: 415 });
   assert.throws(() => captureFiles(Buffer.alloc(0)), { status: 415 });
   const damaged = Buffer.from(ZIP);
   damaged.fill(0, damaged.length - 22);

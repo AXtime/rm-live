@@ -39,7 +39,12 @@ async function remove(c) {
 }
 
 /** @type {Record<string, string>} */
-const MODES = { guided: 'guided test', 'event-day': 'event day', live: 'live view' };
+const MODES = {
+  guided: 'guided test',
+  'event-day': 'event day',
+  live: 'live view',
+  recording: 'event-day recording',
+};
 
 /** @param {number} bytes */
 const size = (bytes) =>
@@ -51,14 +56,14 @@ const size = (bytes) =>
 /** @param {number} ms */
 const when = (ms) => new Date(ms).toLocaleString();
 /** @param {string[]} files */
-const recordings = (files) => files.filter((f) => /\.axtcap$/i.test(f)).length;
+const recordings = (files) => files.filter((f) => /\.axt(cap|rec)$/i.test(f)).length;
 </script>
 
 <template>
   <section class="stack" aria-labelledby="captures-h" data-testid="captures">
     <h2 id="captures-h">Timer captures</h2>
     <p class="muted">
-      Recordings clubs sent from RM's timer test, each with the receipt the club was given. They
+      Recordings clubs sent from RM's timer test or an event day, each with the receipt the club was given. They
       agreed they may be used, anonymized, as test data. They are private: never post one
       anywhere as it is.
       <template v-if="items">
