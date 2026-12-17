@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth.js';
 import { useSiteStore } from '../stores/site.js';
+import ClubsMenu from './ClubsMenu.vue';
 import ThemeMenu from './ThemeMenu.vue';
 
 const site = useSiteStore();
@@ -46,6 +47,7 @@ const loginTo = computed(() => {
         <span class="app-header-platform-short">RM Live</span>
       </a>
       <slot />
+      <ClubsMenu v-if="auth.loggedIn" :key="auth.user?.id" />
       <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link app-header-account" data-testid="header-account">
         {{ auth.user?.name || 'Account' }}
       </RouterLink>
