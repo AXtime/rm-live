@@ -186,3 +186,21 @@ test('days of one event share a row on the club home, newest day leading', () =>
   assert.equal(hasCombined(md(1)), false);
   assert.equal(hasCombined(null), false);
 });
+
+test('two events that share a name and first date stay apart when their first days differ', () => {
+  const md = (/** @type {string} */ first) =>
+    /** @type {any} */ ({
+      name: 'Weekend',
+      dayNumber: 2,
+      dayCount: 2,
+      days: [
+        { dayNumber: 1, date: '2027-04-11', name: 'Sat', pathId: first },
+        { dayNumber: 2, date: '2027-04-12', name: 'Sun', pathId: null },
+      ],
+    });
+  const rows = groupDays([
+    { pathId: 'a2', multiDay: md('a1') },
+    { pathId: 'b2', multiDay: md('b1') },
+  ]);
+  assert.equal(rows.length, 2);
+});

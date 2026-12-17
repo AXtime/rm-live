@@ -391,7 +391,7 @@ function scrollTo(id) {
             </section>
           </template>
           <StandingsList v-else-if="!combined" :rows="rows" :watched="watchList.ids.value" @select="open" />
-          <p v-if="!live.participants.value.length" class="muted">No drivers yet.</p>
+          <p v-if="!live.participants.value.length && !(combined && live.notBack.value.length)" class="muted">No drivers yet.</p>
 
           <TopTimes v-if="!side" :stats="live.stats.value" :drivers="drivers" @select="open" />
         </div>

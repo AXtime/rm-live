@@ -236,6 +236,11 @@ test('multi-day fields are checked: a bad day list is refused, unknown fields ar
     multiDay: { ...multiDay(1), days: [{ liveId: 'not-a-uuid', date: '2027-04-11', name: 'x' }] },
   });
   assert.equal(worse.status, 400);
+  const beyond = await client.full(SAT, 1, [], {
+    ...dayEvent(1),
+    multiDay: { ...multiDay(1, [SAT]), dayNumber: 2 },
+  });
+  assert.equal(beyond.status, 400, 'day 2 of a one-day list');
   const ok = await client.full(
     SUN,
     2,

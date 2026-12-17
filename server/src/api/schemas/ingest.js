@@ -46,25 +46,28 @@ export const EventDataSchema = v.object({
   // L22: the multi-day event this day belongs to (sync-protocol "Multi-day events").
   multiDay: v.optional(
     v.nullable(
-      v.object({
-        name: v.optional(text(200), ''),
-        dayNumber: v.pipe(int, v.minValue(1), v.maxValue(MAX_DAYS)),
-        pointsFrom: v.optional(v.picklist(['combined', 'each_day']), 'combined'),
-        missingDay: v.optional(v.picklist(['unranked', 'after']), 'unranked'),
-        days: v.pipe(
-          v.array(
-            v.object({
-              liveId: v.nullable(
-                v.pipe(v.string(), v.regex(UUID, 'must be a UUID'), v.toLowerCase()),
-              ),
-              date: v.optional(v.pipe(v.string(), v.regex(/^(\d{4}-\d{2}-\d{2})?$/)), ''),
-              name: v.optional(text(200), ''),
-            }),
+      v.pipe(
+        v.object({
+          name: v.optional(text(200), ''),
+          dayNumber: v.pipe(int, v.minValue(1), v.maxValue(MAX_DAYS)),
+          pointsFrom: v.optional(v.picklist(['combined', 'each_day']), 'combined'),
+          missingDay: v.optional(v.picklist(['unranked', 'after']), 'unranked'),
+          days: v.pipe(
+            v.array(
+              v.object({
+                liveId: v.nullable(
+                  v.pipe(v.string(), v.regex(UUID, 'must be a UUID'), v.toLowerCase()),
+                ),
+                date: v.optional(v.pipe(v.string(), v.regex(/^(\d{4}-\d{2}-\d{2})?$/)), ''),
+                name: v.optional(text(200), ''),
+              }),
+            ),
+            v.minLength(1),
+            v.maxLength(MAX_DAYS),
           ),
-          v.minLength(1),
-          v.maxLength(MAX_DAYS),
-        ),
-      }),
+        }),
+        v.check((m) => m.dayNumber <= m.days.length, 'dayNumber must be one of the listed days'),
+      ),
     ),
     null,
   ),

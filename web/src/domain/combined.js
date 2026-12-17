@@ -193,8 +193,14 @@ export function groupDays(events) {
   const rows = new Map();
   for (const e of events) {
     const m = e.multiDay;
-    // The days of one event list the same first day; a lone day still gets its own row.
-    const key = m ? `md:${m.name}|${m.days[0]?.date ?? ''}|${m.days.length}` : `e:${e.pathId}`;
+    // The days of one event share their first day: by its address when it is on live, else by
+    // its date and the event's name. A lone day still gets its own row.
+    const first = m?.days[0];
+    const key = m
+      ? first?.pathId
+        ? `md:${first.pathId}`
+        : `md:${m.name}|${first?.date ?? ''}|${m.days.length}`
+      : `e:${e.pathId}`;
     const row = rows.get(key);
     if (row) row.days.push(e);
     else rows.set(key, { key, event: e, days: [e] });
