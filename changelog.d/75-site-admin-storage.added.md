@@ -1,0 +1,1 @@
+- **Site admin storage (L26):** the Storage tab shows space per club and in all against the photo limits, recent nightly copies, files waiting to be removed (Try now: `POST /api/v1/admin/storage/removals/retry`) and old-results visibility. `GET /api/v1/admin/storage`.
