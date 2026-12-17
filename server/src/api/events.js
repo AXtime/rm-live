@@ -12,8 +12,10 @@ import { parseBody } from './validate.js';
 
 /**
  * @param {import('../db/repos/events.js').PublicEvent} e
+ * @param {import('../db/repos/events.js').EventGlance} [glance] Entries and top time, for the
+ *   club home's list.
  */
-function eventSummary(e) {
+function eventSummary(e, glance = { entries: 0, topTime: null }) {
   return {
     pathId: e.pathId,
     name: e.name,
@@ -22,6 +24,8 @@ function eventSummary(e) {
     eventNumber: e.eventNumber,
     locationName: e.locationName,
     updatedAt: e.updatedAt,
+    entries: glance.entries,
+    topTime: glance.topTime,
   };
 }
 
@@ -64,7 +68,9 @@ export function eventsRouter({ db, photoUrl = null }) {
     const club = tenantClub(req);
     const { limit } = parseBody(EventListQuerySchema, req.query);
     res.set('Cache-Control', 'no-cache');
-    res.json({ events: eventsRepo(db).listVisible(club.id, Number(limit)).map(eventSummary) });
+    const events = eventsRepo(db).listVisible(club.id, Number(limit));
+    const glances = eventRowsRepo(db).glances(events.map((e) => e.id));
+    res.json({ events: events.map((e) => eventSummary(e, glances.get(e.id))) });
   });
 
   // An event's photos (L19): what RM sent and the club didn't hide, with both files here. Only

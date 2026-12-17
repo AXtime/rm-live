@@ -73,13 +73,24 @@ test('the club’s events and one event’s results, on the club’s own address
   );
   assert.deepEqual(Object.keys(list.body.events[0]).sort(), [
     'date',
+    'entries',
     'eventNumber',
     'locationName',
     'name',
     'pathId',
     'seasonName',
+    'topTime',
     'updatedAt',
   ]);
+  // For the club home: how many drivers, and who set the top time (results-sheet fields only).
+  assert.equal(list.body.events[0].entries, 1);
+  assert.deepEqual(list.body.events[0].topTime, {
+    firstName: 'Ann',
+    lastName: 'Driver',
+    carNumber: '42',
+    className: 'SS',
+    ms: 45000,
+  });
 
   const one = await club.get('/events/2027-04-11-season-opener');
   assert.equal(one.status, 200);
@@ -100,9 +111,18 @@ test('the club’s events and one event’s results, on the club’s own address
   const other = apiClient(url, { host: 'oreg.axti.test' });
   const theirs = await other.get('/events/2027-04-11-season-opener');
   assert.deepEqual(theirs.body.participants, []);
+  const theirList = (await other.get('/events')).body.events;
+  assert.equal(theirList[0].entries, 0);
+  assert.equal(theirList[0].topTime, null);
   assert.equal((await other.get('/events/2027-04-12-other')).status, 404);
   assert.equal((await club.get('/events/NOT_AN_ADDRESS')).status, 400);
   assert.equal((await club.get('/events?limit=0')).status, 400);
+
+  // The top time's driver removed: no top time rather than a nameless one.
+  await client.delta(liveId, [{ id: 8, kind: 'participant', rowId: 1, deleted: true, data: null }]);
+  const after = (await club.get('/events')).body.events[0];
+  assert.equal(after.entries, 0);
+  assert.equal(after.topTime, null);
 
   // An event RM removed is gone from both.
   await client.delta(liveId, [{ id: 9, kind: 'event', rowId: 0, deleted: true, data: null }]);

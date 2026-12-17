@@ -4,7 +4,7 @@ import { HttpError } from './errors.js';
 
 /**
  * `GET /site`: tells the web app which site it is on, so one build serves the platform and every
- * club. Clubs add their name, colours and seasons here as later chunks build them. Every answer
+ * club. A club's answer has its name, short name, website and national body, for the club home. Every answer
  * says where the running version's source is (AGPL section 13). A club's answer also gives the
  * platform's home page, for the header's way back to RM Live (a relative `/` stays on the club).
  * @param {{ version: string, sourceUrl: string, contactEmail?: string, platformHome?: string }} deps
@@ -18,10 +18,18 @@ export function siteRouter({ version, sourceUrl, contactEmail = '', platformHome
     const source = { url: sourceUrl, version };
     const contact = contactEmail || null;
     if (tenant?.kind === 'club') {
-      const { name, slug, timeZone } = tenant.club;
+      const { name, slug, timeZone, shortName, website, nationalBody } = tenant.club;
       res.json({
         kind: 'club',
-        club: { name, slug, timeZone },
+        // What the club home's masthead shows: all of it is on the club's public sign-up record.
+        club: {
+          name,
+          slug,
+          timeZone,
+          shortName: shortName ?? '',
+          website: website ?? null,
+          nationalBody: nationalBody ?? null,
+        },
         platformHome: platformHome || null,
         source,
         contact,

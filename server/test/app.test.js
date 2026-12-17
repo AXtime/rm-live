@@ -9,7 +9,16 @@ import { listen } from './helpers/http.js';
 import { memoryLogger } from './helpers/log.js';
 import { tempDir } from './helpers/tmp.js';
 
-const CLUBS = { nwr: { id: 1, slug: 'nwr', name: 'Northwest Region' } };
+const CLUBS = {
+  nwr: {
+    id: 1,
+    slug: 'nwr',
+    name: 'Northwest Region',
+    shortName: 'NWR',
+    website: 'https://nwr.example.org',
+    nationalBody: 'SCCA',
+  },
+};
 
 /**
  * @param {import('node:test').TestContext} t
@@ -106,7 +115,14 @@ test('GET /api/v1/site says which site the host is', async (t) => {
   assert.equal(club.status, 200);
   assert.deepEqual(JSON.parse(club.text), {
     kind: 'club',
-    club: { name: 'Northwest Region', slug: 'nwr' },
+    // What the club home's masthead shows; nothing from the club's private record.
+    club: {
+      name: 'Northwest Region',
+      slug: 'nwr',
+      shortName: 'NWR',
+      website: 'https://nwr.example.org',
+      nationalBody: 'SCCA',
+    },
     // The header's way back to the platform: an absolute link, since `/` stays on the club.
     platformHome: 'http://live.axti.me/',
     source,

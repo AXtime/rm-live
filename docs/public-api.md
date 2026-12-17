@@ -3,7 +3,7 @@
 What the live results pages (L5) and anyone else read from a club's address, `<slug>.axti.me`. It serves only the results-sheet fields RM sends ([conversion/sync-protocol.md](../conversion/sync-protocol.md)). No login is needed. Events that RM removed, or that the club hid, don't appear.
 
 ## HTTP
-- `GET /api/v1/events?limit=50` returns the club's events, newest first: `{ events: [{ pathId, name, date, seasonName, eventNumber, locationName, updatedAt }] }`. `limit` is 1 to 200.
+- `GET /api/v1/events?limit=50` returns the club's events, newest first: `{ events: [{ pathId, name, date, seasonName, eventNumber, locationName, updatedAt, entries, topTime }] }`. `entries` is how many drivers; `topTime` is the top time of the day as `{ firstName, lastName, carNumber, className, ms }`, or null until RM sends one. `limit` is 1 to 200.
 - `GET /api/v1/events/<pathId>` returns one event, whole:
   - `{ event, seq, participants, runs, stats }`.
   - `event` has the event fields RM sends (`name`, `date`, `runGroups`, …) plus `pathId` and `updatedAt`.

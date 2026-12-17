@@ -386,6 +386,13 @@ export function eventsRepo(db) {
  * @property {Record<string, unknown> | null} data Null when removed.
  */
 
+/**
+ * @typedef {object} EventGlance
+ * @property {number} entries
+ * @property {{ firstName: string, lastName: string, carNumber: string, className: string,
+ *   ms: number } | null} topTime
+ */
+
 /** @param {import('../sqlite.js').Db} db */
 export function eventRowsRepo(db) {
   return {
@@ -422,6 +429,53 @@ export function eventRowsRepo(db) {
         mark,
         eventId,
       );
+    },
+
+    /**
+     * For the club home's event list: each event's number of entries and its top time of the
+     * day (RM's `stats.ttod`) with that driver's results-sheet fields; `topTime` is null until RM
+     * sends one.
+     * @param {number[]} eventIds
+     * @returns {Map<number, EventGlance>}
+     */
+    glances(eventIds) {
+      /** @type {Map<number, EventGlance>} */
+      const out = new Map();
+      if (!eventIds.length) return out;
+      const rows = db
+        .prepare(
+          `SELECT ids.value AS event_id,
+             (SELECT COUNT(*) FROM event_rows p WHERE p.event_id = ids.value
+                AND p.kind = 'participant' AND p.data IS NOT NULL) AS entries,
+             json_extract(s.data, '$.ttod.ms') AS ttod_ms,
+             json_extract(t.data, '$.firstName') AS first_name,
+             json_extract(t.data, '$.lastName') AS last_name,
+             json_extract(t.data, '$.carNumber') AS car_number,
+             json_extract(t.data, '$.className') AS class_name
+           FROM json_each(?) ids
+           LEFT JOIN event_rows s ON s.event_id = ids.value AND s.kind = 'stats'
+             AND s.row_id = 0 AND s.data IS NOT NULL
+           LEFT JOIN event_rows t ON t.event_id = ids.value AND t.kind = 'participant'
+             AND t.row_id = json_extract(s.data, '$.ttod.participantId') AND t.data IS NOT NULL`,
+        )
+        .all(JSON.stringify(eventIds));
+      for (const r of rows) {
+        const ms = r.ttod_ms == null ? null : Number(r.ttod_ms);
+        out.set(Number(r.event_id), {
+          entries: Number(r.entries),
+          topTime:
+            ms != null && Number.isFinite(ms) && ms > 0 && r.first_name != null
+              ? {
+                  firstName: String(r.first_name ?? ''),
+                  lastName: String(r.last_name ?? ''),
+                  carNumber: String(r.car_number ?? ''),
+                  className: String(r.class_name ?? ''),
+                  ms,
+                }
+              : null,
+        });
+      }
+      return out;
     },
 
     /**
