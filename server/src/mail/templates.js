@@ -117,6 +117,18 @@ export function passwordChanged({ name }) {
   };
 }
 
+/**
+ * To an account's old address when a site admin changes it (L24).
+ * @param {{ name: string, newEmail: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function emailChanged({ name, newEmail }) {
+  return {
+    subject: 'Your RM Live email address was changed',
+    text: `Hi ${name},\n\nAn RM Live site admin changed your account's email address to ${newEmail}. Emails about your account go there now, once it's confirmed.\n\nIf you didn't ask for this, tell your club's Admins or RM Live's site admins straight away.${SIGN_OFF}`,
+  };
+}
+
 const ROLE_NAMES = { admin: 'Admin', manager: 'Manager', member: 'Member' };
 
 /** @param {string} role */

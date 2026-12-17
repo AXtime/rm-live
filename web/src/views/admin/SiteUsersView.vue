@@ -1,21 +1,23 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- Every account (L9, AD-13, AD-14): disable or enable one, make or unmake a site admin. -->
+<!-- Every account (L9, AD-13, AD-14): disable or enable one, make or unmake a site admin.
+     Filters and a page per account (L24). -->
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { changeUser, fetchSiteUsers } from '../../api/siteAdmin.js';
 import { useForm } from '../../composables/useForm.js';
+import { ACCOUNT_FILTERS, countAccounts, filterAccounts } from '../../domain/siteAccounts.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 const auth = useAuthStore();
 /** @type {import('vue').Ref<import('../../api/siteAdmin.js').SiteUser[]>} */
 const users = ref([]);
 const page = useForm();
-const filter = ref('');
+const search = ref('');
+/** @type {import('vue').Ref<import('../../domain/siteAccounts.js').AccountFilter>} */
+const kind = ref('all');
 
-const shown = computed(() => {
-  const f = filter.value.trim().toLowerCase();
-  return f ? users.value.filter((u) => `${u.name} ${u.email}`.toLowerCase().includes(f)) : users.value;
-});
+const shown = computed(() => filterAccounts(users.value, kind.value, search.value));
+const counts = computed(() => countAccounts(users.value));
 
 async function load() {
   const result = await page.run(fetchSiteUsers);
@@ -38,17 +40,33 @@ async function change(u, change) {
   <section class="stack" aria-labelledby="site-users-h" data-testid="site-users">
     <h2 id="site-users-h">Accounts</h2>
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
+    <div class="filters">
+      <button
+        v-for="f in ACCOUNT_FILTERS"
+        :key="f.id"
+        class="btn"
+        :class="{ 'btn-primary': kind === f.id }"
+        type="button"
+        :aria-pressed="kind === f.id"
+        @click="kind = f.id"
+      >
+        {{ f.label }} ({{ counts[f.id] }})
+      </button>
+    </div>
     <div class="field">
       <label for="user-filter">Find an account</label>
-      <input id="user-filter" v-model="filter" type="search" autocomplete="off" />
+      <input id="user-filter" v-model="search" type="search" autocomplete="off" />
     </div>
+    <p v-if="users.length && !shown.length" class="muted">No account matches.</p>
     <ul class="rows">
       <li v-for="u in shown" :key="u.id" class="row">
         <span>
-          <strong>{{ u.name }}</strong> <span class="muted">{{ u.email }}</span>
+          <RouterLink :to="`/admin/accounts/${u.id}`"><strong>{{ u.name }}</strong></RouterLink>
+          <span class="muted">{{ u.email }}</span>
           <template v-if="u.isSiteAdmin"> · site admin</template>
           <template v-if="u.disabled"> · <strong>disabled</strong></template>
-          <template v-if="!u.emailVerifiedAt"> · not verified</template>
+          <template v-if="!u.emailVerifiedAt && u.oldSite"> · old site, not back yet</template>
+          <template v-else-if="!u.emailVerifiedAt"> · email not confirmed</template>
           <br />
           <span class="muted">
             Last login {{ when(u.lastLoginAt) }}<template v-if="u.clubs.length"> ·
@@ -69,6 +87,11 @@ async function change(u, change) {
 </template>
 
 <style scoped>
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .field {
   display: grid;
   gap: var(--space-1);

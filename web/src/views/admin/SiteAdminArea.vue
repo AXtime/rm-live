@@ -7,6 +7,7 @@ import PageHeader from '../../components/PageHeader.vue';
 import ApprovalsView from './ApprovalsView.vue';
 import CapturesView from './CapturesView.vue';
 import OldBackupsView from './OldBackupsView.vue';
+import SiteAccountView from './SiteAccountView.vue';
 import SiteAnnouncementView from './SiteAnnouncementView.vue';
 import SiteClubsView from './SiteClubsView.vue';
 import SiteHistoryView from './SiteHistoryView.vue';
@@ -20,6 +21,8 @@ const props = defineProps({
     validator: (/** @type {string} */ s) =>
       ['overview', 'clubs', 'accounts', 'storage', 'mail', 'history'].includes(s),
   },
+  /** One account's page under Accounts (L24). */
+  accountId: { type: Number, default: null },
 });
 
 const TABS = [
@@ -54,6 +57,11 @@ const current = computed(() => TABS.find((t) => t.section === props.section) ?? 
       <ApprovalsView class="panel-wide" />
       <SiteClubsView class="card panel-wide" />
     </div>
+    <SiteAccountView
+      v-else-if="current.section === 'accounts' && props.accountId"
+      :key="props.accountId"
+      :account-id="props.accountId"
+    />
     <SiteUsersView v-else-if="current.section === 'accounts'" class="card" />
     <div v-else-if="current.section === 'storage'" class="panels">
       <OldBackupsView class="card panel-wide" />

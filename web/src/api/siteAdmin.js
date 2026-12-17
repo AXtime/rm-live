@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { del, get, patch, post } from './client.js';
+import { del, get, patch, post, put } from './client.js';
 
 // Site admin (L9), on the platform host.
 
@@ -68,11 +68,39 @@ export const deleteClub = (slug, confirm) =>
  * @property {boolean} disabled
  * @property {number | null} lastLoginAt
  * @property {number} createdAt
+ * @property {boolean} oldSite Brought over from the old site (L11).
  * @property {{ slug: string, role: string }[]} clubs
  */
 
 /** @returns {Promise<{ users: SiteUser[] }>} */
 export const fetchSiteUsers = () => get('/admin/users');
+
+/**
+ * One account's page (L24).
+ * @typedef {object} SiteAccount
+ * @property {SiteUser} user
+ * @property {{ count: number, lastSeenAt: number | null }} sessions
+ * @property {{ slug: string, name: string }[]} soleAdminOf Clubs it is the only Admin of.
+ * @property {SiteAuditEntry[]} history
+ */
+
+/** @param {number} id @returns {Promise<SiteAccount>} */
+export const fetchSiteAccount = (id) => get(`/admin/users/${id}`);
+
+/** @param {number} id A password-reset link, emailed to the account's own address. */
+export const sendResetLink = (id) => post(`/admin/users/${id}/reset-link`);
+
+/** @param {number} id A new verification email, to the account's own address. */
+export const resendVerification = (id) => post(`/admin/users/${id}/verification`);
+
+/** @param {number} id */
+export const signOutEverywhere = (id) => post(`/admin/users/${id}/sign-out`);
+
+/** @param {number} id @param {string} email @returns {Promise<{ user: SiteUser }>} */
+export const changeAccountEmail = (id, email) => put(`/admin/users/${id}/email`, { email });
+
+/** @param {number} id @param {string} confirm The account's address, typed again. */
+export const deleteAccount = (id, confirm) => del(`/admin/users/${id}`, { confirm });
 
 /** @param {number} id @param {{ disabled?: boolean, siteAdmin?: boolean }} change */
 export const changeUser = (id, change) => patch(`/admin/users/${id}`, change);

@@ -11,6 +11,26 @@
  * @property {number} createdAt
  */
 
+/** What the history shows in place of an account that was deleted (L24). */
+export const DELETED = 'deleted account';
+
+/** @param {Record<string, any>} row */
+function toSiteEntry(row) {
+  const detail = JSON.parse(String(row.detail));
+  return {
+    id: Number(row.id),
+    clubId: row.club_id == null ? null : Number(row.club_id),
+    clubSlug: row.club_slug == null ? null : String(row.club_slug),
+    userId: row.user_id == null ? null : Number(row.user_id),
+    userName:
+      row.user_name == null ? (detail.actor === DELETED ? DELETED : null) : String(row.user_name),
+    action: String(row.action),
+    detail,
+    ip: row.ip == null ? null : String(row.ip),
+    createdAt: Number(row.created_at),
+  };
+}
+
 /** @param {import('../sqlite.js').Db} db */
 export function auditRepo(db) {
   return {
@@ -41,11 +61,50 @@ export function auditRepo(db) {
           id: Number(row.id),
           clubId: row.club_id == null ? null : Number(row.club_id),
           userId: row.user_id == null ? null : Number(row.user_id),
-          userName: row.user_name == null ? null : String(row.user_name),
+          userName:
+            row.user_name == null
+              ? JSON.parse(String(row.detail)).actor === DELETED
+                ? DELETED
+                : null
+              : String(row.user_name),
           action: String(row.action),
           detail: JSON.parse(String(row.detail)),
           createdAt: Number(row.created_at),
         }));
+    },
+
+    /**
+     * Entries by an account or about it (its address in the detail), newest first (L24).
+     * @param {number} userId @param {string} email
+     * @param {{ limit?: number }} [options]
+     */
+    listForPerson(userId, email, { limit = 50 } = {}) {
+      return db
+        .prepare(
+          `SELECT a.id, a.club_id, c.slug AS club_slug, a.user_id, u.name AS user_name, a.action,
+             a.detail, a.ip, a.created_at
+           FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
+             LEFT JOIN clubs c ON c.id = a.club_id
+           WHERE a.user_id = ? OR json_extract(a.detail, '$.email') = ?
+           ORDER BY a.id DESC LIMIT ?`,
+        )
+        .all(userId, email, limit)
+        .map(toSiteEntry);
+    },
+
+    /**
+     * Before an account is deleted (L24): what it did stays in the history as done by "deleted
+     * account", and entries about it lose its name and address.
+     * @param {number} userId @param {string} email
+     */
+    forgetPerson(userId, email) {
+      db.prepare(
+        `UPDATE audit_log SET detail = json_set(detail, '$.actor', ?) WHERE user_id = ?`,
+      ).run(DELETED, userId);
+      db.prepare(
+        `UPDATE audit_log SET detail = json_set(detail, '$.name', ?, '$.email', ?)
+         WHERE json_extract(detail, '$.email') = ?`,
+      ).run(DELETED, DELETED, email);
     },
 
     /**
@@ -63,17 +122,7 @@ export function auditRepo(db) {
            WHERE a.id < ? ORDER BY a.id DESC LIMIT ?`,
         )
         .all(before ?? Number.MAX_SAFE_INTEGER, limit)
-        .map((row) => ({
-          id: Number(row.id),
-          clubId: row.club_id == null ? null : Number(row.club_id),
-          clubSlug: row.club_slug == null ? null : String(row.club_slug),
-          userId: row.user_id == null ? null : Number(row.user_id),
-          userName: row.user_name == null ? null : String(row.user_name),
-          action: String(row.action),
-          detail: JSON.parse(String(row.detail)),
-          ip: row.ip == null ? null : String(row.ip),
-          createdAt: Number(row.created_at),
-        }));
+        .map(toSiteEntry);
     },
   };
 }
