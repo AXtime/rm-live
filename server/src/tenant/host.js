@@ -68,7 +68,15 @@ function stripPort(host) {
 
 /**
  * A club found by slug. Filled in from the clubs table in chunk L2; until then no slug matches.
- * @typedef {{ id: number, slug: string, name: string, timeZone?: string }} TenantClub
+ * @typedef {{
+ *   id: number,
+ *   slug: string,
+ *   name: string,
+ *   shortName?: string,
+ *   website?: string | null,
+ *   nationalBody?: string | null,
+ *   timeZone?: string,
+ * }} TenantClub
  */
 
 /**

@@ -10,6 +10,9 @@ import { get, post } from './client.js';
  * @property {number} eventNumber
  * @property {string} locationName
  * @property {number} updatedAt
+ * @property {number} entries How many drivers.
+ * @property {{ firstName: string, lastName: string, carNumber: string, className: string,
+ *   ms: number } | null} topTime Top time of the day, once RM has one.
  */
 
 /**
