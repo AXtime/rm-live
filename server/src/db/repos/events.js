@@ -91,10 +91,11 @@ export const VISIBLE = `removed_at IS NULL AND hidden = 0 AND (imported = 0 OR c
   (SELECT id FROM clubs WHERE old_results_shown = 1))`;
 
 /**
- * The season an event is grouped under: RM's season name, else the year of its date (as the
- * web app's `seasonOf`).
+ * The season an event is grouped under: RM's season name, else the year of its date, else
+ * 'Other' (as the web app's `seasonOf`), never '' so each season can be asked for.
  */
-const SEASON_KEY = `(CASE WHEN season_name <> '' THEN season_name ELSE substr(date, 1, 4) END)`;
+const SEASON_KEY = `(CASE WHEN season_name <> '' THEN season_name
+  WHEN date <> '' THEN substr(date, 1, 4) ELSE 'Other' END)`;
 
 /**
  * Event-level data, as checked by the ingest schema.

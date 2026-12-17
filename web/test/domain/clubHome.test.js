@@ -9,6 +9,7 @@ import {
   monogram,
   ordinal,
   seasonOf,
+  seasonsOf,
   standingsPeek,
   websiteUrl,
 } from '../../src/domain/clubHome.js';
@@ -84,6 +85,18 @@ test('the page leads with today’s event (the latest updated), else the newest'
 test('seasons come from RM’s season name, else the year', () => {
   assert.equal(seasonOf(ev({ seasonName: '2026' })), '2026');
   assert.equal(seasonOf(ev({ seasonName: '', date: '2025-09-01' })), '2025');
+  assert.equal(seasonOf(ev({ seasonName: '', date: '' })), 'Other');
+  assert.deepEqual(
+    seasonsOf([
+      ev({ seasonName: '2026', date: '2026-05-01' }),
+      ev({ seasonName: '', date: '2025-09-01' }),
+      ev({ seasonName: '2026', date: '2026-03-01' }),
+    ]),
+    [
+      { season: '2026', events: 2, firstDate: '2026-03-01', lastDate: '2026-05-01' },
+      { season: '2025', events: 1, firstDate: '2025-09-01', lastDate: '2025-09-01' },
+    ],
+  );
 });
 
 test('a season is loaded when the newest events hold all of it', () => {

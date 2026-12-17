@@ -7,7 +7,7 @@ import { listEventSeasons, listEvents } from '../../api/events.js';
 import { listReportSeasons } from '../../api/reports.js';
 import { listSeasons } from '../../api/standings.js';
 import { clubToday } from '../../domain/clubDay.js';
-import { featuredEvent } from '../../domain/clubHome.js';
+import { featuredEvent, seasonsOf } from '../../domain/clubHome.js';
 import { useSiteStore } from '../../stores/site.js';
 import ClubHub from './ClubHub.vue';
 import ClubMasthead from './ClubMasthead.vue';
@@ -30,12 +30,13 @@ onMounted(async () => {
     // Posted sheets and standings are extra: the page still shows the events without them.
     const [e, es, a, s] = await Promise.all([
       listEvents(50),
-      listEventSeasons(),
+      listEventSeasons().catch(() => null),
       listReportSeasons().catch(() => ({ seasons: [], total: 0 })),
       listSeasons().catch(() => ({ seasons: [] })),
     ]);
     events.value = e.events;
-    eventSeasons.value = es.seasons;
+    // Without the full list, the seasons of the newest events still make a switch.
+    eventSeasons.value = es ? es.seasons : seasonsOf(e.events);
     archive.value = a;
     seasons.value = s.seasons;
     status.value = 'ready';

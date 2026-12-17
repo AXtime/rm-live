@@ -29,10 +29,31 @@ export function featuredEvent(events, today) {
 }
 
 /**
- * The season an event belongs to, for grouping: RM's season name, else the event's year.
+ * The season an event belongs to, for grouping: RM's season name, else the event's year, else
+ * 'Other' (as the server groups them).
  * @param {Pick<EventSummary, 'seasonName' | 'date'>} e
  */
-export const seasonOf = (e) => e.seasonName || e.date.slice(0, 4);
+export const seasonOf = (e) => e.seasonName || e.date.slice(0, 4) || 'Other';
+
+/**
+ * The seasons of a list of events with their counts, latest first: the season switch's fallback
+ * when the server's full list can't be had (it then holds only these events' seasons).
+ * @param {readonly EventSummary[]} events Newest first.
+ * @returns {import('../api/events.js').EventSeason[]}
+ */
+export function seasonsOf(events) {
+  /** @type {Map<string, import('../api/events.js').EventSeason>} */
+  const seasons = new Map();
+  for (const e of events) {
+    const season = seasonOf(e);
+    const s = seasons.get(season);
+    if (s) {
+      s.events += 1;
+      if (e.date < s.firstDate) s.firstDate = e.date;
+    } else seasons.set(season, { season, events: 1, firstDate: e.date, lastDate: e.date });
+  }
+  return [...seasons.values()];
+}
 
 /**
  * The seasons whose events are all in a list already loaded (the newest events, for the featured

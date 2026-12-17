@@ -35,6 +35,12 @@ async function loadSeason(s) {
   }
 }
 
+/** The season the address asks for, else the latest. */
+function askedSeason() {
+  const asked = String(route.query.season ?? '');
+  return seasons.value.some((s) => s.season === asked) ? asked : (seasons.value[0]?.season ?? '');
+}
+
 onMounted(async () => {
   try {
     if (!isClub) {
@@ -43,10 +49,7 @@ onMounted(async () => {
       return;
     }
     seasons.value = (await listReportSeasons()).seasons;
-    const asked = String(route.query.season ?? '');
-    season.value = seasons.value.some((s) => s.season === asked)
-      ? asked
-      : (seasons.value[0]?.season ?? '');
+    season.value = askedSeason();
     if (season.value) await loadSeason(season.value);
     else status.value = 'ready';
   } catch {
@@ -54,15 +57,33 @@ onMounted(async () => {
   }
 });
 
-// The season is in the address, so the archive's links and the back button land on it.
-watch(season, (s, before) => {
-  if (!before || !s) return;
-  router.replace({ query: { ...route.query, season: s } });
-  loadSeason(s);
+// The season is in the address, so the archive's links and the back button land on it; a link
+// to /results while the page is open (the page stays) shows the season it asks for.
+watch(season, (s) => {
+  if (s && s !== String(route.query.season ?? '')) {
+    router.replace({ query: { ...route.query, season: s } });
+  }
 });
+watch(
+  () => route.query.season,
+  () => {
+    if (!isClub || !seasons.value.length) return;
+    const s = askedSeason();
+    if (s !== season.value) {
+      season.value = s;
+      loadSeason(s);
+    }
+  },
+);
+
+/** Picked in the list: load it (the address follows). @param {Event} e */
+function pick(e) {
+  loadSeason(/** @type {HTMLSelectElement} */ (e.target).value);
+}
 
 /** @param {number} ms */
 const when = (ms) => new Date(ms).toLocaleDateString();
+
 </script>
 
 <template>
@@ -73,7 +94,7 @@ const when = (ms) => new Date(ms).toLocaleDateString();
     />
     <label v-if="seasons.length > 1" class="season-pick">
       <span>Season</span>
-      <select v-model="season" data-testid="results-season">
+      <select v-model="season" data-testid="results-season" @change="pick">
         <option v-for="s in seasons" :key="s.season" :value="s.season">
           {{ s.season }} ({{ s.reports }} {{ s.reports === 1 ? 'sheet' : 'sheets' }})
         </option>
