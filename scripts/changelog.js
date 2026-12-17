@@ -197,6 +197,17 @@ function addedTime(root, file) {
 }
 
 /**
+ * Whether the text is a real calendar date as YYYY-MM-DD (not 2026-02-31 or 2026-13-01).
+ * @param {string | undefined} text
+ * @returns {boolean}
+ */
+export function isDate(text) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text ?? '')) return false;
+  const d = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === text;
+}
+
+/**
  * Whether the version has a release tag in this checkout (a clone without tags says no).
  * @param {string} root
  * @param {string} version
@@ -266,8 +277,8 @@ if (import.meta.main) {
     }
     const dateAt = process.argv.indexOf('--date');
     const date = dateAt === -1 ? new Date().toISOString().slice(0, 10) : process.argv[dateAt + 1];
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date ?? '')) {
-      console.error('--date needs YYYY-MM-DD.');
+    if (!isDate(date)) {
+      console.error('--date needs a real date as YYYY-MM-DD.');
       process.exit(1);
     }
     if (!entries.length) {

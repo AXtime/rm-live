@@ -17,6 +17,7 @@ import {
   addRelease,
   entryText,
   entryType,
+  isDate,
   problems,
   readEntries,
   renderEntries,
@@ -189,6 +190,15 @@ test('a changelog without Unreleased is refused', () => {
   );
 });
 
+test('release dates must be real calendar dates', () => {
+  assert.equal(isDate('2026-12-20'), true);
+  assert.equal(isDate('2028-02-29'), true);
+  assert.equal(isDate('2026-02-31'), false);
+  assert.equal(isDate('2026-13-01'), false);
+  assert.equal(isDate('2026-1-01'), false);
+  assert.equal(isDate(undefined), false);
+});
+
 test('the repository’s own changelog.d entries are all well named', () => {
   const { problems: found } = readEntries(ROOT);
   assert.deepEqual(found, []);
@@ -220,6 +230,7 @@ test('release command moves the files into CHANGELOG.md and deletes them', () =>
     assert.throws(() => run('release', '3.0.0-alpha.7'), /nothing to release/);
     writeFileSync(path.join(dir, 'changelog.d/2.added.md'), '- Two.');
     assert.throws(() => run('release', 'next'), /Usage/);
+    assert.throws(() => run('release', '3.0.0-alpha.7', '--date', '2026-02-31'), /real date/);
     writeFileSync(path.join(dir, 'changelog.d/oops.md'), '- No type.');
     assert.throws(() => run('check'), /oops\.md/);
   } finally {
