@@ -16,8 +16,8 @@ const LimitSchema = v.pipe(
   v.maxValue(200, 'must be a number from 1 to 200'),
 );
 
-/** A season as the lists group them: RM's season name, or a year. */
-export const SeasonSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(80));
+/** A season as the lists group them: RM's season name (up to 200 characters, as ingest takes), or a year. */
+export const SeasonSchema = v.pipe(v.string(), v.minLength(1), v.maxLength(200));
 
 /**
  * A club's events or sheets: the newest `limit` (50 unless given), or with `season` that

@@ -215,7 +215,11 @@ export async function importOldSite({ db, storage, dir, report = () => {} }) {
       continue;
     }
     const id =
-      typeof r.id === 'string' && REPORT_ID.test(r.id) && !old.reportIdTaken(r.id)
+      // `seasons` is the season list's address (`/reports/seasons`), never a report's.
+      typeof r.id === 'string' &&
+      REPORT_ID.test(r.id) &&
+      r.id !== 'seasons' &&
+      !old.reportIdTaken(r.id)
         ? r.id
         : randomBytes(9).toString('base64url');
     const storageKey = `reports/${clubId}/${randomBytes(12).toString('base64url')}.html.gz`;

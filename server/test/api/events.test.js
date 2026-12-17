@@ -191,7 +191,7 @@ test('every season of a club with more than 200 events, and each season’s even
 
   // Bad lists, and none on the platform.
   assert.equal((await club.get('/events?season=')).status, 400);
-  assert.equal((await club.get(`/events?season=${'x'.repeat(81)}`)).status, 400);
+  assert.equal((await club.get(`/events?season=${'x'.repeat(201)}`)).status, 400);
   assert.equal((await club.get('/events?season=2005&season=2006')).status, 400);
   assert.equal((await club.get('/events?season=2005&limit=201')).status, 400);
   assert.equal((await apiClient(url).get('/events/seasons')).status, 404);

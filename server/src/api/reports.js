@@ -66,7 +66,7 @@ export function reportsRouter({ db, storage }) {
 
   // The seasons of the club's posted sheets with how many each has, newest first, and the total:
   // the results archive counts every sheet, not only the newest the lists send. Before
-  // `/reports/:id`; report ids are 12 characters, so none is `seasons`.
+  // `/reports/:id`: new ids are 12 characters and the old-site import never keeps `seasons`.
   router.get('/reports/seasons', (req, res) => {
     const club = tenantClub(req);
     const seasons = reportsRepo(db).publicSeasons(club.id);

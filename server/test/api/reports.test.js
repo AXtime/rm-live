@@ -98,14 +98,16 @@ test('the results archive counts every season’s sheets, and lists one season',
   }
   save(a.club.id, 'noSeason1', '', '2003-05-01', 1);
   save(a.club.id, 'noDate0001', '', '', 0);
+  save(a.club.id, 'namedNoDate', 'Zero', '', 0);
   save(b.club.id, 'oregOnly01', '1999', '1999-05-01', 1);
 
   const nwr = apiClient(url, { host: 'nwr.axti.test' });
   const archive = (await nwr.get('/reports/seasons')).body;
-  assert.equal(archive.total, 232, 'every sheet, past the 200 a list sends');
-  assert.equal(archive.seasons.length, 25);
+  assert.equal(archive.total, 233, 'every sheet, past the 200 a list sends');
+  assert.equal(archive.seasons.length, 26);
   assert.deepEqual(archive.seasons[0], { season: '2026', reports: 10 });
-  assert.deepEqual(archive.seasons.at(-2), { season: '2003', reports: 1 }, 'no season: its year');
+  assert.deepEqual(archive.seasons.at(-3), { season: '2003', reports: 1 }, 'no season: its year');
+  assert.deepEqual(archive.seasons.at(-2), { season: 'Zero', reports: 1 }, 'named, no date');
   assert.deepEqual(archive.seasons.at(-1), { season: 'Other', reports: 1 }, 'no date: last');
   assert.equal(
     archive.seasons.some((/** @type {any} */ s) => s.season === '1999'),

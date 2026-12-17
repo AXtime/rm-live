@@ -4,7 +4,7 @@ What the live results pages (L5) and anyone else read from a club's address, `<s
 
 ## HTTP
 - `GET /api/v1/events?limit=50` returns the club's events, newest first: `{ events: [{ pathId, name, date, seasonName, eventNumber, locationName, updatedAt, entries, topTime }] }`. `entries` is how many drivers; `topTime` is the top time of the day as `{ firstName, lastName, carNumber, className, ms }`, or null until RM sends one. `limit` is 1 to 200.
-- `GET /api/v1/events/seasons` lists every season of the club's events, the one with the latest event first: `{ seasons: [{ season, events, firstDate, lastDate }] }`. `season` is RM's season name, or the event's year when it has none.
+- `GET /api/v1/events/seasons` lists every season of the club's events, the one with the latest event first: `{ seasons: [{ season, events, firstDate, lastDate }] }`. `season` is RM's season name, else the event's year, else `Other`.
 - `GET /api/v1/events?season=<season>` lists that season's events, newest first, in the same shape as above (`limit` 1 to 200, default 200).
 - `GET /api/v1/events/<pathId>` returns one event, whole:
   - `{ event, seq, participants, runs, stats }`.

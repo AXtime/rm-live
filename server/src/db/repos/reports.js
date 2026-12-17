@@ -150,7 +150,8 @@ export function reportsRepo(db) {
       return db
         .prepare(
           `SELECT ${SEASON_KEY} AS season, COUNT(*) AS reports FROM reports
-           WHERE club_id = ? AND ${PUBLIC} GROUP BY 1 ORDER BY MAX(event_date) DESC, 1 DESC`,
+           WHERE club_id = ? AND ${PUBLIC} GROUP BY 1
+           ORDER BY MAX(event_date) DESC, season = 'Other' AND MAX(event_date) = '', 1 DESC`,
         )
         .all(clubId)
         .map((r) => ({ season: String(r.season), reports: Number(r.reports) }));

@@ -21,7 +21,7 @@ defineProps({
     <ul class="archive-seasons">
       <li v-for="s in seasons" :key="s.season">
         <RouterLink :to="{ path: '/results', query: { season: s.season } }">
-          <strong>{{ s.season }}</strong> <span class="muted">{{ s.reports }} {{ s.reports === 1 ? 'event' : 'events' }}</span>
+          <strong>{{ s.season }}</strong> <span class="muted">{{ s.reports }} {{ s.reports === 1 ? 'sheet' : 'sheets' }}</span>
         </RouterLink>
       </li>
     </ul>
