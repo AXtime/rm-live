@@ -1,11 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Header menu, for someone logged in: the clubs they are part of (any role), each leading to
-     its own site. Loaded when opened, so pages don't pay for it until it's used. -->
+     its own site. Loaded when opened, so pages don't pay for it until it's used. On phones it is
+     also the account menu: the header's account and RM Live home links move into it, so a club's
+     name keeps its room. -->
 <script setup>
-import { Check, ChevronDown, Users } from '@lucide/vue';
+import { Check, ChevronDown, CircleUserRound } from '@lucide/vue';
 import { computed, nextTick, onBeforeUnmount, ref, useId } from 'vue';
 import { useRouter } from 'vue-router';
 import { fetchMyClubs, fetchRejoins, startHandoff } from '../api/clubs.js';
+import { useMediaQuery } from '../composables/useMediaQuery.js';
 import { myClubsMenu } from '../domain/myClubsMenu.js';
 import { useAuthStore } from '../stores/auth.js';
 import { useSiteStore } from '../stores/site.js';
@@ -31,6 +34,9 @@ const error = ref('');
 const leaving = ref('');
 
 const onPlatform = computed(() => site.kind === 'platform');
+// Same width as the header's phone layout (AppHeader.vue), which hides the links this adds.
+const compact = useMediaQuery('(max-width: 40rem)');
+const buttonLabel = computed(() => (compact.value ? 'Account and clubs' : 'My clubs'));
 
 /**
  * A page of the platform (live.axti.me): a path there, a full address from a club's site.
@@ -134,15 +140,24 @@ async function goToClub(e, entry) {
 }
 
 /**
+ * A page of this site opens in the app, without reloading.
+ * @param {MouseEvent} e
+ * @param {string} path
+ */
+function goHere(e, path) {
+  if (!plainClick(e)) return;
+  e.preventDefault();
+  close(false);
+  router.push(path);
+}
+
+/**
  * Platform pages open in the app from the platform; from a club's site they are other pages.
  * @param {MouseEvent} e
  * @param {string} path
  */
 function goToPlatform(e, path) {
-  if (!onPlatform.value || !plainClick(e)) return;
-  e.preventDefault();
-  close(false);
-  router.push(path);
+  if (onPlatform.value) goHere(e, path);
 }
 
 /** Arrow keys move through the list; Escape and Tab close it. @param {KeyboardEvent} e */
@@ -171,8 +186,8 @@ function onKey(e) {
       ref="button"
       class="btn btn-link clubs-menu-button"
       type="button"
-      aria-label="My clubs"
-      title="My clubs"
+      :aria-label="buttonLabel"
+      :title="buttonLabel"
       aria-haspopup="menu"
       :aria-expanded="open ? 'true' : 'false'"
       :aria-controls="menuId"
@@ -181,7 +196,7 @@ function onKey(e) {
     >
       <span class="clubs-menu-label">My clubs</span>
       <!-- Phones: an icon, so the club's name keeps its room; aria-label names it. -->
-      <Users :size="20" aria-hidden="true" class="clubs-menu-icon" />
+      <CircleUserRound :size="22" aria-hidden="true" class="clubs-menu-icon" />
       <ChevronDown :size="16" aria-hidden="true" class="clubs-menu-chevron" :class="{ open }" />
     </button>
     <div
@@ -190,12 +205,42 @@ function onKey(e) {
       ref="list"
       class="clubs-list"
       role="menu"
-      aria-label="My clubs"
+      :aria-label="buttonLabel"
       :aria-busy="entries === null && !error ? 'true' : 'false'"
       :style="shift ? { transform: `translateX(${shift}px)` } : undefined"
       data-testid="clubs-menu"
       @keydown="onKey"
     >
+      <template v-if="compact">
+        <a
+          href="/account"
+          role="menuitem"
+          tabindex="-1"
+          class="clubs-item"
+          data-testid="clubs-menu-me"
+          @click="goHere($event, '/account')"
+        >
+          <span class="clubs-text">
+            <span class="clubs-name">{{ auth.user?.name || 'Account' }}</span>
+            <span class="clubs-note">Your account</span>
+          </span>
+        </a>
+        <a
+          v-if="site.club && site.platformHome"
+          :href="site.platformHome"
+          role="menuitem"
+          tabindex="-1"
+          class="clubs-item"
+          data-testid="clubs-menu-platform"
+        >
+          <span class="clubs-text">
+            <span class="clubs-name">RM Live home</span>
+            <span class="clubs-note">Every club, live today</span>
+          </span>
+        </a>
+        <hr class="clubs-sep" />
+        <p class="clubs-heading" aria-hidden="true">My clubs</p>
+      </template>
       <p v-if="error" class="clubs-status alert" role="alert">{{ error }}</p>
       <p v-else-if="entries === null" class="clubs-status muted" role="status">Loading your clubs…</p>
       <p v-else-if="entries.length === 0" class="clubs-status muted">
@@ -240,6 +285,7 @@ function onKey(e) {
       </template>
       <hr class="clubs-sep" />
       <a
+        v-if="!(compact && onPlatform)"
         :href="platformHref('/account')"
         role="menuitem"
         tabindex="-1"
@@ -286,7 +332,7 @@ function onKey(e) {
   width: max-content;
   min-width: 16rem;
   max-width: min(22rem, calc(100vw - 2 * var(--space-2)));
-  max-height: min(70vh, 32rem);
+  max-height: calc(100dvh - 5rem); /* tokens-ok: room below the header */
   overflow-y: auto;
   padding: var(--space-1);
   background: var(--color-surface);
@@ -337,6 +383,15 @@ function onKey(e) {
 }
 .clubs-footer {
   color: var(--color-accent);
+}
+.clubs-heading {
+  margin: 0;
+  padding: var(--space-1) var(--space-3) 0;
+  font-size: var(--font-size-1);
+  font-weight: 700;
+  color: var(--color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
 }
 .clubs-sep {
   margin: var(--space-1) 0;
