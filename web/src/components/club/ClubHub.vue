@@ -19,8 +19,10 @@ import StandingsPeek from './StandingsPeek.vue';
 const props = defineProps({
   /** @type {import('vue').PropType<import('../../api/events.js').EventSummary[]>} */
   events: { type: Array, required: true },
-  /** @type {import('vue').PropType<import('../../api/reports.js').ReportSummary[]>} */
-  reports: { type: Array, required: true },
+  /** @type {import('vue').PropType<import('../../api/events.js').EventSeason[]>} */
+  eventSeasons: { type: Array, required: true },
+  /** @type {import('vue').PropType<{ seasons: { season: string, reports: number }[], total: number }>} */
+  archive: { type: Object, required: true },
   /** @type {import('vue').PropType<{ year: number, name: string }[]>} */
   seasons: { type: Array, required: true },
   /** @type {import('vue').PropType<{ event: import('../../api/events.js').EventSummary, live: boolean, alsoToday: import('../../api/events.js').EventSummary[] } | null>} */
@@ -63,8 +65,19 @@ const notified = computed(() => push?.cars.value.size ?? 0);
       <p v-else class="card muted hub-featured">
         No events yet. They appear here when the club publishes them from AXti.me RM.
       </p>
-      <SeasonEvents v-if="events.length" class="hub-events" :events="events" :today="today" />
-      <ResultsArchive v-if="reports.length" class="hub-archive" :reports="reports" />
+      <SeasonEvents
+        v-if="eventSeasons.length"
+        class="hub-events"
+        :seasons="eventSeasons"
+        :events="events"
+        :today="today"
+      />
+      <ResultsArchive
+        v-if="archive.total"
+        class="hub-archive"
+        :seasons="archive.seasons"
+        :total="archive.total"
+      />
     </div>
     <div class="hub-col hub-side">
       <StandingsPeek v-if="seasons.length" class="hub-standings" :year="seasons[0].year" :name="seasons[0].name" />

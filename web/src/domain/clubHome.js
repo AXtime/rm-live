@@ -35,12 +35,20 @@ export function featuredEvent(events, today) {
 export const seasonOf = (e) => e.seasonName || e.date.slice(0, 4);
 
 /**
- * The seasons of the club's events, newest first (the order the events come in).
+ * The seasons whose events are all in a list already loaded (the newest events, for the featured
+ * event), so the season switch needn't ask for them again.
  * @param {readonly EventSummary[]} events
- * @returns {string[]}
+ * @param {readonly { season: string, events: number }[]} seasons With their counts, from the API.
+ * @returns {Map<string, EventSummary[]>}
  */
-export function seasonsOf(events) {
-  return [...new Set(events.map(seasonOf))];
+export function loadedSeasons(events, seasons) {
+  /** @type {Map<string, EventSummary[]>} */
+  const loaded = new Map();
+  for (const s of seasons) {
+    const its = events.filter((e) => seasonOf(e) === s.season);
+    if (its.length === s.events) loaded.set(s.season, its);
+  }
+  return loaded;
 }
 
 /**
@@ -76,23 +84,6 @@ export function followedDrivers(participants, watched, cars) {
   return participants
     .filter((p) => watched.has(p.id) || cars.has(p.carNumber.trim().toUpperCase()))
     .sort((a, b) => place(a) - place(b) || a.carNumber.localeCompare(b.carNumber));
-}
-
-/**
- * Posted results sheets by season, newest season first, with how many each has.
- * @param {readonly import('../api/reports.js').ReportSummary[]} reports
- * @returns {{ season: string, count: number }[]}
- */
-export function archiveSeasons(reports) {
-  /** @type {Map<string, number>} */
-  const counts = new Map();
-  for (const r of reports) {
-    const season = r.season || r.eventDate.slice(0, 4) || 'Other';
-    counts.set(season, (counts.get(season) ?? 0) + 1);
-  }
-  return [...counts]
-    .map(([season, count]) => ({ season, count }))
-    .sort((a, b) => b.season.localeCompare(a.season));
 }
 
 /**

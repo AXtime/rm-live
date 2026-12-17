@@ -2,29 +2,27 @@
 <!-- The club's posted results sheets (RM 2, L34) on its home: how many there are per season, and
      the way to the full list. -->
 <script setup>
-import { computed } from 'vue';
-import { archiveSeasons } from '../../domain/clubHome.js';
-
-const props = defineProps({
-  /** @type {import('vue').PropType<import('../../api/reports.js').ReportSummary[]>} */
-  reports: { type: Array, required: true },
+defineProps({
+  /** Every season's count, newest first, from the API. */
+  /** @type {import('vue').PropType<{ season: string, reports: number }[]>} */
+  seasons: { type: Array, required: true },
+  /** Every sheet the club posted. */
+  total: { type: Number, required: true },
 });
-
-const seasons = computed(() => archiveSeasons(props.reports));
-// The home loads the newest 200 sheets (the API's most): past that, the counts are of those.
-const capped = computed(() => props.reports.length >= 200);
 </script>
 
 <template>
   <section class="archive card" aria-labelledby="archive-h" data-testid="results-archive">
     <div class="archive-head">
       <h2 id="archive-h">Results archive</h2>
-      <RouterLink to="/results">{{ capped ? 'All sheets' : `All ${reports.length} ${reports.length === 1 ? 'sheet' : 'sheets'}` }}</RouterLink>
+      <RouterLink to="/results">All {{ total }} {{ total === 1 ? 'sheet' : 'sheets' }}</RouterLink>
     </div>
-    <p class="muted">Results sheets the club posted from RM 2<template v-if="capped">; the newest 200 are counted here</template>.</p>
+    <p class="muted">Results sheets the club posted from RM 2.</p>
     <ul class="archive-seasons">
       <li v-for="s in seasons" :key="s.season">
-        <strong>{{ s.season }}</strong> <span class="muted">{{ s.count }} {{ s.count === 1 ? 'event' : 'events' }}</span>
+        <RouterLink :to="{ path: '/results', query: { season: s.season } }">
+          <strong>{{ s.season }}</strong> <span class="muted">{{ s.reports }} {{ s.reports === 1 ? 'event' : 'events' }}</span>
+        </RouterLink>
       </li>
     </ul>
   </section>
@@ -62,10 +60,16 @@ p {
   margin: 0;
   padding: 0;
 }
-.archive-seasons li {
+.archive-seasons a {
+  display: block;
   padding: var(--space-1) var(--space-3);
   border-radius: var(--radius-2);
   background: var(--color-surface-2);
+  color: var(--color-text);
   font-size: var(--font-size-1);
+  text-decoration: none;
+}
+.archive-seasons a:hover strong {
+  text-decoration: underline;
 }
 </style>

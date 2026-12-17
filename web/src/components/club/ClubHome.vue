@@ -3,20 +3,24 @@
      on RM Live. Loads the lists once; ClubHub lays them out around the featured event. -->
 <script setup>
 import { computed, onMounted, ref } from 'vue';
-import { listEvents } from '../../api/events.js';
-import { listReports } from '../../api/reports.js';
+import { listEventSeasons, listEvents } from '../../api/events.js';
+import { listReportSeasons } from '../../api/reports.js';
 import { listSeasons } from '../../api/standings.js';
 import { clubToday } from '../../domain/clubDay.js';
-import { featuredEvent, seasonOf, seasonsOf } from '../../domain/clubHome.js';
+import { featuredEvent } from '../../domain/clubHome.js';
 import { useSiteStore } from '../../stores/site.js';
 import ClubHub from './ClubHub.vue';
 import ClubMasthead from './ClubMasthead.vue';
 
 const site = useSiteStore();
+/** The newest events: the featured event comes from these, and the newest seasons' lists. */
 /** @type {import('vue').Ref<import('../../api/events.js').EventSummary[]>} */
 const events = ref([]);
-/** @type {import('vue').Ref<import('../../api/reports.js').ReportSummary[]>} */
-const reports = ref([]);
+/** Every season of the club's events, with counts: the season switch reaches each one. */
+/** @type {import('vue').Ref<import('../../api/events.js').EventSeason[]>} */
+const eventSeasons = ref([]);
+/** @type {import('vue').Ref<{ seasons: { season: string, reports: number }[], total: number }>} */
+const archive = ref({ seasons: [], total: 0 });
 /** @type {import('vue').Ref<{ year: number, name: string }[]>} */
 const seasons = ref([]);
 const status = ref('loading');
@@ -24,13 +28,15 @@ const status = ref('loading');
 onMounted(async () => {
   try {
     // Posted sheets and standings are extra: the page still shows the events without them.
-    const [e, r, s] = await Promise.all([
-      listEvents(200),
-      listReports(200).catch(() => ({ reports: [] })),
+    const [e, es, a, s] = await Promise.all([
+      listEvents(50),
+      listEventSeasons(),
+      listReportSeasons().catch(() => ({ seasons: [], total: 0 })),
       listSeasons().catch(() => ({ seasons: [] })),
     ]);
     events.value = e.events;
-    reports.value = r.reports;
+    eventSeasons.value = es.seasons;
+    archive.value = a;
     seasons.value = s.seasons;
     status.value = 'ready';
   } catch {
@@ -40,10 +46,8 @@ onMounted(async () => {
 
 const today = clubToday(site.club?.timeZone);
 const featured = computed(() => featuredEvent(events.value, today));
-const latestSeason = computed(() => seasonsOf(events.value)[0] ?? '');
-const latestSeasonCount = computed(
-  () => events.value.filter((e) => seasonOf(e) === latestSeason.value).length,
-);
+const latestSeason = computed(() => eventSeasons.value[0]?.season ?? '');
+const latestSeasonCount = computed(() => eventSeasons.value[0]?.events ?? 0);
 </script>
 
 <template>
@@ -54,7 +58,7 @@ const latestSeasonCount = computed(
       :season="latestSeason"
       :season-events="latestSeasonCount"
       :has-standings="seasons.length > 0"
-      :has-archive="reports.length > 0"
+      :has-archive="archive.total > 0"
     />
     <div class="club-home-body">
       <p v-if="status === 'loading'" class="muted">Loading events…</p>
@@ -63,7 +67,8 @@ const latestSeasonCount = computed(
         v-else
         :key="featured ? `${featured.event.pathId}:${featured.live}` : 'none'"
         :events="events"
-        :reports="reports"
+        :event-seasons="eventSeasons"
+        :archive="archive"
         :seasons="seasons"
         :featured="featured"
         :today="today"

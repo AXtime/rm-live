@@ -69,6 +69,63 @@ test('a club’s reports are listed and shown sandboxed, on its own address only
   assert.equal((await apiClient(url).get('/reports')).status, 404);
 });
 
+test('the results archive counts every season’s sheets, and lists one season', async (t) => {
+  const { url, db, a, b } = await setup(t);
+  /** @param {number} clubId @param {string} id @param {string} season @param {string} date @param {number} n */
+  const save = (clubId, id, season, date, n) =>
+    reportsRepo(db).save({
+      id,
+      clubId,
+      rmEventId: `ev${id}`,
+      name: `Report ${id}`,
+      season,
+      eventNumber: n,
+      eventDate: date,
+      storageKey: `reports/${clubId}/${id}.html.gz`,
+      size: 10,
+    });
+  // 230 sheets over 23 seasons, one with no season (its year) and one with neither.
+  for (let year = 2004; year <= 2026; year++) {
+    for (let n = 1; n <= 10; n++) {
+      save(
+        a.club.id,
+        `r${year}n${String(n).padStart(2, '0')}`,
+        String(year),
+        `${year}-05-${10 + n}`,
+        n,
+      );
+    }
+  }
+  save(a.club.id, 'noSeason1', '', '2003-05-01', 1);
+  save(a.club.id, 'noDate0001', '', '', 0);
+  save(b.club.id, 'oregOnly01', '1999', '1999-05-01', 1);
+
+  const nwr = apiClient(url, { host: 'nwr.axti.test' });
+  const archive = (await nwr.get('/reports/seasons')).body;
+  assert.equal(archive.total, 232, 'every sheet, past the 200 a list sends');
+  assert.equal(archive.seasons.length, 25);
+  assert.deepEqual(archive.seasons[0], { season: '2026', reports: 10 });
+  assert.deepEqual(archive.seasons.at(-2), { season: '2003', reports: 1 }, 'no season: its year');
+  assert.deepEqual(archive.seasons.at(-1), { season: 'Other', reports: 1 }, 'no date: last');
+  assert.equal(
+    archive.seasons.some((/** @type {any} */ s) => s.season === '1999'),
+    false,
+    'nothing of another club',
+  );
+
+  const one = (await nwr.get('/reports?season=2004')).body.reports;
+  assert.equal(one.length, 10);
+  assert.deepEqual(
+    one.slice(0, 2).map((/** @type {any} */ r) => r.eventNumber),
+    [10, 9],
+    'latest event first',
+  );
+  assert.equal((await nwr.get('/reports?season=2003')).body.reports[0].id, 'noSeason1');
+  assert.deepEqual((await nwr.get('/reports?season=1999')).body.reports, []);
+  assert.equal((await nwr.get('/reports?season=')).status, 400);
+  assert.equal((await apiClient(url).get('/reports/seasons')).status, 404);
+});
+
 test('a posted RM 2.3 sheet is read back into rows, and null when it can’t be', async (t) => {
   const { url, a, b, addReport } = await setup(t);
   await addReport(a.club.id, 'nwrSheet1', rm2Sheet({ entries: SAMPLE_ENTRIES }));

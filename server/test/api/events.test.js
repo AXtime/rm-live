@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 import { io as connect } from 'socket.io-client';
+import { eventsRepo } from '../../src/db/repos/events.js';
 import { apiClient } from '../helpers/client.js';
 import { addClub, driver, EVENT, rm } from '../helpers/rm.js';
 import { startTestServer } from '../helpers/server.js';
@@ -128,6 +129,72 @@ test('the club’s events and one event’s results, on the club’s own address
   await client.delta(liveId, [{ id: 9, kind: 'event', rowId: 0, deleted: true, data: null }]);
   assert.deepEqual((await club.get('/events')).body.events, []);
   assert.equal((await club.get('/events/2027-04-11-season-opener')).status, 404);
+});
+
+test('every season of a club with more than 200 events, and each season’s events', async (t) => {
+  const { url, db, a } = await setup(t);
+  const events = eventsRepo(db);
+  // 220 events: ten per season from 2005 to 2026, the 2026 ones named "Summer series", and one
+  // event with no season name (grouped by its year). Old-site imports look like this.
+  /** @param {number} clubId @param {string} date @param {string} seasonName @param {number} n */
+  const add = (clubId, date, seasonName, n) => {
+    const e = events.insert({ clubId, liveId: randomUUID(), pathId: `${date}-e${n}`, epoch: 'x' });
+    events.setFields(e.id, { ...EVENT, date, seasonName, eventNumber: n, name: '' }, 1);
+    return e;
+  };
+  for (let year = 2005; year <= 2026; year++) {
+    for (let n = 1; n <= 10; n++) {
+      const date = `${year}-${String(n + 2).padStart(2, '0')}-10`;
+      add(a.club.id, date, year === 2026 ? 'Summer series' : String(year), n);
+    }
+  }
+  add(a.club.id, '2004-06-01', '', 1);
+  events.setHidden(add(a.club.id, '2003-06-01', '2003', 1).id, true);
+  add(addClub(db, 'oreg').club.id, '2002-06-01', '2002', 1);
+
+  const club = apiClient(url, { host: 'nwr.axti.test' });
+  const seasons = (await club.get('/events/seasons')).body.seasons;
+  assert.equal(seasons.length, 23, 'every season, not only those of the newest 200');
+  assert.deepEqual(seasons[0], {
+    season: 'Summer series',
+    events: 10,
+    firstDate: '2026-03-10',
+    lastDate: '2026-12-10',
+  });
+  assert.deepEqual(seasons.at(-1), {
+    season: '2004',
+    events: 1,
+    firstDate: '2004-06-01',
+    lastDate: '2004-06-01',
+  });
+  assert.equal(
+    seasons.some((/** @type {any} */ s) => ['2003', '2002'].includes(s.season)),
+    false,
+    'no hidden events, nothing of another club',
+  );
+
+  // The newest list stops at 200; a season's list reaches back past it.
+  assert.equal((await club.get('/events?limit=200')).body.events.length, 200);
+  const old = (await club.get('/events?season=2005')).body.events;
+  assert.equal(old.length, 10);
+  assert.equal(old[0].date, '2005-12-10', 'newest first');
+  assert.equal(old[0].entries, 0);
+  assert.deepEqual(
+    (await club.get('/events?season=2004')).body.events.map((/** @type {any} */ e) => e.date),
+    ['2004-06-01'],
+    'an event with no season name is in its year',
+  );
+  const named = await club.get(`/events?season=${encodeURIComponent('Summer series')}&limit=3`);
+  assert.equal(named.body.events.length, 3);
+  assert.deepEqual((await club.get('/events?season=2003')).body.events, []);
+  assert.deepEqual((await club.get('/events?season=2002')).body.events, [], 'only this club’s');
+
+  // Bad lists, and none on the platform.
+  assert.equal((await club.get('/events?season=')).status, 400);
+  assert.equal((await club.get(`/events?season=${'x'.repeat(81)}`)).status, 400);
+  assert.equal((await club.get('/events?season=2005&season=2006')).status, 400);
+  assert.equal((await club.get('/events?season=2005&limit=201')).status, 400);
+  assert.equal((await apiClient(url).get('/events/seasons')).status, 404);
 });
 
 test('viewers get each change with its update number, and a whole send says reload', async (t) => {

@@ -22,6 +22,10 @@ const COLUMNS = `id, club_id, rm_event_id, name, season, event_number, event_dat
 /** Not from the old site, unless its club chose to show that (L11). */
 const PUBLIC = `(imported = 0 OR club_id IN (SELECT id FROM clubs WHERE old_results_shown = 1))`;
 
+/** The season a report is grouped under: its season, else its event's year, else 'Other'. */
+const SEASON_KEY = `(CASE WHEN season <> '' THEN season
+  WHEN event_date <> '' THEN substr(event_date, 1, 4) ELSE 'Other' END)`;
+
 /** @param {Record<string, any>} row @returns {Report} */
 function toReport(row) {
   return {
@@ -115,6 +119,41 @@ export function reportsRepo(db) {
         )
         .all(clubId, limit)
         .map(toReport);
+    },
+
+    /**
+     * The club's reports the public may see from one season (by `SEASON_KEY`), latest event
+     * first.
+     * @param {number} clubId
+     * @param {string} season
+     * @param {number} limit
+     * @returns {Report[]}
+     */
+    listPublicInSeason(clubId, season, limit) {
+      return db
+        .prepare(
+          `SELECT ${COLUMNS} FROM reports WHERE club_id = ? AND ${PUBLIC} AND ${SEASON_KEY} = ?
+           ORDER BY event_date DESC, event_number DESC, updated_at DESC, id LIMIT ?`,
+        )
+        .all(clubId, season, limit)
+        .map(toReport);
+    },
+
+    /**
+     * The seasons of the club's public reports with how many each has, newest season first: the
+     * club home's results archive, however many sheets the club posted. Ordered by their latest
+     * event, as the event seasons are, so sheets without a date ('Other') come last.
+     * @param {number} clubId
+     * @returns {{ season: string, reports: number }[]}
+     */
+    publicSeasons(clubId) {
+      return db
+        .prepare(
+          `SELECT ${SEASON_KEY} AS season, COUNT(*) AS reports FROM reports
+           WHERE club_id = ? AND ${PUBLIC} GROUP BY 1 ORDER BY MAX(event_date) DESC, 1 DESC`,
+        )
+        .all(clubId)
+        .map((r) => ({ season: String(r.season), reports: Number(r.reports) }));
     },
 
     /**

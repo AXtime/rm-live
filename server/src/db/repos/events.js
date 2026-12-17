@@ -91,6 +91,12 @@ export const VISIBLE = `removed_at IS NULL AND hidden = 0 AND (imported = 0 OR c
   (SELECT id FROM clubs WHERE old_results_shown = 1))`;
 
 /**
+ * The season an event is grouped under: RM's season name, else the year of its date (as the
+ * web app's `seasonOf`).
+ */
+const SEASON_KEY = `(CASE WHEN season_name <> '' THEN season_name ELSE substr(date, 1, 4) END)`;
+
+/**
  * Event-level data, as checked by the ingest schema.
  * @typedef {object} EventFields
  * @property {string} name
@@ -240,6 +246,47 @@ export function eventsRepo(db) {
         )
         .all(clubId, limit)
         .map(toPublicEvent);
+    },
+
+    /**
+     * The club's visible events of one season (by `SEASON_KEY`), newest first.
+     * @param {number} clubId
+     * @param {string} season
+     * @param {number} limit
+     * @returns {PublicEvent[]}
+     */
+    listVisibleInSeason(clubId, season, limit) {
+      return db
+        .prepare(
+          `SELECT ${PUBLIC_COLUMNS} FROM events WHERE club_id = ? AND ${VISIBLE}
+             AND ${SEASON_KEY} = ?
+           ORDER BY date DESC, id DESC LIMIT ?`,
+        )
+        .all(clubId, season, limit)
+        .map(toPublicEvent);
+    },
+
+    /**
+     * The seasons of the club's visible events with how many each has, the season with the
+     * latest event first: the club home's season switch, however many events the club has.
+     * @param {number} clubId
+     * @returns {{ season: string, events: number, firstDate: string, lastDate: string }[]}
+     */
+    visibleSeasons(clubId) {
+      return db
+        .prepare(
+          `SELECT ${SEASON_KEY} AS season, COUNT(*) AS events, MIN(date) AS first_date,
+             MAX(date) AS last_date
+           FROM events WHERE club_id = ? AND ${VISIBLE}
+           GROUP BY 1 ORDER BY last_date DESC, season DESC`,
+        )
+        .all(clubId)
+        .map((r) => ({
+          season: String(r.season),
+          events: Number(r.events),
+          firstDate: String(r.first_date),
+          lastDate: String(r.last_date),
+        }));
     },
 
     /**

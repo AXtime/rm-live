@@ -3,13 +3,12 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   agoText,
-  archiveSeasons,
   featuredEvent,
   followedDrivers,
+  loadedSeasons,
   monogram,
   ordinal,
   seasonOf,
-  seasonsOf,
   standingsPeek,
   websiteUrl,
 } from '../../src/domain/clubHome.js';
@@ -82,14 +81,27 @@ test('the page leads with today’s event (the latest updated), else the newest'
   assert.equal(featuredEvent([], '2026-06-09'), null);
 });
 
-test('seasons come from RM’s season name, else the year, newest first', () => {
+test('seasons come from RM’s season name, else the year', () => {
+  assert.equal(seasonOf(ev({ seasonName: '2026' })), '2026');
+  assert.equal(seasonOf(ev({ seasonName: '', date: '2025-09-01' })), '2025');
+});
+
+test('a season is loaded when the newest events hold all of it', () => {
   const events = [
-    ev({ seasonName: '2026' }),
-    ev({ seasonName: '', date: '2025-09-01' }),
-    ev({ seasonName: '2026' }),
+    ev({ pathId: 'a', seasonName: '2026' }),
+    ev({ pathId: 'b', seasonName: '2026' }),
+    ev({ pathId: 'c', seasonName: '', date: '2025-09-01' }),
   ];
-  assert.equal(seasonOf(events[1]), '2025');
-  assert.deepEqual(seasonsOf(events), ['2026', '2025']);
+  const loaded = loadedSeasons(events, [
+    { season: '2026', events: 2 },
+    { season: '2025', events: 5 },
+    { season: '2024', events: 3 },
+  ]);
+  assert.deepEqual([...loaded.keys()], ['2026']);
+  assert.deepEqual(
+    loaded.get('2026')?.map((e) => e.pathId),
+    ['a', 'b'],
+  );
 });
 
 test('the standings peek: PAX top places, or each class’s leader', () => {
@@ -124,16 +136,6 @@ test('followed drivers: by watch list or by car number, best place first', () =>
     [3, 1, 2],
   );
   assert.deepEqual(followedDrivers(people, new Set(), new Set()), []);
-});
-
-test('the archive counts sheets per season, newest first', () => {
-  const r = (/** @type {string} */ season, eventDate = '') =>
-    /** @type {any} */ ({ id: season, name: '', season, eventNumber: 1, eventDate, postedAt: 0 });
-  assert.deepEqual(archiveSeasons([r('2015'), r('2019'), r('2015'), r('', '2014-05-01')]), [
-    { season: '2019', count: 1 },
-    { season: '2015', count: 2 },
-    { season: '2014', count: 1 },
-  ]);
 });
 
 test('places, monograms and how long ago', () => {

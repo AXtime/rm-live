@@ -14,6 +14,19 @@ import { get } from './client.js';
 /** This club's posted results reports, newest first. @returns {Promise<{ reports: ReportSummary[] }>} */
 export const listReports = (limit = 50) => get(`/reports?limit=${limit}`);
 
+/**
+ * Every season of the club's posted reports with how many each has, latest first, and the total.
+ * @returns {Promise<{ seasons: { season: string, reports: number }[], total: number }>}
+ */
+export const listReportSeasons = () => get('/reports/seasons');
+
+/**
+ * One season's posted reports, latest event first.
+ * @param {string} season
+ * @returns {Promise<{ reports: ReportSummary[] }>}
+ */
+export const listSeasonReports = (season) => get(`/reports?season=${encodeURIComponent(season)}`);
+
 /** @param {string} id @returns {Promise<{ report: ReportSummary }>} */
 export const getReport = (id) => get(`/reports/${encodeURIComponent(id)}`);
 
