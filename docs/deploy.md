@@ -95,6 +95,7 @@ sudo npm ci && sudo npm run build && sudo systemctl restart rmlive
 ```
 - Migrations run on start. A restart drops live viewers for a moment, and their pages reconnect on their own.
 - Check the CHANGELOG before updating.
+- The version (on `/api/v1/health`, the footer and the site admin Overview) is read from the checkout when the server starts, like `0.1.0+412.abc1234`: the package version, then the number of commits and the commit id. Every merge to main raises the number, so after a `git pull` or `git checkout` and a restart you can tell the new code is running without anyone bumping `package.json`. Without `.git` or `git` it's just the package version.
 
 ## What runs by itself
 - **Every night at 10:00 UTC**, with `storage` set to `s3`:
