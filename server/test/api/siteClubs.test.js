@@ -179,3 +179,110 @@ test('an unclaimed club from the old site can be deleted without suspending it f
   // A club in use still has to be suspended first.
   assert.equal((await boss.del('/admin/clubs/other', { confirm: 'other' })).status, 409);
 });
+
+test('a site admin adds an Admin by email; it counts once that address accepts (L25b)', async (t) => {
+  const { url, sent, db, boss, alex, nwr } = await setup(t);
+  assert.equal(
+    (await alex.post('/admin/clubs/nwr/admins', { email: 'new@example.com' })).status,
+    403,
+  );
+  assert.equal((await boss.post('/admin/clubs/nwr/admins', { email: 'nope' })).status, 400);
+  assert.equal(
+    (await boss.post('/admin/clubs/nwr/admins', { email: 'max@example.com' })).status,
+    409,
+  );
+  assert.equal(
+    (await boss.post('/admin/clubs/nope/admins', { email: 'a@example.com' })).status,
+    404,
+  );
+
+  const before = sent.length;
+  const res = await boss.post('/admin/clubs/nwr/admins', { email: 'New@example.com' });
+  assert.equal(res.status, 201);
+  assert.equal(res.body.invitation.role, 'admin');
+  const mails = sent.slice(before);
+  assert.ok(
+    mails.some((/** @type {any} */ m) => m.to === 'new@example.com'),
+    'invitation sent',
+  );
+  assert.ok(
+    mails.some((/** @type {any} */ m) => m.to === 'alex@example.com'),
+    'Admins told',
+  );
+  // Not an Admin until the link is followed.
+  assert.equal(membershipsRepo(db).countAdmins(nwr.club.id), 1);
+  const invite = mails.find((/** @type {any} */ m) => m.to === 'new@example.com');
+  const token = /#([A-Za-z0-9_-]{43})/.exec(invite.text)?.[1];
+  const joined = await apiClient(url, { host: 'nwr.axti.test' }).post(
+    '/club/invitations/accept-new',
+    { token, name: 'New', password: PASSWORD },
+  );
+  assert.equal(joined.status, 200);
+  assert.equal(membershipsRepo(db).countAdmins(nwr.club.id), 2);
+
+  db.prepare(`UPDATE clubs SET status = 'suspended' WHERE id = ?`).run(nwr.club.id);
+  assert.equal(
+    (await boss.post('/admin/clubs/nwr/admins', { email: 'b@example.com' })).status,
+    409,
+  );
+});
+
+test('a site admin removes someone; the last Admin only when confirmed (L25b)', async (t) => {
+  const { db, boss, alex, nwr, id } = await setup(t);
+  const alexId = id('alex@example.com');
+  const maxId = id('max@example.com');
+  assert.equal((await alex.del(`/admin/clubs/nwr/people/${maxId}`)).status, 403);
+  assert.equal((await boss.del('/admin/clubs/nwr/people/999999')).status, 404);
+  assert.equal(
+    (await boss.del(`/admin/clubs/nwr/people/${maxId}`, { lastAdmin: 'x' })).status,
+    400,
+  );
+  assert.equal((await boss.del(`/admin/clubs/nwr/people/${maxId}`)).status, 204);
+  assert.equal(membershipsRepo(db).roleOf(nwr.club.id, maxId), null);
+  assert.equal((await boss.del(`/admin/clubs/nwr/people/${alexId}`)).status, 409);
+  assert.equal(
+    (await boss.del(`/admin/clubs/nwr/people/${alexId}`, { lastAdmin: true })).status,
+    204,
+  );
+  assert.equal(membershipsRepo(db).countAdmins(nwr.club.id), 0);
+});
+
+test('a site admin stops a leaked key working (L25b)', async (t) => {
+  const { url, boss, alex, nwr } = await setup(t);
+  assert.equal((await alex.del('/admin/clubs/nwr/keys/rm3')).status, 403);
+  assert.equal((await boss.del('/admin/clubs/nwr/keys/other')).status, 400);
+  assert.equal((await boss.del('/admin/clubs/nwr/keys/rm2-legacy')).status, 404);
+  assert.equal((await boss.del('/admin/clubs/nwr/keys/rm3')).status, 204);
+  const sentWithKey = await apiClient(url).get('/hello', { authorization: `Bearer ${nwr.key}` });
+  assert.ok([401, 403, 404].includes(sentWithKey.status));
+  assert.deepEqual((await boss.get('/admin/clubs/nwr')).body.keys, []);
+});
+
+test('merge preview shows both clubs; duplicates pairs clubs that look the same (L25b)', async (t) => {
+  const { db, boss, alex } = await setup(t);
+  const twin = addClub(db, 'nwr2');
+  // The same short name as nwr's.
+  db.prepare('UPDATE clubs SET short_name = ?, short_name_key = ? WHERE id = ?').run(
+    'NWR',
+    'nwr',
+    twin.club.id,
+  );
+  assert.equal((await alex.get('/admin/club-duplicates')).status, 403);
+  const dups = await boss.get('/admin/club-duplicates');
+  assert.equal(dups.status, 200);
+  const pair = dups.body.pairs.find(
+    (/** @type {any} */ p) => [p.a.slug, p.b.slug].sort().join() === 'nwr,nwr2',
+  );
+  assert.ok(pair, 'the look-alike pair is listed');
+
+  assert.equal((await alex.get('/admin/clubs/nwr2/merge-preview?into=nwr')).status, 403);
+  assert.equal((await boss.get('/admin/clubs/nwr2/merge-preview?into=nwr2')).status, 400);
+  assert.equal((await boss.get('/admin/clubs/nwr2/merge-preview?into=zzz')).status, 404);
+  assert.equal((await boss.get('/admin/clubs/nwr2/merge-preview')).status, 400);
+  const preview = await boss.get('/admin/clubs/nwr2/merge-preview?into=nwr');
+  assert.equal(preview.status, 200);
+  assert.equal(preview.body.from.slug, 'nwr2');
+  assert.equal(preview.body.into.slug, 'nwr');
+  assert.equal(preview.body.into.people, 2);
+  assert.equal(preview.body.from.people, 0);
+});

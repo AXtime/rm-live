@@ -55,6 +55,24 @@ export function clubKeysRepo(db) {
     },
 
     /**
+     * Stop the club's live key of this kind working, with no new one (a leaked key, L25b). RM
+     * reconnects with a new key from the club admin page.
+     * @param {number} clubId @param {'rm3' | 'rm2-legacy'} kind
+     * @returns {boolean} Whether there was a live key.
+     */
+    revoke(clubId, kind) {
+      return (
+        Number(
+          db
+            .prepare(
+              'UPDATE club_keys SET revoked_at = ? WHERE club_id = ? AND kind = ? AND revoked_at IS NULL',
+            )
+            .run(db.clock(), clubId, kind).changes,
+        ) > 0
+      );
+    },
+
+    /**
      * The live key of this kind, if the club has one.
      * @param {number} clubId
      * @param {'rm3' | 'rm2-legacy'} kind

@@ -83,6 +83,34 @@ export const changeClubAddress = (slug, next) =>
 export const setClubOldResults = (slug, shown) =>
   patch(`/admin/clubs/${encodeURIComponent(slug)}/old-results`, { shown });
 
+/**
+ * One side of a merge (L25b).
+ * @typedef {{ slug: string, name: string, status: string, unclaimed: boolean, people: number,
+ *   events: number, reports: number, backups: number, backupBytes: number, photoBytes: number }} MergeSide
+ */
+
+/** @param {string} slug @param {string} into @returns {Promise<{ from: MergeSide, into: MergeSide }>} */
+export const fetchMergePreview = (slug, into) =>
+  get(`/admin/clubs/${encodeURIComponent(slug)}/merge-preview?into=${encodeURIComponent(into)}`);
+
+/**
+ * @typedef {{ slug: string, name: string, shortName: string, status: string, unclaimed: boolean }} ClubBrief
+ * @returns {Promise<{ pairs: { a: ClubBrief, b: ClubBrief, kind: 'clear' | 'near', reason: string }[] }>}
+ */
+export const fetchClubDuplicates = () => get('/admin/club-duplicates');
+
+/** @param {string} slug @param {string} email An Admin invitation, from the site admin. */
+export const addClubAdmin = (slug, email) =>
+  post(`/admin/clubs/${encodeURIComponent(slug)}/admins`, { email });
+
+/** @param {string} slug @param {number} userId @param {boolean} [lastAdmin] */
+export const removeClubPerson = (slug, userId, lastAdmin = false) =>
+  del(`/admin/clubs/${encodeURIComponent(slug)}/people/${userId}`, { lastAdmin });
+
+/** @param {string} slug @param {string} kind */
+export const revokeClubKey = (slug, kind) =>
+  del(`/admin/clubs/${encodeURIComponent(slug)}/keys/${encodeURIComponent(kind)}`);
+
 /** @param {string} slug @param {'active' | 'suspended'} status */
 export const setClubStatus = (slug, status) =>
   patch(`/admin/clubs/${encodeURIComponent(slug)}`, { status });

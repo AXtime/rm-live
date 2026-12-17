@@ -11,6 +11,7 @@ import SiteAccountView from './SiteAccountView.vue';
 import SiteAnnouncementView from './SiteAnnouncementView.vue';
 import SiteClubsView from './SiteClubsView.vue';
 import SiteClubView from './SiteClubView.vue';
+import SiteDuplicatesView from './SiteDuplicatesView.vue';
 import SiteHistoryView from './SiteHistoryView.vue';
 import SiteOverviewView from './SiteOverviewView.vue';
 import SiteUsersView from './SiteUsersView.vue';
@@ -63,6 +64,7 @@ const current = computed(() => TABS.find((t) => t.section === props.section) ?? 
     />
     <div v-else-if="current.section === 'clubs'" class="panels">
       <ApprovalsView class="panel-wide" />
+      <SiteDuplicatesView class="card panel-wide" />
       <SiteClubsView class="card panel-wide" />
     </div>
     <SiteAccountView

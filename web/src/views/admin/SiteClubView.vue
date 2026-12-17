@@ -1,11 +1,18 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- One club for the site admin (L25): what it is, its people, RM computers, keys, events and
-     space, its history, a new web address, and the old-results switch. People, keys and
-     computers change on the club's own admin page. -->
+     space, its history, a new web address, and the old-results switch. L25b: add an Admin by
+     email, remove someone, stop a leaked key working. -->
 <script setup>
 import { onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { changeClubAddress, fetchSiteClub, setClubOldResults } from '../../api/siteAdmin.js';
+import {
+  addClubAdmin,
+  changeClubAddress,
+  fetchSiteClub,
+  removeClubPerson,
+  revokeClubKey,
+  setClubOldResults,
+} from '../../api/siteAdmin.js';
 import FormField from '../../components/FormField.vue';
 import { useForm } from '../../composables/useForm.js';
 import { clubState } from '../../domain/siteClubs.js';
@@ -20,6 +27,8 @@ const page = useForm();
 const done = ref('');
 const moving = ref(false);
 const newSlug = ref('');
+const adding = ref(false);
+const adminEmail = ref('');
 
 async function load() {
   const result = await page.run(() => fetchSiteClub(props.slug));
@@ -36,6 +45,44 @@ async function move() {
   moving.value = false;
   // The page's own address follows the club; the new one is shown once it loads.
   router.replace(`/admin/clubs/${result.club.slug}`);
+}
+
+/** @param {() => Promise<unknown>} action @param {string} message */
+async function act(action, message) {
+  done.value = '';
+  if ((await page.run(action)) === undefined) return;
+  done.value = message;
+  await load();
+}
+
+function addAdmin() {
+  const email = adminEmail.value.trim().toLowerCase();
+  act(
+    () => addClubAdmin(props.slug, email),
+    `An Admin invitation went to ${email}. They become an Admin when they follow its link; the club's Admins were told.`,
+  ).then(() => {
+    if (!page.error.value && !Object.keys(page.fields.value).length) {
+      adding.value = false;
+      adminEmail.value = '';
+    }
+  });
+}
+
+/** @param {{ userId: number, name: string, role: string }} p */
+function remove(p) {
+  if (!data.value) return;
+  const last = p.role === 'admin' && data.value.people.filter((x) => x.role === 'admin').length === 1;
+  const question = last
+    ? `${p.name} is the club's last Admin. Remove them anyway? Nobody can run the club until you add an Admin.`
+    : `Remove ${p.name} from ${data.value.club.name}? They and the club's Admins are told.`;
+  if (!window.confirm(question)) return;
+  act(() => removeClubPerson(props.slug, p.userId, last), `${p.name} was removed.`);
+}
+
+/** @param {{ kind: string, prefix: string }} k */
+function revoke(k) {
+  if (!window.confirm(`Stop key ${k.prefix}… working now? RM can't send until the club makes a new key and connects again.`)) return;
+  act(() => revokeClubKey(props.slug, k.kind), `Key ${k.prefix}… no longer works.`);
 }
 
 /** @param {boolean} shown */
@@ -141,11 +188,36 @@ async function setOld(shown) {
         <h3 id="people-h">People</h3>
         <p v-if="!data.people.length" class="muted">Nobody runs this club on RM Live.</p>
         <ul class="rows">
-          <li v-for="p in data.people" :key="p.userId">
-            <RouterLink :to="`/admin/accounts/${p.userId}`">{{ p.name }}</RouterLink>
-            <span class="muted"> {{ p.email }}</span> · {{ p.role }}
+          <li v-for="p in data.people" :key="p.userId" class="row">
+            <span>
+              <RouterLink :to="`/admin/accounts/${p.userId}`">{{ p.name }}</RouterLink>
+              <span class="muted"> {{ p.email }}</span> · {{ p.role }}
+            </span>
+            <button class="btn" type="button" :disabled="page.busy.value" @click="remove(p)">Remove</button>
           </li>
         </ul>
+        <div v-if="data.club.status === 'active' && !adding" class="form-actions">
+          <button class="btn" type="button" @click="adding = true">Add an Admin…</button>
+        </div>
+        <form v-if="adding" class="stack" @submit.prevent="addAdmin">
+          <p class="muted">
+            For a club whose Admins are gone, or a handover you've checked. They get an Admin
+            invitation and become an Admin only when they follow its link, which proves the
+            address is theirs. The club's Admins are told.
+          </p>
+          <FormField
+            v-model="adminEmail"
+            label="Their email address"
+            type="email"
+            autocomplete="off"
+            :error="page.fields.value.email"
+            required
+          />
+          <div class="form-actions">
+            <button class="btn btn-primary" type="submit" :disabled="page.busy.value">Send the invitation</button>
+            <button class="btn" type="button" @click="adding = false">Cancel</button>
+          </div>
+        </form>
       </section>
 
       <section class="card stack" aria-labelledby="rm-h">
@@ -157,9 +229,12 @@ async function setOld(shown) {
           </li>
         </ul>
         <ul class="rows">
-          <li v-for="k in data.keys" :key="k.id">
-            {{ k.kind === 'rm3' ? 'RM 3 key' : 'RM 2.3 cloud key' }} {{ k.prefix }}…
-            <span class="muted">· made {{ when(k.createdAt) }} · last used {{ when(k.lastUsedAt) }}</span>
+          <li v-for="k in data.keys" :key="k.id" class="row">
+            <span>
+              {{ k.kind === 'rm3' ? 'RM 3 key' : 'RM 2.3 cloud key' }} {{ k.prefix }}…
+              <span class="muted">· made {{ when(k.createdAt) }} · last used {{ when(k.lastUsedAt) }}</span>
+            </span>
+            <button class="btn" type="button" :disabled="page.busy.value" @click="revoke(k)">Stop it working</button>
           </li>
         </ul>
       </section>
