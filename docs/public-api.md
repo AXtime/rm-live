@@ -3,14 +3,16 @@
 What the live results pages (L5) and anyone else read from a club's address, `<slug>.axti.me`. It serves only the results-sheet fields RM sends ([conversion/sync-protocol.md](../conversion/sync-protocol.md)). No login is needed. Events that RM removed, or that the club hid, don't appear.
 
 ## HTTP
-- `GET /api/v1/events?limit=50` returns the club's events, newest first: `{ events: [{ pathId, name, date, seasonName, eventNumber, locationName, updatedAt, entries, topTime }] }`. `entries` is how many drivers; `topTime` is the top time of the day as `{ firstName, lastName, carNumber, className, ms }`, or null until RM sends one. `limit` is 1 to 200.
+- `GET /api/v1/events?limit=50` returns the club's events, newest first: `{ events: [{ pathId, name, date, seasonName, eventNumber, locationName, updatedAt, entries, topTime }] }`. `entries` is how many drivers; `topTime` is the top time of the day as `{ firstName, lastName, carNumber, className, ms }`, or null until RM sends one. `multiDay` is null, or for a day of a multi-day event (L22) `{ name, dayNumber, dayCount, pointsFrom, missingDay, days: [{ dayNumber, date, name, pathId }] }`, where `pathId` is null for a day not on live; `combinedTop` is, on day 2 or later, who leads the combined results (same shape as `topTime`, `ms` the combined time), else null. `limit` is 1 to 200.
 - `GET /api/v1/events/seasons` lists every season of the club's events, the one with the latest event first: `{ seasons: [{ season, events, firstDate, lastDate }] }`. `season` is RM's season name, else the event's year, else `Other`.
 - `GET /api/v1/events?season=<season>` lists that season's events, newest first, in the same shape as above (`limit` 1 to 200, default 200).
 - `GET /api/v1/events/<pathId>` returns one event, whole:
-  - `{ event, seq, participants, runs, stats }`.
+  - `{ event, seq, participants, runs, stats, notBack }`.
   - `event` has the event fields RM sends (`name`, `date`, `runGroups`, …) plus `pathId` and `updatedAt`.
   - `participants` and `runs` carry RM's row id as `id`, and runs point to their driver with `participantId`.
   - `stats` is RM's eight categories, or null.
+  - `event.multiDay` is as in the list above (L22). On day 2 or later, each participant also has RM's combined fields (`combinedMs`, `rankCombinedOverall`, `dayBestMs`, …, see sync-protocol "Multi-day events"), and `notBack` lists the earlier days' drivers who didn't come back: their last day's entry with `dayNumber`, that day's `pathId` and `dayBestMs`/`dayBestPaxMs` up to this day (0 after they stopped). It is empty otherwise, and for days whose next day isn't on live.
+  - A live update never carries `multiDay`: when the days change, viewers get `full: true` and load the event again.
   - `seq` is the event's update number (see below).
 - `GET /api/v1/events/<pathId>/photos` returns the event's public photos (L19), newest first: `{ items: [{ id, kind, url, thumbUrl, width, height, caption, credit, takenAt, participantIds }] }`. `kind` is `event` or `vehicle` (a car's photo from check-in or tech). `url` (display copy, up to 2048 px) and `thumbUrl` (480 px) are absolute. `participantIds` are the tagged drivers' row ids. The list is empty when the club sends no photos, or when this server takes none.
 - `GET /api/v1/photos/recent?limit=12` returns the club's newest photos across the events its pages show (L20): `{ items: [{ id, pathId, eventName, thumbUrl, width, height, caption }] }`. `limit` is 1 to 24.
