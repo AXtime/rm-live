@@ -15,40 +15,53 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: check (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        # The engines floor and the development version (.node-version).
-        node: ["24", "26"]
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node }}
-          cache: npm
-      - run: npm ci
-      # lint, SPDX headers, design tokens, changelog.d names, type check, tests, licenses
-      - run: npm run check
-      - run: npm run build
-
-  changelog:
-    # Pull requests add a file to changelog.d/ instead of editing CHANGELOG.md, so they don't
-    # conflict there (changelog.d/README.md). Only the release PR, titled "chore(release): …",
-    # writes CHANGELOG.md. A warning, not a failure: fixing a typo in an old entry is fine.
-    name: changelog
-    if: github.event_name == 'pull_request'
+  changes:
+    # What the PR touches. A PR that changes only docs, plans or other Markdown skips the code
+    # jobs below; a skipped job counts as passed for a required check, so "check (Node 26)"
+    # doesn't block a docs PR. Pushes to main and manual runs always run everything. Also the
+    # changelog rules, which need no install.
+    name: changes
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      code: ${{ steps.paths.outputs.code }}
     steps:
       # The PR's merge commit and its first parent (the base), to list what the PR changes.
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
+          persist-credentials: false
+      - name: Code or docs only
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Docs only: every changed file is Markdown, an image in docs/, under conversion/ or
+          # changelog.d/, or LICENSE. Anything else (code, tests, deploy files, workflows, package files) runs
+          # the full set.
+          other=$(git diff --name-only --no-renames HEAD^1 HEAD \
+            | grep -vE '^(conversion/|changelog\.d/)|\.md$|^docs/.*\.(png|jpe?g|svg|webp)$|^LICENSE$' || true)
+          if [ -n "$other" ]; then
+            echo "Code changes:"; echo "$other" | head -20
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Docs only: the code jobs are skipped."
+            echo "code=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+      # Badly named or empty files in changelog.d/ (uses only Node built-ins, so no npm ci).
+      - run: node scripts/changelog.js check
+      # Pull requests add a file to changelog.d/ instead of editing CHANGELOG.md, so they don't
+      # conflict there (changelog.d/README.md). Only the release PR, titled "chore(release): …",
+      # writes CHANGELOG.md. A warning, not a failure: fixing a typo in an old entry is fine.
       - name: CHANGELOG.md edited only by release PRs
+        if: github.event_name == 'pull_request'
         env:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
@@ -61,15 +74,20 @@ jobs:
             echo "CHANGELOG.md not edited."
           fi
 
-  coverage:
-    # Line and branch coverage of the unit and integration tests, uploaded to Codecov for the PR
-    # comment and the README badge. Informational for now (codecov.yml); it doesn't block a merge.
-    name: coverage (Codecov)
+  check:
+    # Everything `npm run check` does on the development Node (.node-version), with the tests run
+    # once under coverage for Codecov, then the build: one job instead of separate check and
+    # coverage jobs.
+    name: check (Node 26)
+    needs: changes
+    # Runs also if the changes job broke before deciding, so a failure there can't skip it (a
+    # skipped job passes a required check).
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
-      id-token: write # OIDC upload, so no Codecov token secret is needed
+      id-token: write # OIDC upload to Codecov, so no token secret is needed
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -77,8 +95,19 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - run: npm ci
+      # The steps of `npm run check`, with `npm test` replaced by its coverage run.
+      - run: npm run lint
+      - run: npm run check:spdx
+      - run: npm run check:tokens
+      - run: npm run check:changelog
+      - run: npm run typecheck
       - run: npm run test:coverage
+      - run: npm run check:licenses
+      - run: npm run build
+      # Line and branch coverage for the PR comment and the README badge. Informational for now
+      # (codecov.yml); it doesn't block a merge.
       - uses: codecov/codecov-action@v7
+        if: ${{ !cancelled() && hashFiles('coverage/lcov.info') != '' }}
         with:
           files: coverage/lcov.info
           disable_search: true
@@ -86,3 +115,22 @@ jobs:
           # because the repository is public.
           use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
           fail_ci_if_error: false
+
+  node-floor:
+    # The engines floor. Production runs .node-version, so this only guards people running from
+    # source: it runs after merge, not on pull requests. On a PR it shows as skipped, which still
+    # satisfies the required "check (Node 24)" until that is taken off the required list.
+    name: check (Node 24)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+      - run: npm ci
+      # lint, SPDX headers, design tokens, changelog.d names, type check, tests, licenses
+      - run: npm run check
+      - run: npm run build
