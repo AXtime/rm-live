@@ -104,6 +104,20 @@ export function oldSiteRouter({
       ),
   });
 
+  // Reading which clubs wait to be rejoined: generous, for the claim page loading again.
+  const rateLimitReads = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 300,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, _res, next) =>
+      next(
+        new HttpError('validation', 'Too many tries. Please wait an hour and try again.', {
+          status: 429,
+        }),
+      ),
+  });
+
   /**
    * Tries with a cloud key are limited per person, as guessing keys is the attack.
    * @param {import('express').Response} res @param {number} userId
@@ -231,7 +245,7 @@ export function oldSiteRouter({
 
   // Clubs this person ran on the old site that someone else has brought back: they ask to
   // rejoin, and the club's Admins decide (on its admin page).
-  router.get('/clubs/rejoin', requireVerified, (req, res) => {
+  router.get('/clubs/rejoin', rateLimitReads, requireVerified, (req, res) => {
     mustBePlatform(req);
     const auth = mustAuth(req);
     res.setHeader('Cache-Control', 'no-store');
