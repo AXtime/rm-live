@@ -461,6 +461,13 @@ test('captureFiles reads the entry names and refuses what is not a capture zip',
     'b.json',
   ]);
   assert.deepEqual(captureFiles(makeZip({ 'day.AXTREC': AXTREC }), 'recording'), ['day.AXTREC']);
+  assert.deepEqual(captureFiles(makeZip({ 'rec/day.axtrec': AXTREC }), 'recording'), [
+    'rec/day.axtrec',
+  ]);
+  assert.throws(
+    () => captureFiles(makeZip({ 'a/day.axtrec': AXTREC, 'b/day.axtrec': 'x' }), 'recording'),
+    { status: 415 },
+  );
   assert.throws(() => captureFiles(makeZip({ 'cap-1.axtcap': 'x' }), 'recording'), {
     status: 415,
   });

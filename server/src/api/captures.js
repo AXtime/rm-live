@@ -159,6 +159,9 @@ export function captureFiles(data, mode = 'guided') {
   if (recording) {
     const recs = names.filter((n) => /\.axtrec$/i.test(n));
     if (!recs.length) throw notZip('it has no .axtrec recording');
+    // Entries are read back by file name alone, so two with one name could hide one unchecked.
+    const bases = recs.map((n) => n.split('/').pop());
+    if (new Set(bases).size !== bases.length) throw notZip('two recordings have the same name');
     // Only anonymized recordings may come here (Phase 17 keeps members' names and contact
     // details off live): each .axtrec's manifest must say so, or the send is refused.
     for (const name of recs) {
