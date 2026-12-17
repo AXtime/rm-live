@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Timer captures from RM's timer test (L33): see migration 022.
+// Timer captures from RM's timer test (L33) and event-day recordings from RM's event page: see
+// migrations 022 and 027.
 
 /**
  * @typedef {object} Capture
  * @property {string} id The receipt.
- * @property {'guided' | 'event-day' | 'live'} mode
+ * @property {'guided' | 'event-day' | 'live' | 'recording'} mode
  * @property {string} timer
  * @property {string} clubName
  * @property {string} note
@@ -28,7 +29,7 @@ function toCapture(row) {
   }
   return {
     id: String(row.id),
-    mode: row.mode === 'event-day' || row.mode === 'live' ? row.mode : 'guided',
+    mode: ['event-day', 'live', 'recording'].includes(row.mode) ? row.mode : 'guided',
     timer: String(row.timer),
     clubName: String(row.club_name),
     note: String(row.note),
