@@ -1,0 +1,1 @@
+- **CI:** runs on main are never cancelled by a newer merge, so every merge gets its full check (including Node 24) and CodeQL scan; a newer push to a pull request still cancels its older run.
