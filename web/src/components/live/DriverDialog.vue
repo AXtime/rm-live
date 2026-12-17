@@ -2,7 +2,7 @@
 <!-- Driver info (LV-16): car, places and every run with its penalty, improvement and the places
      after it. -->
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import {
   carText,
   coneDetail,
@@ -28,6 +28,8 @@ const props = defineProps({
   carPhoto: { type: Object, default: null },
   /** How many of the event's photos this car is in. */
   photoCount: { type: Number, default: 0 },
+  /** Whether runs know the places after them (an old posted sheet doesn't). */
+  runPlaces: { type: Boolean, default: true },
 });
 const emit = defineEmits(['close', 'toggle-watch', 'scroll-to', 'photos']);
 
@@ -42,6 +44,10 @@ watch(
     if (!driver && dialog.value?.open) dialog.value.close();
   },
 );
+// A driver can be open from the start, from a shared link.
+onMounted(() => {
+  if (props.driver) dialog.value?.showModal();
+});
 </script>
 
 <template>
@@ -71,7 +77,7 @@ watch(
             <th scope="col" title="Raw time, before penalties">Time</th>
             <th scope="col">Penalty</th>
             <th scope="col">Better by</th>
-            <th scope="col" title="Overall, class and PAX place after this run">Places</th>
+            <th v-if="runPlaces" scope="col" title="Overall, class and PAX place after this run">Places</th>
           </tr>
         </thead>
         <tbody>
@@ -80,7 +86,7 @@ watch(
             <td class="mono">{{ formatTime(run.rawMs) || '–' }}</td>
             <td>{{ [run.penalty ? penaltyText(run) : '', coneDetail(run)].filter(Boolean).join(' · ') }}</td>
             <td class="mono">{{ formatGap(run.timeOffBestMs) }}</td>
-            <td>{{ run.rankOverall || '–' }}-{{ run.rankClass || '–' }}-{{ run.rankPax || '–' }}</td>
+            <td v-if="runPlaces">{{ run.rankOverall || '–' }}-{{ run.rankClass || '–' }}-{{ run.rankPax || '–' }}</td>
           </tr>
         </tbody>
       </table>
