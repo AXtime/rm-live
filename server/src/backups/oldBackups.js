@@ -247,7 +247,9 @@ export function claimOldBackupsByKey(db, { clubId, keyHash, prefix, userId }) {
   const rows = oldBackupsRepo(db).unclaimedByKey(keyHash);
   if (!live && !rows.length) return { status: 'unknown' };
   const added = giveOldBackups(db, rows, clubId);
-  // The club's own key from before, rotated away since: entering it brings it back.
+  // The club's own key from before, rotated away since: entering it brings it back. One a site
+  // admin stopped (leaked, L25) stays stopped; the club still gets its backups.
+  if (known?.stopped) return { status: 'ok', added, keySet: false };
   if (known && !live) keys.restore(known.id);
   else if (!live) {
     keys.replace({ clubId, kind: 'rm2-legacy', keyHash, prefix, createdBy: userId });

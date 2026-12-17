@@ -55,6 +55,24 @@ export function clubKeysRepo(db) {
     },
 
     /**
+     * Stop the club's live key of this kind working, with no new one (a leaked key, L25b). RM
+     * reconnects with a new key from the club admin page. A stopped key is never restored.
+     * @param {number} clubId @param {'rm3' | 'rm2-legacy'} kind
+     * @returns {boolean} Whether there was a live key.
+     */
+    revoke(clubId, kind) {
+      return (
+        Number(
+          db
+            .prepare(
+              'UPDATE club_keys SET revoked_at = ?, stopped_at = ? WHERE club_id = ? AND kind = ? AND revoked_at IS NULL',
+            )
+            .run(db.clock(), db.clock(), clubId, kind).changes,
+        ) > 0
+      );
+    },
+
+    /**
      * The live key of this kind, if the club has one.
      * @param {number} clubId
      * @param {'rm3' | 'rm2-legacy'} kind
@@ -84,24 +102,28 @@ export function clubKeysRepo(db) {
     /**
      * The key with this hash, live or revoked (hashes are unique for good).
      * @param {string} keyHash
-     * @returns {(ClubKey & { revoked: boolean }) | null}
+     * `stopped`: a site admin stopped it (L25), so it must never be restored.
+     * @returns {(ClubKey & { revoked: boolean, stopped: boolean }) | null}
      */
     findAny(keyHash) {
       const row = db
-        .prepare(`SELECT ${COLUMNS}, revoked_at FROM club_keys WHERE key_hash = ?`)
+        .prepare(`SELECT ${COLUMNS}, stopped_at FROM club_keys WHERE key_hash = ?`)
         .get(keyHash);
-      return row ? { ...toKey(row), revoked: row.revoked_at != null } : null;
+      return row
+        ? { ...toKey(row), revoked: row.revoked_at != null, stopped: row.stopped_at != null }
+        : null;
     },
 
     /**
-     * Make a revoked key live again, revoking the club's other live keys of its kind.
+     * Make a revoked key live again, revoking the club's other live keys of its kind. A key a
+     * site admin stopped stays stopped.
      * @param {number} id
      */
     restore(id) {
       const row = /** @type {any} */ (
-        db.prepare('SELECT club_id, kind FROM club_keys WHERE id = ?').get(id)
+        db.prepare('SELECT club_id, kind, stopped_at FROM club_keys WHERE id = ?').get(id)
       );
-      if (!row) return;
+      if (!row || row.stopped_at != null) return;
       db.prepare(
         `UPDATE club_keys SET revoked_at = ? WHERE club_id = ? AND kind = ? AND revoked_at IS NULL`,
       ).run(db.clock(), row.club_id, row.kind);

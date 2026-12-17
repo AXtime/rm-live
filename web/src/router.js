@@ -91,6 +91,17 @@ export const routes = [
     props: { section },
     meta: { layout: 'admin', auth: 'required', site: 'platform', title: 'Site admin' },
   })),
+  // One club (L25), under the Clubs tab.
+  {
+    path: '/admin/clubs/:slug([a-z0-9-]{3,30})',
+    name: 'site-admin-club',
+    component: () => import('./views/admin/SiteAdminArea.vue'),
+    props: (/** @type {import('vue-router').RouteLocationNormalized} */ route) => ({
+      section: 'clubs',
+      clubSlug: String(route.params.slug),
+    }),
+    meta: { layout: 'admin', auth: 'required', site: 'platform', title: 'Site admin' },
+  },
   // One account (L24), under the Accounts tab.
   {
     path: '/admin/accounts/:id(\\d+)',

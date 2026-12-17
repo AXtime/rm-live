@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { del, get, patch, post } from './client.js';
+import { del, get, patch, post, put } from './client.js';
 
 // The club admin page (L8): details, events and posted reports.
 
@@ -18,6 +18,12 @@ export const fetchDetails = () => get('/club/details');
 
 /** @param {Omit<ClubDetails, 'slug'>} d @returns {Promise<{ club: ClubDetails }>} */
 export const saveDetails = (d) => patch('/club/details', d);
+
+/**
+ * Move the club to a new web address (L25). Answers with where its admin page is now.
+ * @param {string} slug @returns {Promise<{ club: ClubDetails, url: string }>}
+ */
+export const changeAddress = (slug) => put('/club/address', { slug });
 
 /**
  * @typedef {object} AdminEvent
