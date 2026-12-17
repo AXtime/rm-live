@@ -115,7 +115,7 @@ test('a site admin moves a club to a new address; the old one redirects and stay
   // The new address serves the club; the old one sends reads there, path and query kept.
   assert.equal((await apiClient(url, { host: 'nwr-solo.axti.test' }).get('/site')).status, 200);
   const old = await apiClient(url, { host: 'nwr.axti.test' }).get('/site?x=1');
-  assert.equal(old.status, 301);
+  assert.equal(old.status, 302);
   assert.match(
     String(old.headers.location),
     /^http:\/\/nwr-solo\.axti\.test.*\/api\/v1\/site\?x=1$/,
@@ -132,7 +132,7 @@ test('a site admin moves a club to a new address; the old one redirects and stay
   const back = await boss.put('/admin/clubs/nwr-solo/address', { slug: 'nwr' });
   assert.equal(back.status, 200);
   assert.equal((await apiClient(url, { host: 'nwr.axti.test' }).get('/site')).status, 200);
-  assert.equal((await apiClient(url, { host: 'nwr-solo.axti.test' }).get('/site')).status, 301);
+  assert.equal((await apiClient(url, { host: 'nwr-solo.axti.test' }).get('/site')).status, 302);
   assert.deepEqual((await boss.get('/admin/clubs/nwr')).body.oldSlugs, ['nwr-solo']);
 });
 
@@ -166,6 +166,8 @@ test('a site admin shows or hides a claimed club’s old results, not an unclaim
 
   db.prepare(`UPDATE clubs SET status = 'pending', unclaimed = 1 WHERE id = ?`).run(nwr.club.id);
   assert.equal((await boss.patch('/admin/clubs/nwr/old-results', { shown: true })).status, 409);
+  // Whoever claims it chooses its address, so it isn't moved before then.
+  assert.equal((await boss.put('/admin/clubs/nwr/address', { slug: 'nwr-new' })).status, 409);
 });
 
 test('an unclaimed club from the old site can be deleted without suspending it first', async (t) => {

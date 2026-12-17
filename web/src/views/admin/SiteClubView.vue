@@ -94,7 +94,13 @@ async function setOld(shown) {
         </dl>
         <div class="row-actions">
           <a v-if="data.club.status === 'active'" class="btn" :href="data.adminUrl">Open its admin page</a>
-          <button class="btn" type="button" :disabled="page.busy.value" @click="moving = !moving">
+          <button
+            v-if="!data.club.unclaimed"
+            class="btn"
+            type="button"
+            :disabled="page.busy.value"
+            @click="moving = !moving"
+          >
             Change web address
           </button>
         </div>

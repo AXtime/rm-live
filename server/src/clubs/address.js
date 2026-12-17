@@ -28,6 +28,10 @@ export async function changeClubAddress({ db, mailer, urls, log, directory }, ch
   const { before, after } = db.transaction(() => {
     const before = clubs.getById(change.clubId);
     if (!before) throw new HttpError('not_found', 'No such club');
+    // An unclaimed club from the old site gets its address from whoever claims it (L11).
+    if (before.unclaimed) {
+      throw new HttpError('conflict', 'Whoever claims this club chooses its address');
+    }
     if (before.slug === change.slug) {
       throw new HttpError('validation', 'That is already the club’s address', {
         fields: { slug: 'That is already the club’s address' },

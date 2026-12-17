@@ -185,14 +185,15 @@ export function createApp({
     clubHost: (slug) => `${slug}.${baseDomain}`,
   };
   // A club's old address (L25) sends pages and reads to its new one, path and query kept, so
-  // shared links and bookmarks keep working. Writes still get the 404 below.
+  // shared links and bookmarks keep working. Writes still get the 404 below. A 302, not a 301:
+  // browsers keep a 301 for good, and a club may move back to an old address.
   app.use((req, res, next) => {
     if (req.tenant?.kind !== 'unknown-club' || (req.method !== 'GET' && req.method !== 'HEAD')) {
       return next();
     }
     const to = directory?.movedTo(req.tenant.slug);
     if (!to) return next();
-    res.redirect(301, urls.club(to, req.originalUrl));
+    res.redirect(302, urls.club(to, req.originalUrl));
   });
   const api = express.Router();
   const ingestLimit = createRateLimiter({ limit: 600, windowMs: 60 * 1000, clock });
