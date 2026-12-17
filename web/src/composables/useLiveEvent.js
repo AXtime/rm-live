@@ -21,6 +21,9 @@ export function useLiveEvent(pathId) {
   const updatedAt = ref(0);
   /** Goes up when the event's photos may have changed (L19): a page showing them loads again. */
   const photosVersion = ref(0);
+  /** Day 2 or later of a multi-day event (L22): earlier days' drivers who didn't come back. */
+  /** @type {import('vue').ShallowRef<import('../domain/combined.js').NotBack[]>} */
+  const notBack = shallowRef([]);
   /** @type {AbortController | null} */
   let loading = null;
   let stopped = false;
@@ -45,6 +48,7 @@ export function useLiveEvent(pathId) {
       if (result === 'gone') return gone();
       if (result === 'reload') return load();
       state.value = sync.state;
+      notBack.value = snapshot.notBack ?? [];
       triggerRef(state);
       updatedAt.value = snapshot.event.updatedAt ?? Date.now();
       status.value = 'ready';
@@ -114,6 +118,7 @@ export function useLiveEvent(pathId) {
     participants,
     runs,
     stats,
+    notBack,
     photosVersion,
     reload: () => {
       status.value = 'loading';

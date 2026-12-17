@@ -73,10 +73,12 @@ test('the club’s events and one event’s results, on the club’s own address
     ['2027-04-11-season-opener'],
   );
   assert.deepEqual(Object.keys(list.body.events[0]).sort(), [
+    'combinedTop',
     'date',
     'entries',
     'eventNumber',
     'locationName',
+    'multiDay',
     'name',
     'pathId',
     'seasonName',

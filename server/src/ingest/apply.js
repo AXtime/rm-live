@@ -16,6 +16,9 @@ import { photosRepo } from '../db/repos/photos.js';
 // - Removing the event keeps a watermark (removed_at); changes at or below it are ignored.
 // - Photos (L18) follow the same marks in their own table; a whole send holds the event's
 //   published photos. Viewers aren't told about photos yet (the gallery comes in L19).
+// - A day of a multi-day event (L22) carries RM's `multiDay` with live ids, which pages never see
+//   (they get the days by address): it is left out of what viewers are pushed, and when it changes
+//   they reload.
 
 /**
  * What happened to one event of a request.
@@ -140,6 +143,8 @@ export function applyIngest(db, clubId, body) {
     let photosChanged = false;
     // A whole send covers every row, even ones it didn't hold: older changes are ignored.
     const snapshotMark = events.snapshotMark(current.id);
+    // L22: pages show the days by address, not RM's live ids, so viewers reload when they change.
+    const daysBefore = events.multiDayJson(current.id);
     for (const change of changes) {
       if (change.id <= snapshotMark) continue;
       // Re-read the event's removal mark: an earlier change in this batch may have set it.
@@ -162,6 +167,14 @@ export function applyIngest(db, clubId, body) {
     if (removedNow) events.setResync(current.id, false);
     const highest = Math.max(0, ...changes.map((c) => c.id));
     events.raiseMaxMark(current.id, highest);
+    /** @type {Record<string, unknown> | null} */
+    let pushedFields = eventFields;
+    let daysChanged = false;
+    if (eventFields && 'multiDay' in eventFields) {
+      const { multiDay: _days, ...rest } = eventFields;
+      pushedFields = rest;
+      daysChanged = events.multiDayJson(current.id) !== daysBefore;
+    }
     const resultsChanged = changed.size > 0 || eventFields !== null || removedNow;
     const touched = resultsChanged || photosChanged;
     const seq = touched ? events.bumpSeq(current.id, { resultsChanged }) : current.seq;
@@ -176,9 +189,9 @@ export function applyIngest(db, clubId, body) {
         ? {
             pathId: current.pathId,
             seq,
-            full: false,
+            full: daysChanged,
             removed: removedNow,
-            event: eventFields,
+            event: pushedFields,
             rows: [...changed.values()],
             photos: photosChanged,
           }

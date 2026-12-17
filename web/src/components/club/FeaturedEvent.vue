@@ -37,6 +37,8 @@ onBeforeUnmount(() => clearInterval(timer));
 const byId = computed(() => new Map(props.participants.map((p) => [p.id, p])));
 const title = computed(
   () =>
+    // A day of a multi-day event (L22) goes by the whole event's name; the day comes below it.
+    props.summary.multiDay?.name ||
     props.summary.name ||
     [props.summary.seasonName, props.summary.eventNumber ? `#${props.summary.eventNumber}` : '']
       .filter(Boolean)
@@ -78,6 +80,20 @@ function statTile(key, label) {
 
 const tiles = computed(() => {
   const list = [statTile('ttod', 'Top time'), statTile('pax', 'Top PAX')];
+  // Day 2 or later of a multi-day event (L22): who leads when the days are added up.
+  // From the live entries when they're in, so it moves as the day goes on.
+  const leader = props.participants.find((p) => p.rankCombinedOverall === 1 && p.combinedMs > 0);
+  const lead = leader ? { ...leader, ms: leader.combinedMs } : props.summary.combinedTop;
+  if (lead) {
+    list.unshift({
+      key: 'combined',
+      label: 'Combined lead',
+      time: formatTime(lead.ms),
+      extra: '',
+      name: driverName(lead),
+      car: `#${lead.carNumber} ${lead.className}`,
+    });
+  }
   if (props.live) {
     const run = recentRuns(props.runs, 1)[0];
     const p = run ? byId.value.get(run.participantId) : null;
@@ -110,6 +126,9 @@ const tiles = computed(() => {
     </div>
     <div>
       <h2 id="featured-h">{{ title }}</h2>
+      <p v-if="summary.multiDay" class="featured-day" data-testid="featured-day">
+        Day {{ summary.multiDay.dayNumber }} of {{ summary.multiDay.dayCount }}<template v-if="summary.name"> · {{ summary.name }}</template>
+      </p>
       <p class="muted featured-sub">{{ subtitle }}</p>
     </div>
     <p v-if="status === 'error'" class="muted">The results can't be loaded right now.</p>
@@ -207,6 +226,10 @@ h2 {
 .tile-extra {
   font-size: var(--font-size-2);
   color: var(--color-warn);
+}
+.featured-day {
+  margin: 0;
+  font-weight: 700;
 }
 .tile-name {
   font-size: var(--font-size-1);

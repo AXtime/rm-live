@@ -5,6 +5,7 @@
 import { Search, Wifi, WifiOff } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import CombinedList from '../../components/live/CombinedList.vue';
 import DriverDialog from '../../components/live/DriverDialog.vue';
 import EventPhotos from '../../components/live/EventPhotos.vue';
 import RunTicker from '../../components/live/RunTicker.vue';
@@ -16,6 +17,12 @@ import { useLiveEvent } from '../../composables/useLiveEvent.js';
 import { useMediaQuery } from '../../composables/useMediaQuery.js';
 import { usePushFollows } from '../../composables/usePushFollows.js';
 import { useWatchList } from '../../composables/useWatchList.js';
+import {
+  combinedClassGroups,
+  combinedStandings,
+  dayLabel,
+  hasCombined,
+} from '../../domain/combined.js';
 import { carPhotoOf, photosOfCar } from '../../domain/photos.js';
 import {
   classGroups,
@@ -93,10 +100,31 @@ const runGroups = computed(
 );
 /** @param {import('../../domain/results.js').Participant} p */
 const groupOf = (p) => (p.runGroupId === null ? null : (runGroups.value.get(p.runGroupId) ?? null));
-const groups = computed(() => classGroups(live.participants.value));
+/** A day of a multi-day event (L22), with its days by address. */
+/** @type {import('vue').ComputedRef<import('../../domain/combined.js').MultiDay | null>} */
+const multiDay = computed(() => live.event.value?.multiDay ?? null);
+/** Day 2 or later: the combined results (the default) or this day's own. */
+/** @type {import('vue').Ref<'combined' | 'day'>} */
+const scope = ref('combined');
+const combined = computed(() => hasCombined(multiDay.value) && scope.value === 'combined');
+const dayNumber = computed(() => multiDay.value?.dayNumber ?? 1);
+const groups = computed(() =>
+  combined.value
+    ? combinedClassGroups(live.participants.value, live.notBack.value)
+    : classGroups(live.participants.value),
+);
 const rows = computed(() => standings(live.participants.value, view.value, group.value));
 const allClasses = computed(() =>
   groups.value.map((g) => ({ group: g, rows: standings(live.participants.value, 'class', g) })),
+);
+const combinedRows = computed(() =>
+  combinedStandings(live.participants.value, live.notBack.value, dayNumber.value, view.value, group.value),
+);
+const allCombinedClasses = computed(() =>
+  groups.value.map((g) => ({
+    group: g,
+    rows: combinedStandings(live.participants.value, live.notBack.value, dayNumber.value, 'class', g),
+  })),
 );
 const matches = computed(() => searchDrivers(live.participants.value, search.value));
 const queued = computed(() => new Set(queue(live.runs.value).map((r) => r.participantId)));
@@ -174,7 +202,8 @@ function scrollTo(id) {
   if (view.value === 'class' && group.value !== 'ALL') group.value = 'ALL';
   // FUN drivers have no PAX place, so they're only in Overall and Class.
   if (view.value === 'pax' && drivers.value.get(id)?.isFun) view.value = 'overall';
-  requestAnimationFrame(() => document.getElementById(`driver-${id}`)?.scrollIntoView({ block: 'center' }));
+  const target = combined.value ? `combined-d${dayNumber.value}-${id}` : `driver-${id}`;
+  requestAnimationFrame(() => document.getElementById(target)?.scrollIntoView({ block: 'center' }));
 }
 </script>
 
@@ -207,6 +236,26 @@ function scrollTo(id) {
           <span>{{ live.connected.value ? updated : 'Reconnecting…' }}</span>
         </p>
       </header>
+
+      <nav v-if="multiDay" class="day-links" aria-label="Days of this event" data-testid="day-links">
+        <span class="day-links-title">
+          <strong>{{ multiDay.name }}</strong>
+          <span class="muted">{{ dayLabel(multiDay) }}</span>
+        </span>
+        <span class="day-links-days">
+          <template v-for="d in multiDay.days" :key="d.dayNumber">
+            <span v-if="d.dayNumber === multiDay.dayNumber" class="day-link is-current" aria-current="page">
+              Day {{ d.dayNumber }}<span class="muted"> · {{ d.name || d.date }}</span>
+            </span>
+            <RouterLink v-else-if="d.pathId" class="day-link" :to="`/e/${d.pathId}`">
+              Day {{ d.dayNumber }}<span class="muted"> · {{ d.name || d.date }}</span>
+            </RouterLink>
+            <span v-else class="day-link muted" title="Not on live results">
+              Day {{ d.dayNumber }} · {{ d.name || d.date }}
+            </span>
+          </template>
+        </span>
+      </nav>
 
       <RunTicker :runs="live.runs.value" :drivers="drivers" @select="open" />
 
@@ -271,6 +320,30 @@ function scrollTo(id) {
 
           <WatchList v-if="!side" :drivers="watched" :queued="queued" @select="open" />
 
+          <div v-if="hasCombined(multiDay)" class="scope-tabs" role="tablist" aria-label="Results of">
+            <button
+              class="btn"
+              :class="{ 'btn-primary': scope === 'combined' }"
+              type="button"
+              role="tab"
+              :aria-selected="scope === 'combined'"
+              data-testid="combined-tab"
+              @click="scope = 'combined'"
+            >
+              Combined
+            </button>
+            <button
+              class="btn"
+              :class="{ 'btn-primary': scope === 'day' }"
+              type="button"
+              role="tab"
+              :aria-selected="scope === 'day'"
+              @click="scope = 'day'"
+            >
+              Day {{ multiDay?.dayNumber }} only
+            </button>
+          </div>
+
           <div class="view-tabs" role="tablist" aria-label="Standings">
             <button
               v-for="v in /** @type {const} */ (['overall', 'class', 'pax'])"
@@ -298,14 +371,27 @@ function scrollTo(id) {
             </button>
           </div>
 
-          <template v-if="view === 'class' && group === 'ALL'">
+          <template v-if="combined">
+            <p class="muted combined-note">
+              Each driver's best of every day, added up.
+              <template v-if="multiDay?.missingDay === 'unranked'">Drivers without a time on every day have no combined place.</template>
+            </p>
+            <template v-if="view === 'class' && group === 'ALL'">
+              <section v-for="c in allCombinedClasses" :key="c.group" class="stack" :aria-label="`Class ${c.group}`">
+                <h2>{{ c.group }}</h2>
+                <CombinedList :rows="c.rows" view="class" :days="dayNumber" :watched="watchList.ids.value" @select="open" />
+              </section>
+            </template>
+            <CombinedList v-else :rows="combinedRows" :view="view" :days="dayNumber" :watched="watchList.ids.value" @select="open" />
+          </template>
+          <template v-else-if="view === 'class' && group === 'ALL'">
             <section v-for="c in allClasses" :key="c.group" class="stack" :aria-label="`Class ${c.group}`">
               <h2>{{ c.group }}</h2>
               <StandingsList :rows="c.rows" :watched="watchList.ids.value" @select="open" />
             </section>
           </template>
-          <StandingsList v-else :rows="rows" :watched="watchList.ids.value" @select="open" />
-          <p v-if="!live.participants.value.length" class="muted">No drivers yet.</p>
+          <StandingsList v-else-if="!combined" :rows="rows" :watched="watchList.ids.value" @select="open" />
+          <p v-if="!live.participants.value.length && !(combined && live.notBack.value.length)" class="muted">No drivers yet.</p>
 
           <TopTimes v-if="!side" :stats="live.stats.value" :drivers="drivers" @select="open" />
         </div>
@@ -384,11 +470,46 @@ function scrollTo(id) {
   padding: var(--space-2);
 }
 .page-tabs,
+.scope-tabs,
 .view-tabs,
 .class-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+.day-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+  padding: var(--space-2) var(--space-3);
+  border: var(--border-width) solid var(--color-border-subtle);
+  border-radius: var(--radius-2);
+  background: var(--color-surface);
+}
+.day-links-title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: baseline;
+}
+.day-links-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.day-link {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-1);
+  font-size: var(--font-size-1);
+}
+.day-link.is-current {
+  background: var(--color-surface-2);
+  font-weight: 700;
+}
+.combined-note {
+  margin: 0;
+  font-size: var(--font-size-1);
 }
 .run-group {
   display: inline-flex;
