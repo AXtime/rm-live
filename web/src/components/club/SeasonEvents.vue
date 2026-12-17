@@ -2,20 +2,47 @@
 <!-- The club's events, one season at a time (PB-04, PB-05): number, date, name, place and who
      set the top time. Each row opens the event's results. -->
 <script setup>
-import { computed, ref } from 'vue';
-import { seasonOf, seasonsOf } from '../../domain/clubHome.js';
+import { computed, ref, watch } from 'vue';
+import { listSeasonEvents } from '../../api/events.js';
+import { loadedSeasons } from '../../domain/clubHome.js';
 import { driverName, formatTime } from '../../domain/results.js';
 
 const props = defineProps({
+  /** Every season, latest first, with counts (a club may have hundreds of events). */
+  /** @type {import('vue').PropType<import('../../api/events.js').EventSeason[]>} */
+  seasons: { type: Array, required: true },
+  /** The newest events, already loaded: seasons they hold whole aren't asked for again. */
   /** @type {import('vue').PropType<import('../../api/events.js').EventSummary[]>} */
   events: { type: Array, required: true },
   /** Today in the club's time zone: every event that day is marked live. */
   today: { type: String, default: '' },
 });
 
-const seasons = computed(() => seasonsOf(props.events));
-const season = ref(seasons.value[0] ?? '');
-const shown = computed(() => props.events.filter((e) => seasonOf(e) === season.value));
+// Past this many seasons the buttons would wrap over several lines: a list to pick from instead.
+const MAX_BUTTONS = 6;
+
+/** Each season's events once loaded, by season. */
+const bySeason = ref(loadedSeasons(props.events, props.seasons));
+const season = ref(props.seasons[0]?.season ?? '');
+const status = ref(/** @type {'ready' | 'loading' | 'error'} */ ('ready'));
+const shown = computed(() => bySeason.value.get(season.value) ?? []);
+
+/** Load the chosen season's events, unless they are here already. @param {string} s */
+async function load(s) {
+  if (bySeason.value.has(s)) {
+    status.value = 'ready';
+    return;
+  }
+  status.value = 'loading';
+  try {
+    const { events } = await listSeasonEvents(s);
+    bySeason.value.set(s, events);
+    if (season.value === s) status.value = 'ready';
+  } catch {
+    if (season.value === s) status.value = 'error';
+  }
+}
+watch(season, load, { immediate: true });
 
 /** @param {import('../../api/events.js').EventSummary} e */
 const label = (e) =>
@@ -33,20 +60,33 @@ const shortDate = (date) =>
   <section id="events" class="season-events" aria-labelledby="events-h" data-testid="club-events">
     <div class="se-head">
       <h2 id="events-h">Events</h2>
-      <fieldset v-if="seasons.length > 1" class="segmented">
+      <fieldset v-if="seasons.length > 1 && seasons.length <= MAX_BUTTONS" class="segmented">
         <legend class="visually-hidden">Season</legend>
         <button
           v-for="s in seasons"
-          :key="s"
+          :key="s.season"
           type="button"
-          :aria-pressed="s === season"
-          @click="season = s"
+          :aria-pressed="s.season === season"
+          @click="season = s.season"
         >
-          {{ s }}
+          {{ s.season }}
         </button>
       </fieldset>
+      <label v-else-if="seasons.length > MAX_BUTTONS" class="se-pick">
+        <span class="visually-hidden">Season</span>
+        <select v-model="season" data-testid="season-select">
+          <option v-for="s in seasons" :key="s.season" :value="s.season">
+            {{ s.season }} ({{ s.events }} {{ s.events === 1 ? 'event' : 'events' }})
+          </option>
+        </select>
+      </label>
     </div>
-    <ul class="se-list">
+    <p v-if="status === 'loading'" class="se-note muted">Loading {{ season }}…</p>
+    <p v-else-if="status === 'error'" class="se-note alert" role="alert">
+      The {{ season }} events can't be loaded right now.
+      <button type="button" class="btn-link" @click="load(season)">Try again</button>
+    </p>
+    <ul v-else class="se-list">
       <li v-for="e in shown" :key="e.pathId">
         <RouterLink class="se-row" :class="{ 'is-live': e.date === today }" :to="`/e/${e.pathId}`">
           <span class="se-num" aria-hidden="true">{{ e.eventNumber || '–' }}</span>
@@ -111,6 +151,14 @@ h2 {
   background: var(--color-surface);
   color: var(--color-text);
   font-weight: 700;
+}
+.se-pick select {
+  font-size: var(--font-size-1);
+}
+.se-note {
+  margin: 0;
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  font-size: var(--font-size-1);
 }
 .se-list {
   list-style: none;
