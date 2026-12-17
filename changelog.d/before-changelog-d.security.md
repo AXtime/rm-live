@@ -1,0 +1,1 @@
+- `ws` pinned to 8.23.2 through `overrides` (GHSA-37g9-w4hg-h9qr, only in the test client's tree).
