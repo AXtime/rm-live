@@ -217,14 +217,15 @@ export function usersRepo(db) {
     },
 
     /**
-     * A new address for an account (site admin, L24): it isn't confirmed until its owner follows
-     * the verification link sent to it.
+     * The new address a site admin asked for (L24), once its owner followed the link sent to it
+     * and gave the account's password: it is confirmed from now.
      * @param {number} id @param {string} email
      */
     setEmail(id, email) {
+      const now = db.clock();
       db.prepare(
-        'UPDATE users SET email = ?, email_verified_at = NULL, updated_at = ? WHERE id = ?',
-      ).run(normalizeEmail(email), db.clock(), id);
+        'UPDATE users SET email = ?, email_verified_at = ?, updated_at = ? WHERE id = ?',
+      ).run(normalizeEmail(email), now, now, id);
     },
 
     /**

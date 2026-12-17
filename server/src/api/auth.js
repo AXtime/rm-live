@@ -161,7 +161,10 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
       return null;
     }
     const user = users.getById(row.userId);
-    if (!user || user.disabled || user.email !== row.email) return null;
+    if (!user || user.disabled) return null;
+    // A verify link may be for a new address a site admin asked for (L24); a reset link only
+    // ever works for the address the account has now.
+    if (user.email !== row.email && purpose !== 'verify') return null;
     return { row, user };
   }
 
@@ -227,6 +230,28 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
       // Checked again after the password check: the link may have been used meanwhile.
       if (users.getPasswordHash(found.user.id) !== stored || !tokens.markUsed(found.row.id)) {
         throw new HttpError('validation', BAD_LINK);
+      }
+      if (found.row.email !== found.user.email) {
+        // A new address a site admin set (L24): it becomes the account's only now, confirmed by
+        // the mailbox and the password together, so a site admin can't take an account over.
+        const other = users.getByEmail(found.row.email);
+        if (other && other.id !== found.user.id) {
+          throw new HttpError('conflict', 'Another account uses that address now');
+        }
+        users.setEmail(found.user.id, found.row.email);
+        tokens.removeUnused(found.user.id, 'reset');
+        auditRepo(db).add({
+          clubId: null,
+          userId: found.user.id,
+          action: 'user.email_changed',
+          detail: {
+            userId: found.user.id,
+            name: found.user.name,
+            email: found.user.email,
+            newEmail: found.row.email,
+          },
+          ip: req.ip,
+        });
       }
       users.markEmailVerified(found.user.id);
       // The owner has a password and a confirmed address now: a site-admin command's link

@@ -79,6 +79,7 @@ export const fetchSiteUsers = () => get('/admin/users');
  * One account's page (L24).
  * @typedef {object} SiteAccount
  * @property {SiteUser} user
+ * @property {string | null} pendingEmail A new address waiting for its owner to confirm it.
  * @property {{ count: number, lastSeenAt: number | null }} sessions
  * @property {{ slug: string, name: string }[]} soleAdminOf Clubs it is the only Admin of.
  * @property {SiteAuditEntry[]} history
@@ -96,7 +97,7 @@ export const resendVerification = (id) => post(`/admin/users/${id}/verification`
 /** @param {number} id */
 export const signOutEverywhere = (id) => post(`/admin/users/${id}/sign-out`);
 
-/** @param {number} id @param {string} email @returns {Promise<{ user: SiteUser }>} */
+/** @param {number} id @param {string} email @returns {Promise<{ pendingEmail: string }>} */
 export const changeAccountEmail = (id, email) => put(`/admin/users/${id}/email`, { email });
 
 /** @param {number} id @param {string} confirm The account's address, typed again. */

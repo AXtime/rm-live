@@ -69,6 +69,23 @@ export function emailTokensRepo(db) {
       ).run(userId, purpose);
     },
 
+    /**
+     * A new address waiting for its owner to confirm it (L24): an unused verify link sent to an
+     * address the account doesn't have yet.
+     * @param {number} userId @param {string} current The account's address now.
+     * @param {number} now
+     * @returns {string | null}
+     */
+    pendingEmail(userId, current, now) {
+      const row = db
+        .prepare(
+          `SELECT email FROM email_tokens WHERE user_id = ? AND purpose = 'verify'
+             AND used_at IS NULL AND expires_at > ? AND email <> ? ORDER BY created_at DESC LIMIT 1`,
+        )
+        .get(userId, now, current);
+      return row ? String(row.email) : null;
+    },
+
     /** @param {number} now @returns {number} Expired or used tokens older than a day removed. */
     purge(now) {
       return Number(

@@ -114,13 +114,17 @@ test('signing out everywhere ends every session of that account', async (t) => {
   assert.ok(page.body.history.some((/** @type {any} */ e) => e.action === 'user.signed_out'));
 });
 
-test('a new address waits for its own confirmation; the old one is told', async (t) => {
-  const { url, sent, boss, alex, id } = await setup(t);
+test('a new address counts only once its owner confirms it with their password', async (t) => {
+  const { url, sent, db, users, boss, alex, id } = await setup(t);
   const alexId = id('alex@example.com');
 
   assert.equal(
     (await alex.put(`/admin/users/${alexId}/email`, { email: 'x@example.com' })).status,
     403,
+  );
+  assert.equal(
+    (await apiClient(url).put(`/admin/users/${alexId}/email`, { email: 'x@example.com' })).status,
+    401,
   );
   assert.equal((await boss.put(`/admin/users/${alexId}/email`, { email: 'nope' })).status, 400);
   assert.equal(
@@ -131,37 +135,52 @@ test('a new address waits for its own confirmation; the old one is told', async 
     (await boss.put(`/admin/users/${alexId}/email`, { email: 'boss@example.com' })).status,
     409,
   );
-  // A reset link sent before can't be used once the address changes.
-  await boss.post(`/admin/users/${alexId}/reset-link`);
-  const oldReset = tokenFromMail(sent, 'alex@example.com', '/reset-password');
 
   const res = await boss.put(`/admin/users/${alexId}/email`, { email: 'Alex.New@example.com' });
-  assert.equal(res.status, 200);
-  assert.equal(res.body.user.email, 'alex.new@example.com');
-  assert.equal(res.body.user.emailVerifiedAt, null);
+  assert.equal(res.status, 202);
+  assert.equal(res.body.pendingEmail, 'alex.new@example.com');
   const notice = sent.find(
     (/** @type {any} */ m) =>
       m.to === 'alex@example.com' && m.text.includes('alex.new@example.com'),
   );
   assert.ok(notice, 'the old address hears about it');
-  assert.equal((await alex.get('/auth/me')).body.user, null);
-  assert.equal(
-    (
-      await apiClient(url).post('/auth/password-reset/confirm', {
-        token: oldReset,
-        password: 'another long password',
-      })
-    ).status,
-    400,
-  );
-
-  const verify = await apiClient(url).post('/auth/verify', {
-    token: tokenFromMail(sent, 'alex.new@example.com', '/verify'),
-    password: PASSWORD,
-  });
-  assert.equal(verify.status, 200);
+  // Nothing changed yet: same address, still signed in, a reset still goes to the old address.
   const page = await boss.get(`/admin/users/${alexId}`);
-  assert.equal(typeof page.body.user.emailVerifiedAt, 'number');
+  assert.equal(page.body.user.email, 'alex@example.com');
+  assert.equal(page.body.pendingEmail, 'alex.new@example.com');
+  assert.equal((await alex.get('/auth/me')).body.user.email, 'alex@example.com');
+  assert.equal((await boss.post(`/admin/users/${alexId}/reset-link`)).status, 202);
+  assert.equal(sent.at(-1)?.to, 'alex@example.com');
+  // Forgot password with the new address finds nothing: a site admin can't take the account
+  // over by giving it an address of their own.
+  const before = sent.length;
+  await apiClient(url).post('/auth/password-reset', { email: 'alex.new@example.com' });
+  assert.equal(sent.length, before);
+
+  const token = tokenFromMail(sent, 'alex.new@example.com', '/verify');
+  const wrong = await apiClient(url).post('/auth/verify', { token, password: 'not the password' });
+  assert.equal(wrong.status, 400);
+  const verify = await apiClient(url).post('/auth/verify', { token, password: PASSWORD });
+  assert.equal(verify.status, 200);
+  const after = await boss.get(`/admin/users/${alexId}`);
+  assert.equal(after.body.user.email, 'alex.new@example.com');
+  assert.equal(typeof after.body.user.emailVerifiedAt, 'number');
+  assert.equal(after.body.pendingEmail, null);
+  assert.ok(after.body.history.some((/** @type {any} */ e) => e.action === 'user.email_changed'));
+  // The reset link sent to the old address no longer works.
+  const oldReset = tokenFromMail(sent, 'alex@example.com', '/reset-password');
+  const reset = await apiClient(url).post('/auth/password-reset/confirm', {
+    token: oldReset,
+    password: 'another long password',
+  });
+  assert.equal(reset.status, 400);
+
+  // An account with no password yet can't confirm a new address, so it can't be given one.
+  db.prepare("UPDATE users SET password_hash = '!not-set' WHERE id = ?").run(alexId);
+  assert.equal(
+    (await boss.put(`/admin/users/${alexId}/email`, { email: 'third@example.com' })).status,
+    409,
+  );
 });
 
 test('deleting needs the address typed, never leaves a club without an Admin, and forgets the person', async (t) => {
@@ -175,6 +194,42 @@ test('deleting needs the address typed, never leaves a club without an Admin, an
     userId: id('boss@example.com'),
     action: 'user.disabled',
     detail: { name: 'alex', email: 'alex@example.com' },
+    ip: null,
+  });
+
+  audit.add({
+    clubId: nwr.club.id,
+    userId: id('boss@example.com'),
+    action: 'person.removed',
+    detail: { userId: alexId, name: 'alex' },
+    ip: null,
+  });
+  audit.add({
+    clubId: null,
+    userId: alexId,
+    action: 'user.email_changed',
+    detail: {
+      userId: alexId,
+      name: 'alex',
+      email: 'alex.old@example.com',
+      newEmail: 'alex@example.com',
+    },
+    ip: null,
+  });
+  // Made under the old address, before the change.
+  audit.add({
+    clubId: null,
+    userId: null,
+    action: 'user.disabled',
+    detail: { name: 'alex', email: 'alex.old@example.com' },
+    ip: null,
+  });
+  // Something Alex did about someone else keeps that person.
+  audit.add({
+    clubId: nwr.club.id,
+    userId: alexId,
+    action: 'person.role_changed',
+    detail: { userId: id('boss@example.com'), name: 'boss' },
     ip: null,
   });
 
@@ -204,5 +259,16 @@ test('deleting needs the address typed, never leaves a club without an Admin, an
   assert.equal(about.detail.name, DELETED);
   const deleted = history.find((/** @type {any} */ e) => e.action === 'user.deleted');
   assert.deepEqual(deleted.detail, { id: alexId });
-  assert.equal(JSON.stringify(history).includes('alex@example.com'), false);
+  const removed = history.find((/** @type {any} */ e) => e.action === 'person.removed');
+  assert.equal(removed.detail.name, DELETED);
+  const changed = history.find((/** @type {any} */ e) => e.action === 'user.email_changed');
+  assert.equal(changed.detail.newEmail, DELETED);
+  assert.equal(changed.userName, DELETED);
+  const role = history.find((/** @type {any} */ e) => e.action === 'person.role_changed');
+  assert.equal(role.detail.name, 'boss');
+  assert.equal(role.userName, DELETED);
+  const text = JSON.stringify(history);
+  assert.equal(text.includes('alex@example.com'), false);
+  assert.equal(text.includes('alex.old@example.com'), false);
+  assert.equal(text.includes('"alex"'), false);
 });

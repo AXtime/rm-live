@@ -124,8 +124,8 @@ export function passwordChanged({ name }) {
  */
 export function emailChanged({ name, newEmail }) {
   return {
-    subject: 'Your RM Live email address was changed',
-    text: `Hi ${name},\n\nAn RM Live site admin changed your account's email address to ${newEmail}. Emails about your account go there now, once it's confirmed.\n\nIf you didn't ask for this, tell your club's Admins or RM Live's site admins straight away.${SIGN_OFF}`,
+    subject: 'A new email address for your RM Live account',
+    text: `Hi ${name},\n\nAn RM Live site admin sent a link to ${newEmail} to move your account to that address. It moves only when someone follows that link and enters your account's password. Until then nothing changes.\n\nIf you didn't ask for this, tell your club's Admins or RM Live's site admins straight away.${SIGN_OFF}`,
   };
 }
 

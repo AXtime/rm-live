@@ -74,7 +74,7 @@ export function auditRepo(db) {
     },
 
     /**
-     * Entries by an account or about it (its address in the detail), newest first (L24).
+     * Entries by an account or about it (its id or address in the detail), newest first (L24).
      * @param {number} userId @param {string} email
      * @param {{ limit?: number }} [options]
      */
@@ -85,26 +85,42 @@ export function auditRepo(db) {
              a.detail, a.ip, a.created_at
            FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
              LEFT JOIN clubs c ON c.id = a.club_id
-           WHERE a.user_id = ? OR json_extract(a.detail, '$.email') = ?
+           WHERE a.user_id = ? OR json_extract(a.detail, '$.userId') = ?
+             OR json_extract(a.detail, '$.email') = ?
            ORDER BY a.id DESC LIMIT ?`,
         )
-        .all(userId, email, limit)
+        .all(userId, userId, email, limit)
         .map(toSiteEntry);
     },
 
     /**
      * Before an account is deleted (L24): what it did stays in the history as done by "deleted
-     * account", and entries about it lose its name and address.
-     * @param {number} userId @param {string} email
+     * account", and entries about it (by its id, or any address it has had) lose its name and
+     * addresses.
+     * @param {number} userId @param {string} email Its address now.
      */
     forgetPerson(userId, email) {
+      const emails = new Set([email]);
+      const about = db
+        // Only entries about the person: ones they made about someone else name that person.
+        .prepare(`SELECT detail FROM audit_log WHERE json_extract(detail, '$.userId') = ?`)
+        .all(userId);
+      for (const row of about) {
+        const d = JSON.parse(String(row.detail));
+        for (const k of ['email', 'newEmail']) if (typeof d[k] === 'string') emails.add(d[k]);
+      }
+      const forget = db.prepare(
+        `UPDATE audit_log SET detail = json_replace(detail, '$.name', ?, '$.email', ?,
+           '$.newEmail', ?)
+         WHERE json_extract(detail, '$.userId') = ? OR json_extract(detail, '$.email') = ?
+           OR json_extract(detail, '$.newEmail') = ?`,
+      );
+      // An entry the person made about someone else keeps that person's name: only entries with
+      // the person's id or one of their addresses are rewritten.
+      for (const e of emails) forget.run(DELETED, DELETED, DELETED, userId, e, e);
       db.prepare(
         `UPDATE audit_log SET detail = json_set(detail, '$.actor', ?) WHERE user_id = ?`,
       ).run(DELETED, userId);
-      db.prepare(
-        `UPDATE audit_log SET detail = json_set(detail, '$.name', ?, '$.email', ?)
-         WHERE json_extract(detail, '$.email') = ?`,
-      ).run(DELETED, DELETED, email);
     },
 
     /**

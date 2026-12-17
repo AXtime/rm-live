@@ -8,7 +8,6 @@ import { newToken, sessionStore, tokenToId } from '../auth/sessions.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { emailTokensRepo } from '../db/repos/emailTokens.js';
 import { sessionsRepo } from '../db/repos/sessions.js';
-import { siteAdminLinksRepo } from '../db/repos/siteAdminLinks.js';
 import { usersRepo } from '../db/repos/users.js';
 import * as templates from '../mail/templates.js';
 import { RESET_TTL_MS, VERIFY_TTL_MS } from './auth.js';
@@ -101,7 +100,7 @@ export function siteAccountsRouter({ db, mailer, urls, log }) {
       clubId: null,
       userId: by,
       action,
-      detail: { name: user.name, email: user.email, ...extra },
+      detail: { userId: user.id, name: user.name, email: user.email, ...extra },
       ip: req.ip,
     });
 
@@ -114,6 +113,7 @@ export function siteAccountsRouter({ db, mailer, urls, log }) {
     res.setHeader('Cache-Control', 'no-store');
     res.json({
       user: { ...user, oldSite: listed?.oldSite ?? false, clubs: listed?.clubs ?? [] },
+      pendingEmail: tokens.pendingEmail(id, user.email, db.clock()),
       sessions: sessionsRepo(db).summaryForUser(id, db.clock()),
       soleAdminOf: users.soleAdminClubs(id),
       history: audit.listForPerson(id, user.email),
@@ -159,8 +159,10 @@ export function siteAccountsRouter({ db, mailer, urls, log }) {
     res.json({ ok: true });
   });
 
-  // A new address for someone who lost the old one. It isn't confirmed until they follow the
-  // link sent to it; the old address is told. Links sent before can't be used any more.
+  // A new address for someone who lost the old one. Nothing changes until its owner follows the
+  // link sent there and gives the account's password (see POST /auth/verify), so a site admin
+  // can't move an account to an address of their own and reset its password. The old address
+  // is told.
   router.put('/admin/users/:id/email', limit, requireSiteAdmin, async (req, res) => {
     const { auth, user } = target(req);
     const { email } = parseBody(ChangeEmailSchema, req.body);
@@ -169,21 +171,24 @@ export function siteAccountsRouter({ db, mailer, urls, log }) {
         fields: { email: 'That is already its address' },
       });
     }
-    const changed = db.transaction(() => {
+    if (user.disabled) throw new HttpError('conflict', 'Enable the account first');
+    if (!users.getPasswordHash(user.id) || users.getPasswordHash(user.id)?.startsWith('!')) {
+      // Confirming takes the password. An account that never set one (made by the site-admin
+      // command, or brought from the old site) gets in by its own address instead.
+      throw new HttpError(
+        'conflict',
+        'This account has no password yet, so it can’t confirm a new address',
+      );
+    }
+    const token = db.transaction(() => {
       if (users.getByEmail(email)) {
         throw new HttpError('conflict', 'Another account already uses that address', {
           fields: { email: 'Another account already uses that address' },
         });
       }
-      users.setEmail(user.id, email);
-      tokens.removeUnused(user.id, 'verify');
-      tokens.removeUnused(user.id, 'reset');
-      siteAdminLinksRepo(db).removeUnused(user.id);
-      sessionStore(db).destroyForUser(user.id);
-      note(req, auth.user.id, user, 'user.email_changed', { newEmail: email });
-      return /** @type {import('../db/repos/users.js').User} */ (users.getById(user.id));
+      note(req, auth.user.id, user, 'user.email_change_sent', { newEmail: email });
+      return issueToken(user.id, 'verify', email);
     });
-    const token = issueToken(changed.id, 'verify', changed.email);
     try {
       await mailer.send({
         to: user.email,
@@ -193,10 +198,10 @@ export function siteAccountsRouter({ db, mailer, urls, log }) {
       log.warn('Notice not sent', { err });
     }
     await send(
-      changed.email,
-      templates.verifyEmail({ name: changed.name, link: urls.platform(`/verify?token=${token}`) }),
+      email,
+      templates.verifyEmail({ name: user.name, link: urls.platform(`/verify?token=${token}`) }),
     );
-    res.json({ user: changed });
+    res.status(202).json({ pendingEmail: email });
   });
 
   // Delete for good (a privacy request). Not while it's the only Admin who can run a club.

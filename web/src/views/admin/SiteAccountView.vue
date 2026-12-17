@@ -76,7 +76,7 @@ function changeEmail() {
   const email = open.email.trim();
   act(
     () => changeAccountEmail(u.id, email),
-    `The address is now ${email.toLowerCase()}. It counts once they follow the link sent there; ${u.email} was told.`,
+    `A link was sent to ${email.toLowerCase()}. The address changes when they follow it and enter their password; ${u.email} was told.`,
   );
 }
 async function remove() {
@@ -102,6 +102,9 @@ async function remove() {
             <template v-if="user.emailVerifiedAt"> · confirmed {{ when(user.emailVerifiedAt) }}</template>
             <strong v-else-if="user.oldSite"> · from the old site, not back yet</strong>
             <strong v-else> · not confirmed</strong>
+            <template v-if="account.pendingEmail">
+              <br /><span class="muted">Moving to {{ account.pendingEmail }} once they confirm it.</span>
+            </template>
           </dd>
           <dt>State</dt>
           <dd>
@@ -166,8 +169,9 @@ async function remove() {
 
         <form v-if="open.form === 'email'" class="stack" @submit.prevent="changeEmail">
           <p class="muted">
-            For someone who lost their old address. They're signed out, links sent before stop
-            working, and the new address must be confirmed. {{ user.email }} is told.
+            For someone who lost their old address. A link goes to the new one, and the account
+            moves there only when they follow it and enter their password. {{ user.email }} is
+            told. If they've forgotten the password too, they can't be moved this way.
           </p>
           <FormField
             v-model="open.email"

@@ -67,6 +67,7 @@ const ACTION_LABELS = {
   'user.reset_sent': 'Password-reset link sent',
   'user.verification_sent': 'Verification email sent',
   'user.signed_out': 'Signed out everywhere',
+  'user.email_change_sent': 'New email address asked for',
   'user.email_changed': 'Email address changed',
   'user.deleted': 'Account deleted',
 };
