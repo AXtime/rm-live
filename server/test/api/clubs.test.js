@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { hashClubKey } from '../../src/clubs/keys.js';
 import { clubKeysRepo } from '../../src/db/repos/clubKeys.js';
 import { usersRepo } from '../../src/db/repos/users.js';
+import { VERSION } from '../../src/version.js';
 import { apiClient } from '../helpers/client.js';
 import { startTestServer, tokenFromMail } from '../helpers/server.js';
 
@@ -105,7 +106,7 @@ test('a registered club is live on its subdomain at once, with a key shown once'
       nationalBody: CLUB.nationalBody,
     },
     platformHome: 'http://live.axti.test/',
-    source: { url: 'https://github.com/AXtime/rm-live', version: '0.1.0' },
+    source: { url: 'https://github.com/AXtime/rm-live', version: VERSION },
     contact: null,
   });
 
