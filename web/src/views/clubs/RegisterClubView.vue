@@ -97,7 +97,9 @@ onMounted(async () => {
   try {
     const found = await fetchPairing(linkCode.value);
     const { prefill } = found;
-    if (found.status === 'waiting') pairing.value = found;
+    // Not when RM brought an old club's RM 2.3 key: the pairing page offers to claim that club,
+    // so connecting RM here by default could use the pairing up on the wrong club.
+    if (found.status === 'waiting' && !found.oldClub) pairing.value = found;
     if (!form.name && prefill.clubName) form.name = prefill.clubName;
     if (!form.shortName && prefill.shortName) form.shortName = prefill.shortName;
   } catch {
