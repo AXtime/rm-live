@@ -14,6 +14,7 @@ import SiteClubView from './SiteClubView.vue';
 import SiteDuplicatesView from './SiteDuplicatesView.vue';
 import SiteHistoryView from './SiteHistoryView.vue';
 import SiteOverviewView from './SiteOverviewView.vue';
+import SiteStorageView from './SiteStorageView.vue';
 import SiteUsersView from './SiteUsersView.vue';
 
 const props = defineProps({
@@ -74,6 +75,7 @@ const current = computed(() => TABS.find((t) => t.section === props.section) ?? 
     />
     <SiteUsersView v-else-if="current.section === 'accounts'" class="card" />
     <div v-else-if="current.section === 'storage'" class="panels">
+      <SiteStorageView class="card panel-wide" />
       <OldBackupsView class="card panel-wide" />
       <CapturesView class="card panel-wide" />
     </div>
