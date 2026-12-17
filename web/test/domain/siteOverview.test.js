@@ -94,6 +94,21 @@ test('nightly problems, no copy yet, mail not sent and a lone site admin are fla
   );
 });
 
+test('no site admin at all is urgent, not "only one"', () => {
+  const items = todoItems(
+    overview({
+      accounts: { total: 0, confirmed: 0, siteAdmins: 0, disabled: 0, oldSiteWaiting: 0 },
+    }),
+    NOW,
+  );
+  assert.deepEqual(items, [
+    {
+      text: 'No site admin can log in: make one on the server (npm run db -- site-admin)',
+      urgent: true,
+    },
+  ]);
+});
+
 test('no nightly copy is expected with files on disk', () => {
   const items = todoItems(overview({ server: { nightly: false, lastCopy: null } }), NOW);
   assert.deepEqual(items, []);

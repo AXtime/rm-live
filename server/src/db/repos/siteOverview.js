@@ -28,18 +28,17 @@ export function siteOverviewRepo(db) {
             `SELECT COUNT(*) AS n FROM photo_reports r JOIN clubs c ON c.id = r.club_id
              WHERE r.closed_at IS NULL AND c.status = 'active'`,
           ),
-          // An active club nobody can run: its Admins left or were removed by a merge.
+          // An active club nobody can run: its Admins left, were removed, or are disabled.
           clubsWithoutAdmin: db
             .prepare(
               `SELECT slug, name FROM clubs c WHERE status = 'active' AND NOT EXISTS (
-                 SELECT 1 FROM memberships m WHERE m.club_id = c.id AND m.role = 'admin')
+                 SELECT 1 FROM memberships m JOIN users u ON u.id = m.user_id
+                 WHERE m.club_id = c.id AND m.role = 'admin' AND u.disabled = 0)
                ORDER BY name`,
             )
             .all()
             .map((row) => ({ slug: String(row.slug), name: String(row.name) })),
-          unclaimedOldBackups: n(
-            'SELECT COUNT(*) AS n FROM old_backups WHERE claimed_club_id IS NULL',
-          ),
+          unclaimedOldBackups: n('SELECT COUNT(*) AS n FROM old_backups WHERE claimed_at IS NULL'),
         },
         clubs: {
           active: n(`SELECT COUNT(*) AS n FROM clubs WHERE status = 'active'`),

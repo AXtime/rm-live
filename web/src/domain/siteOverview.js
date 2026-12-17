@@ -30,7 +30,12 @@ export function todoItems(o, now) {
   /** @type {TodoItem[]} */
   const items = [];
   const { server, todo, accounts } = o;
-  if (accounts.siteAdmins < 2) {
+  if (accounts.siteAdmins === 0) {
+    items.push({
+      text: 'No site admin can log in: make one on the server (npm run db -- site-admin)',
+      urgent: true,
+    });
+  } else if (accounts.siteAdmins === 1) {
     items.push({
       text: 'Only one site admin: add another, so one can undo the other’s mistakes',
       to: '/admin/accounts',

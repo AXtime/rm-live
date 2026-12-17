@@ -354,6 +354,13 @@ test('the Overview shows what needs a site admin, the counts and the server (L23
   assert.equal(res.headers['cache-control'], 'no-store');
   const o = res.body;
   assert.deepEqual(o.todo.clubsWithoutAdmin, [{ slug: 'nwrdup', name: dup.club.name }]);
+  // A club whose only Admin is disabled has nobody to run it either.
+  db.prepare('UPDATE users SET disabled = 1 WHERE email = ?').run('alex@example.com');
+  const again = (await boss.get('/admin/overview')).body;
+  assert.deepEqual(again.todo.clubsWithoutAdmin.map((/** @type {any} */ c) => c.slug).sort(), [
+    'nwr',
+    'nwrdup',
+  ]);
   assert.equal(o.todo.approvals, 0);
   assert.deepEqual(o.clubs, { active: 2, pending: 0, unclaimed: 1, suspended: 0 });
   assert.equal(o.accounts.total, 3);
