@@ -27,6 +27,7 @@ import { siteRouter } from './api/site.js';
 import { siteAccountsRouter } from './api/siteAccounts.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
 import { siteClubsRouter } from './api/siteClubs.js';
+import { siteMailRouter } from './api/siteMail.js';
 import { siteStorageRouter } from './api/siteStorage.js';
 import { standingsRouter } from './api/standings.js';
 import { requireJsonWrites } from './api/validate.js';
@@ -111,6 +112,8 @@ const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
  * @param {import('./push/webPush.js').PushSender | null} [deps.pushSender] Sends notifications
  *   to followed drivers' browsers (A1); without it they are off.
  * @param {{ mailTransport: 'log' | 'memory' | 'ses', storageKind: 'disk' | 's3' }} [deps.serverInfo]
+ * @param {(() => Promise<import('./mail/sesAccount.js').SesAccount>) | null} [deps.sesAccount] Asks SES
+ *   about the sending account (L27), with `ses` mail.
  *   How the server is set up, for the site admin's Overview (L23).
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
@@ -128,6 +131,7 @@ export function createApp({
   clock = Date.now,
   getDbInfo = () => null,
   serverInfo = { mailTransport: 'log', storageKind: 'disk' },
+  sesAccount = null,
   findClub = () => null,
   webDist = DEFAULT_WEB_DIST,
   sourceUrl = DEFAULT_SOURCE_URL,
@@ -334,6 +338,7 @@ export function createApp({
     }
     api.use(siteAccountsRouter({ db, mailer, urls, log }));
     api.use(siteClubsRouter({ db, mailer, urls, directory: clubDirectory, hub, log }));
+    api.use(siteMailRouter({ db, transport: serverInfo.mailTransport, sesAccount, log }));
     api.use(
       siteStorageRouter({
         db,

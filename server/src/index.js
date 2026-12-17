@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+
 import { once } from 'node:events';
 import http from 'node:http';
 import path from 'node:path';
@@ -10,12 +11,15 @@ import { MigrationError, migrate } from './db/migrate.js';
 import { emailTokensRepo } from './db/repos/emailTokens.js';
 import { linksRepo } from './db/repos/links.js';
 import { loginHandoffsRepo } from './db/repos/loginHandoffs.js';
+import { mailSendsRepo } from './db/repos/mailSends.js';
 import { pushRepo } from './db/repos/push.js';
 import { siteAdminLinksRepo } from './db/repos/siteAdminLinks.js';
 import { usersRepo } from './db/repos/users.js';
 import { DB_FILE_NAME, openDatabase } from './db/sqlite.js';
 import { createLogger } from './log.js';
 import { createMailer } from './mail/mailer.js';
+import { withSendLog } from './mail/sendLog.js';
+import { getSesAccount } from './mail/sesAccount.js';
 import { everyDayAt, NO_SITE_ADMIN, runNightly } from './ops/nightly.js';
 import { loadVapidKeys } from './push/vapid.js';
 import { createWebPushSender } from './push/webPush.js';
@@ -46,6 +50,8 @@ import { VERSION } from './version.js';
  *   (tests pass the memory one).
  * @param {import('./push/webPush.js').PushSender} [options.pushSender] Replaces the web push
  *   sender (tests pass one that records what it would send).
+ * @param {() => Promise<import('./mail/sesAccount.js').SesAccount>} [options.sesAccount] Replaces
+ *   asking SES about the account (tests).
  * @returns {Promise<RunningServer>}
  */
 export async function startServer({
@@ -54,6 +60,7 @@ export async function startServer({
   stdout,
   mailer,
   pushSender,
+  sesAccount,
 } = {}) {
   const config = loadConfig({ env, cwd });
   const log = createLogger({
@@ -94,20 +101,25 @@ export async function startServer({
       linksRepo(openDb).purge(openDb.clock());
       pushRepo(openDb).purge();
       siteAdminLinksRepo(openDb).purge(openDb.clock());
+      mailSendsRepo(openDb).purge(openDb.clock());
     },
     60 * 60 * 1000,
   );
   purge.unref();
 
-  const appMailer =
+  // Every mail sent, by the app or the nightly job, is noted in the 90-day sends log (L27).
+  const appMailer = withSendLog(
     mailer ??
-    createMailer({
-      transport: config.mailTransport,
-      from: config.mailFrom,
-      sesRegion: config.sesRegion,
-      dataDir: config.dataDir,
-      log,
-    });
+      createMailer({
+        transport: config.mailTransport,
+        from: config.mailFrom,
+        sesRegion: config.sesRegion,
+        dataDir: config.dataDir,
+        log,
+      }),
+    openDb,
+    log,
+  );
   const storage = createStorage(config);
   const photos = createPhotoStorage(config);
   if (!photos) log.warn('Photos are off: set RMLIVE_PHOTOS_BUCKET and RMLIVE_PHOTOS_URL');
@@ -139,6 +151,8 @@ export async function startServer({
     mailer: appMailer,
     getDbInfo: () => ({ path: dbPath, schemaVersion }),
     serverInfo: { mailTransport: config.mailTransport, storageKind: config.storage },
+    sesAccount:
+      sesAccount ?? (config.mailTransport === 'ses' ? () => getSesAccount(config.sesRegion) : null),
     sourceUrl: config.sourceUrl,
     contactEmail: config.contactEmail,
     storage,

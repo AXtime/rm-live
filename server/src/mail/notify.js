@@ -5,7 +5,7 @@
  * Failures are logged.
  * @param {{ mailer: import('./mailer.js').Mailer, log: import('../log.js').Logger }} deps
  * @param {string[]} recipients
- * @param {{ subject: string, text: string }} mail
+ * @param {{ subject: string, text: string, kind?: string }} mail
  */
 export async function notify({ mailer, log }, recipients, mail) {
   for (const to of new Set(recipients)) {

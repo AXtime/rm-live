@@ -10,7 +10,7 @@ import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
 import { sessionStore } from '../auth/sessions.js';
 import { giveOldBackups } from '../backups/oldBackups.js';
 import { approvalsRepo } from '../db/repos/approvals.js';
-import { auditRepo } from '../db/repos/audit.js';
+import { AUDIT_GROUPS, auditRepo } from '../db/repos/audit.js';
 import { clubFiles, forgetClaimedOldBackups, mergeClubs } from '../db/repos/clubMerge.js';
 import { clubsRepo } from '../db/repos/clubs.js';
 import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
@@ -48,8 +48,20 @@ const UserChangeSchema = v.pipe(
   v.check((b) => b.disabled !== undefined || b.siteAdmin !== undefined, 'Nothing to change'),
 );
 
+const DaySchema = v.pipe(
+  v.string(),
+  v.regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date like 2027-04-11'),
+  v.transform((d) => Date.parse(`${d}T00:00:00Z`)),
+  v.check((ms) => Number.isFinite(ms), 'Use a real date'),
+);
 const AuditQuerySchema = v.object({
   before: v.optional(v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,15}$/), v.transform(Number))),
+  // Filters (L27). Dates are whole days in UTC; `to` is included.
+  club: v.optional(SlugSchema),
+  account: v.optional(v.pipe(v.string(), v.regex(/^[1-9][0-9]{0,15}$/), v.transform(Number))),
+  group: v.optional(v.picklist(/** @type {[string, ...string[]]} */ (Object.keys(AUDIT_GROUPS)))),
+  from: v.optional(DaySchema),
+  to: v.optional(DaySchema),
 });
 
 const AnnouncementSchema = v.object({
@@ -490,9 +502,20 @@ export function siteAdminRouter({
   // The whole history, every club's and the site's, newest first, 100 at a time.
   router.get('/admin/audit', requireSiteAdmin, (req, res) => {
     mustBePlatform(req);
-    const { before } = parseBody(AuditQuerySchema, req.query);
+    const q = parseBody(AuditQuerySchema, req.query);
+    // An unknown club matches nothing rather than everything.
+    const clubId = q.club === undefined ? undefined : (clubs.getBySlug(q.club)?.id ?? -1);
     res.setHeader('Cache-Control', 'no-store');
-    res.json({ entries: audit.listAll({ before }) });
+    res.json({
+      entries: audit.listAll({
+        before: q.before,
+        clubId,
+        userId: q.account,
+        group: /** @type {import('../db/repos/audit.js').AuditGroup | undefined} */ (q.group),
+        from: q.from,
+        to: q.to === undefined ? undefined : q.to + 24 * 60 * 60 * 1000,
+      }),
+    });
   });
 
   // News to every active club's Admins (AD-16, Q-12), each with their own unsubscribe link.

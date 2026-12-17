@@ -7,6 +7,7 @@ import path from 'node:path';
  * @property {string} to
  * @property {string} subject
  * @property {string} text Plain text body.
+ * @property {string} [kind] Which template made it, for the 90-day sends log (L27); never sent.
  */
 
 /**

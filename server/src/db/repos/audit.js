@@ -11,6 +11,21 @@
  * @property {number} createdAt
  */
 
+/**
+ * Groups of history actions for the site admin's filter (L27), by the start of the action.
+ * @type {Record<string, string[]>}
+ */
+export const AUDIT_GROUPS = {
+  clubs: ['club.', 'old_results.'],
+  people: ['person.', 'invitation.', 'rejoin.'],
+  accounts: ['user.'],
+  keys: ['key.', 'rm2key.', 'install.'],
+  data: ['event.', 'report.', 'photo.', 'backup.', 'storage.', 'capture.'],
+  mail: ['site.'],
+};
+
+/** @typedef {keyof typeof AUDIT_GROUPS} AuditGroup */
+
 /** What the history shows in place of an account that was deleted (L24). */
 export const DELETED = 'deleted account';
 
@@ -150,19 +165,47 @@ export function auditRepo(db) {
 
     /**
      * Every club's history and the site's own, newest first, with names (site admin, L9). The
-     * site admin sees the IP address too.
-     * @param {{ limit?: number, before?: number }} [options]
+     * site admin sees the IP address too. Filters (L27): one club, one account (what it did or
+     * what was done about it), a group of actions, and a date range.
+     * @param {{ limit?: number, before?: number, clubId?: number, userId?: number,
+     *   group?: AuditGroup, from?: number, to?: number }} [options] `from` and `to` in ms, `to`
+     *   not included.
      */
-    listAll({ limit = 100, before } = {}) {
+    listAll({ limit = 100, before, clubId, userId, group, from, to } = {}) {
+      const where = ['a.id < ?'];
+      /** @type {(string | number)[]} */
+      const params = [before ?? Number.MAX_SAFE_INTEGER];
+      if (clubId !== undefined) {
+        where.push('a.club_id = ?');
+        params.push(clubId);
+      }
+      if (userId !== undefined) {
+        where.push("(a.user_id = ? OR json_extract(a.detail, '$.userId') = ?)");
+        params.push(userId, userId);
+      }
+      if (group) {
+        const prefixes = AUDIT_GROUPS[group];
+        where.push(`(${prefixes.map(() => "a.action LIKE ? ESCAPE '\\'").join(' OR ')})`);
+        for (const p of prefixes) params.push(`${p.replaceAll('_', '\\_')}%`);
+      }
+      if (from !== undefined) {
+        where.push('a.created_at >= ?');
+        params.push(from);
+      }
+      if (to !== undefined) {
+        where.push('a.created_at < ?');
+        params.push(to);
+      }
+      params.push(limit);
       return db
         .prepare(
           `SELECT a.id, a.club_id, c.slug AS club_slug, a.user_id, u.name AS user_name, a.action,
              a.detail, a.ip, a.created_at
            FROM audit_log a LEFT JOIN users u ON u.id = a.user_id
              LEFT JOIN clubs c ON c.id = a.club_id
-           WHERE a.id < ? ORDER BY a.id DESC LIMIT ?`,
+           WHERE ${where.join(' AND ')} ORDER BY a.id DESC LIMIT ?`,
         )
-        .all(before ?? Number.MAX_SAFE_INTEGER, limit)
+        .all(...params)
         .map(toSiteEntry);
     },
   };

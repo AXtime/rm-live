@@ -1,0 +1,1 @@
+- **Site admin mail and history (L27):** a 90-day log of mail sent (kind and result only, migration 028), SES status on the Mail tab (`GET /api/v1/admin/mail`; needs `ses:GetAccount` on the sending user), and History filters by club, account, kind of change and dates (`GET /api/v1/admin/audit?club=&account=&group=&from=&to=`) with links to club and account pages.
