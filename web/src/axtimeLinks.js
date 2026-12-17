@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-// The other AXti.me sites, linked from the header and footer of every page, as the public
+// The other AXti.me sites, linked from the footer of every page, as the public
 // site (axti.me) links back to RM Live. Plain links: nothing is loaded from them.
 
 /** The AXti.me home page: what RM is, the mission, how to help. */

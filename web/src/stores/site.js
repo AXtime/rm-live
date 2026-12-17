@@ -19,6 +19,9 @@ export const useSiteStore = defineStore('site', {
     /** Where to write about one's data, if the site set one. */
     /** @type {string | null} */
     contact: null,
+    /** On a club's site, the platform's home page (live.axti.me), for the header's way back. */
+    /** @type {string | null} */
+    platformHome: null,
   }),
   actions: {
     async load() {
@@ -28,6 +31,7 @@ export const useSiteStore = defineStore('site', {
         this.contact = site.contact ?? null;
         if (site.kind === 'club') {
           this.club = site.club;
+          this.platformHome = site.platformHome ?? null;
           this.kind = 'club';
         } else {
           this.kind = 'platform';
