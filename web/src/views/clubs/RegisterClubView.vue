@@ -5,7 +5,7 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { checkSlug, registerClub, startHandoff } from '../../api/clubs.js';
-import { fetchPairing } from '../../api/link.js';
+import { approvePairing, fetchPairing } from '../../api/link.js';
 import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
@@ -33,6 +33,18 @@ const confirmDifferent = ref(false);
 const { busy, error, fields, run } = useForm();
 /** @type {import('vue').Ref<{ club: import('../../api/clubs.js').MyClub, key: string | null } | null>} */
 const done = ref(null);
+/**
+ * The waiting pairing RM opened this page with: registering connects RM to the new club in the
+ * same press (ticked by default), instead of a second page with its own Connect button.
+ * @type {import('vue').Ref<import('../../api/link.js').Pairing | null>}
+ */
+const pairing = ref(null);
+const connectRm = ref(true);
+/** RM was approved for the new club: `linked`, or `review` while the club waits for a check. */
+/** @type {import('vue').Ref<'linked' | 'review' | null>} */
+const connected = ref(null);
+const connectError = ref('');
+const connecting = ref(false);
 
 // The slug: suggested from the name until the person types their own, checked as they go.
 const slugTouched = ref(false);
@@ -84,7 +96,11 @@ watch(
 onMounted(async () => {
   if (!linkCode.value) return;
   try {
-    const { prefill } = await fetchPairing(linkCode.value);
+    const found = await fetchPairing(linkCode.value);
+    const { prefill } = found;
+    // Not when RM brought an old club's RM 2.3 key: the pairing page offers to claim that club,
+    // so connecting RM here by default could use the pairing up on the wrong club.
+    if (found.status === 'waiting' && !found.oldClub) pairing.value = found;
     if (!form.name && prefill.clubName) form.name = prefill.clubName;
     if (!form.shortName && prefill.shortName) form.shortName = prefill.shortName;
   } catch {
@@ -117,7 +133,22 @@ async function submit() {
       confirmDifferent: confirmDifferent.value,
     }),
   );
-  if (result) done.value = result;
+  if (!result) return;
+  if (pairing.value && connectRm.value) {
+    // Approve before showing the result page, so its Connect RM fallback never shows while the
+    // approval is still under way.
+    connecting.value = true;
+    try {
+      const approved = await approvePairing(linkCode.value, { club: result.club.slug });
+      connected.value = approved.status;
+    } catch (err) {
+      // The club is registered either way; the Connect RM page can still approve it.
+      connectError.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      connecting.value = false;
+    }
+  }
+  done.value = result;
 }
 
 const going = useForm();
@@ -131,12 +162,17 @@ async function goToClub() {
 
 <template>
   <section class="stack" :class="linkCode ? 'wizard' : 'readable'" data-testid="register-club">
-    <ConnectSteps v-if="linkCode" :current="done ? 4 : auth.user?.emailVerified ? 3 : 2" />
+    <ConnectSteps v-if="linkCode" :current="connected ? 5 : done ? 4 : auth.user?.emailVerified ? 3 : 2" />
     <template v-if="done">
       <PageHeader :title="done.club.name" :description="done.club.url" />
       <template v-if="done.club.status === 'active'">
         <p>Your club is live, and you are its Admin.</p>
-        <template v-if="linkCode">
+        <p v-if="connected" role="status" data-testid="register-connected">
+          <strong>RM is connecting to {{ done.club.name }} now.</strong> You can close this page and
+          go back to RM: it shows the club as connected in a few seconds.
+        </p>
+        <template v-else-if="linkCode">
+          <p v-if="connectError" class="alert" role="alert">{{ connectError }}</p>
           <p>Now connect RM to it: RM gets the club key by itself.</p>
           <p>
             <RouterLink class="btn btn-primary" :to="`/link/${linkCode}`">Connect RM</RouterLink>
@@ -144,7 +180,14 @@ async function goToClub() {
         </template>
         <KeyReveal v-else-if="done.key" :secret="done.key" />
         <p v-if="going.error.value" class="alert" role="alert">{{ going.error.value }}</p>
-        <button class="btn btn-primary" type="button" :disabled="going.busy.value" @click="goToClub">
+        <!-- While connecting RM this leads away from the flow, so it is the quieter button. -->
+        <button
+          class="btn"
+          :class="{ 'btn-primary': !linkCode || connected }"
+          type="button"
+          :disabled="going.busy.value"
+          @click="goToClub"
+        >
           Go to your club
         </button>
       </template>
@@ -153,10 +196,16 @@ async function goToClub() {
           Thanks. Your club looks close to one that is already on RM Live, so it is waiting for a
           quick check. We'll email you when it is live, usually within a day.
         </p>
-        <p v-if="linkCode">
-          You can still <RouterLink :to="`/link/${linkCode}`">approve RM for it</RouterLink> now;
-          RM connects by itself once the club is live.
+        <p v-if="connected" role="status" data-testid="register-connected">
+          RM is approved for it and connects by itself once the club is live.
         </p>
+        <template v-else-if="linkCode">
+          <p v-if="connectError" class="alert" role="alert">{{ connectError }}</p>
+          <p>
+            You can still <RouterLink :to="`/link/${linkCode}`">approve RM for it</RouterLink> now;
+            RM connects by itself once the club is live.
+          </p>
+        </template>
         <p><RouterLink to="/account">Back to your account</RouterLink></p>
       </template>
     </template>
@@ -233,9 +282,16 @@ async function goToClub() {
             This is a different club
           </label>
         </div>
+        <label v-if="pairing" class="check" data-testid="register-connect-rm">
+          <input v-model="connectRm" type="checkbox" />
+          <span>
+            Also connect <strong>{{ pairing.install.name }}</strong> to this club (RM shows the code
+            {{ pairing.code }})
+          </span>
+        </label>
         <div class="form-actions">
-          <button class="btn btn-primary" type="submit" :disabled="busy || (fields.confirmDifferent && !confirmDifferent)">
-            {{ busy ? 'Registering…' : 'Register club' }}
+          <button class="btn btn-primary" type="submit" :disabled="busy || connecting || (fields.confirmDifferent && !confirmDifferent)">
+            {{ busy || connecting ? 'Registering…' : 'Register club' }}
           </button>
         </div>
       </form>
