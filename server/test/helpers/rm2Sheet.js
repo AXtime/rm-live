@@ -25,7 +25,7 @@
 /** @param {string} run */
 function runHtml(run) {
   const best = run.startsWith('*');
-  const [time, ...flags] = run.replace('*', '').split(' ');
+  const [time, ...flags] = (best ? run.slice(1) : run).split(' ');
   const inner =
     time === 'DNF' || time === 'OFF'
       ? `<span class="pen">${time}</span>`

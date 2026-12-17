@@ -43,10 +43,17 @@ const group = computed(() => {
 });
 const selected = computed(() => drivers.value.get(Number(one(route.query.driver))) ?? null);
 
-/** @param {Record<string, string | undefined>} changes */
+/** The page's own address keys; anything else in the address is dropped. */
+const QUERY_KEYS = /** @type {const} */ (['view', 'class', 'driver']);
+
+/** @param {Partial<Record<(typeof QUERY_KEYS)[number], string | undefined>>} changes */
 function setQuery(changes) {
-  const query = { ...route.query, ...changes };
-  for (const [key, value] of Object.entries(query)) if (!value) delete query[key];
+  /** @type {Record<string, string>} */
+  const query = {};
+  for (const key of QUERY_KEYS) {
+    const value = key in changes ? changes[key] : String(one(route.query[key]));
+    if (value) query[key] = value;
+  }
   router.replace({ query });
 }
 
@@ -76,11 +83,12 @@ function open(driverId) {
 
 /** @param {number} driverId */
 function scrollTo(driverId) {
-  const query = { ...route.query, driver: undefined };
-  if (view.value === 'class') query.class = undefined;
+  /** @type {Parameters<typeof setQuery>[0]} */
+  const changes = { driver: undefined };
+  if (view.value === 'class') changes.class = undefined;
   // FUN drivers have no PAX place, so they're only in Overall and Class.
-  if (view.value === 'pax' && drivers.value.get(driverId)?.isFun) query.view = undefined;
-  setQuery(query);
+  if (view.value === 'pax' && drivers.value.get(driverId)?.isFun) changes.view = undefined;
+  setQuery(changes);
   requestAnimationFrame(() =>
     document.getElementById(`driver-${driverId}`)?.scrollIntoView({ block: 'center' }),
   );
