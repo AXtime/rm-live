@@ -3,6 +3,7 @@ import express from 'express';
 import { tenantClub } from '../auth/clubAccess.js';
 import { eventRowsRepo, eventsRepo } from '../db/repos/events.js';
 import { photosRepo } from '../db/repos/photos.js';
+import { driversNotBack, publicMultiDay } from '../results/multiDay.js';
 import { HttpError } from './errors.js';
 import { EventListQuerySchema, PathIdSchema } from './schemas/events.js';
 import { parseBody } from './validate.js';
@@ -14,8 +15,14 @@ import { parseBody } from './validate.js';
  * @param {import('../db/repos/events.js').PublicEvent} e
  * @param {import('../db/repos/events.js').EventGlance} [glance] Entries and top time, for the
  *   club home's list.
+ * @param {ReadonlyMap<string, string>} [paths] The club's visible events by live id, for the
+ *   days of a multi-day event (L22).
  */
-function eventSummary(e, glance = { entries: 0, topTime: null }) {
+function eventSummary(
+  e,
+  glance = { entries: 0, topTime: null, combinedTop: null },
+  paths = new Map(),
+) {
   return {
     pathId: e.pathId,
     name: e.name,
@@ -26,6 +33,8 @@ function eventSummary(e, glance = { entries: 0, topTime: null }) {
     updatedAt: e.updatedAt,
     entries: glance.entries,
     topTime: glance.topTime,
+    multiDay: publicMultiDay(e.multiDay, paths),
+    combinedTop: glance.combinedTop,
   };
 }
 
@@ -50,8 +59,49 @@ export function eventSnapshot(db, clubId, pathId) {
     else if (row.kind === 'run') runs.push({ id: row.rowId, ...row.data });
     else stats = row.data;
   }
-  const { id: _id, seq, ...fields } = event;
-  return { event: fields, seq, participants, runs, stats };
+  const { id: _id, seq, multiDay, ...fields } = event;
+  const days = multiDay
+    ? eventsRepo(db).visibleByLiveIds(
+        clubId,
+        multiDay.days.flatMap((d) => (d.liveId ? [d.liveId] : [])),
+      )
+    : new Map();
+  return {
+    event: { ...fields, multiDay: publicMultiDay(multiDay, days) },
+    seq,
+    participants,
+    runs,
+    stats,
+    notBack: multiDay ? notBackOf(db, multiDay, days, event.id, participants) : [],
+  };
+}
+
+/**
+ * L22: on day 2 or later, the earlier days' drivers who didn't come back, for the combined board.
+ * @param {import('../db/sqlite.js').Db} db
+ * @param {import('../db/repos/events.js').MultiDay} multiDay
+ * @param {Map<string, { id: number, pathId: string }>} days Visible days by live id.
+ * @param {number} eventId This day.
+ * @param {Record<string, unknown>[]} today This day's entries.
+ */
+function notBackOf(db, multiDay, days, eventId, today) {
+  const k = multiDay.dayNumber;
+  if (k < 2 || k > multiDay.days.length) return [];
+  const rows = eventRowsRepo(db);
+  /** @type {(import('../results/multiDay.js').DayEntry[] | null)[]} */
+  const entries = multiDay.days.slice(0, k).map((d, i) => {
+    if (i === k - 1) return /** @type {any[]} */ (today);
+    const day = d.liveId ? days.get(d.liveId) : undefined;
+    if (!day || day.id === eventId) return null;
+    return rows
+      .list(day.id)
+      .filter((r) => r.kind === 'participant')
+      .map((r) => ({ id: r.rowId, ...r.data }));
+  });
+  return driversNotBack(entries).map((e) => {
+    const day = multiDay.days[e.dayNumber - 1];
+    return { ...e, pathId: (day.liveId && days.get(day.liveId)?.pathId) || null };
+  });
 }
 
 /**
@@ -68,9 +118,11 @@ export function eventsRouter({ db, photoUrl = null }) {
     const club = tenantClub(req);
     const { limit } = parseBody(EventListQuerySchema, req.query);
     res.set('Cache-Control', 'no-cache');
-    const events = eventsRepo(db).listVisible(club.id, Number(limit));
+    const repo = eventsRepo(db);
+    const events = repo.listVisible(club.id, Number(limit));
     const glances = eventRowsRepo(db).glances(events.map((e) => e.id));
-    res.json({ events: events.map((e) => eventSummary(e, glances.get(e.id))) });
+    const paths = events.some((e) => e.multiDay) ? repo.visiblePathsByLiveId(club.id) : new Map();
+    res.json({ events: events.map((e) => eventSummary(e, glances.get(e.id), paths)) });
   });
 
   // An event's photos (L19): what RM sent and the club didn't hide, with both files here. Only

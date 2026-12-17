@@ -57,12 +57,25 @@ function toEvent(row) {
  * @property {number} sessions
  * @property {number} currentSession
  * @property {{ id: number, name: string, color: string, label: string }[]} runGroups
+ * @property {MultiDay | null} multiDay The multi-day event this is a day of (L22), as RM sent it.
  * @property {number} seq
  * @property {number} updatedAt
  */
 
+/**
+ * A multi-day event as RM sends it with each day (sync-protocol "Multi-day events"): `days` in
+ * order, `liveId` null for a day RM hasn't published.
+ * @typedef {object} MultiDay
+ * @property {string} name
+ * @property {number} dayNumber
+ * @property {'combined' | 'each_day'} pointsFrom
+ * @property {'unranked' | 'after'} missingDay
+ * @property {{ liveId: string | null, date: string, name: string }[]} days
+ */
+
 const PUBLIC_COLUMNS = `id, path_id, name, date, season_name, event_number, location_name,
-  cone_penalty_ms, max_runs_per_driver, sessions, current_session, run_groups, seq, updated_at`;
+  cone_penalty_ms, max_runs_per_driver, sessions, current_session, run_groups, multi_day, seq,
+  updated_at`;
 
 /** @param {Record<string, any>} row @returns {PublicEvent} */
 function toPublicEvent(row) {
@@ -79,6 +92,7 @@ function toPublicEvent(row) {
     sessions: Number(row.sessions),
     currentSession: Number(row.current_session),
     runGroups: JSON.parse(String(row.run_groups)),
+    multiDay: row.multi_day == null ? null : JSON.parse(String(row.multi_day)),
     seq: Number(row.seq),
     updatedAt: Number(row.updated_at),
   };
@@ -103,6 +117,7 @@ export const VISIBLE = `removed_at IS NULL AND hidden = 0 AND (imported = 0 OR c
  * @property {number} sessions
  * @property {number} currentSession
  * @property {{ id: number, name: string, color: string, label: string }[]} runGroups
+ * @property {MultiDay | null} [multiDay] Left out by RM 2.3 sends: not a day.
  */
 
 /** @param {import('../sqlite.js').Db} db */
@@ -121,6 +136,16 @@ export function eventsRepo(db) {
       return Number(
         db.prepare('SELECT event_mark FROM events WHERE id = ?').get(id)?.event_mark ?? 0,
       );
+    },
+
+    /**
+     * The multi-day event as stored (JSON), or null (L22).
+     * @param {number} id
+     * @returns {string | null}
+     */
+    multiDayJson(id) {
+      const value = db.prepare('SELECT multi_day FROM events WHERE id = ?').get(id)?.multi_day;
+      return value == null ? null : String(value);
     },
 
     /** @param {number} id @returns {number | null} */
@@ -173,7 +198,8 @@ export function eventsRepo(db) {
       db.prepare(
         `UPDATE events SET name = ?, date = ?, season_name = ?, event_number = ?,
            location_name = ?, cone_penalty_ms = ?, max_runs_per_driver = ?, sessions = ?,
-           current_session = ?, run_groups = ?, event_mark = ?, updated_at = ? WHERE id = ?`,
+           current_session = ?, run_groups = ?, multi_day = ?, event_mark = ?, updated_at = ?
+         WHERE id = ?`,
       ).run(
         f.name,
         f.date,
@@ -185,6 +211,7 @@ export function eventsRepo(db) {
         f.sessions,
         f.currentSession,
         JSON.stringify(f.runGroups),
+        f.multiDay ? JSON.stringify(f.multiDay) : null,
         mark,
         db.clock(),
         id,
@@ -253,6 +280,26 @@ export function eventsRepo(db) {
         .prepare(`SELECT live_id, path_id FROM events WHERE club_id = ? AND ${VISIBLE}`)
         .all(clubId);
       return new Map(rows.map((r) => [String(r.live_id).toLowerCase(), String(r.path_id)]));
+    },
+
+    /**
+     * The club's visible events among some live ids (L22: the days of a multi-day event), by
+     * live id. Days RM hasn't published, or the club hid, are left out.
+     * @param {number} clubId
+     * @param {readonly string[]} liveIds
+     * @returns {Map<string, { id: number, pathId: string }>}
+     */
+    visibleByLiveIds(clubId, liveIds) {
+      if (!liveIds.length) return new Map();
+      const rows = db
+        .prepare(
+          `SELECT id, live_id, path_id FROM events WHERE club_id = ? AND ${VISIBLE}
+             AND live_id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(clubId, JSON.stringify(liveIds.map((id) => id.toLowerCase())));
+      return new Map(
+        rows.map((r) => [String(r.live_id), { id: Number(r.id), pathId: String(r.path_id) }]),
+      );
     },
 
     /**
@@ -391,7 +438,29 @@ export function eventsRepo(db) {
  * @property {number} entries
  * @property {{ firstName: string, lastName: string, carNumber: string, className: string,
  *   ms: number } | null} topTime
+ * @property {{ firstName: string, lastName: string, carNumber: string, className: string,
+ *   ms: number } | null} combinedTop On day 2 or later of a multi-day event (L22): who leads the
+ *   combined results, and their combined time.
  */
+
+/**
+ * The combined leader's glance from their stored entry, or null.
+ * @param {unknown} json
+ * @returns {EventGlance['combinedTop']}
+ */
+function combinedTop(json) {
+  if (json == null) return null;
+  const d = JSON.parse(String(json));
+  const ms = Number(d.combinedMs);
+  if (!(ms > 0)) return null;
+  return {
+    firstName: String(d.firstName ?? ''),
+    lastName: String(d.lastName ?? ''),
+    carNumber: String(d.carNumber ?? ''),
+    className: String(d.className ?? ''),
+    ms,
+  };
+}
 
 /** @param {import('../sqlite.js').Db} db */
 export function eventRowsRepo(db) {
@@ -451,7 +520,11 @@ export function eventRowsRepo(db) {
              json_extract(t.data, '$.firstName') AS first_name,
              json_extract(t.data, '$.lastName') AS last_name,
              json_extract(t.data, '$.carNumber') AS car_number,
-             json_extract(t.data, '$.className') AS class_name
+             json_extract(t.data, '$.className') AS class_name,
+             (SELECT c.data FROM event_rows c WHERE c.event_id = ids.value
+                AND c.kind = 'participant' AND c.data IS NOT NULL
+                AND json_extract(c.data, '$.rankCombinedOverall') = 1
+              ORDER BY c.row_id LIMIT 1) AS combined_leader
            FROM json_each(?) ids
            LEFT JOIN event_rows s ON s.event_id = ids.value AND s.kind = 'stats'
              AND s.row_id = 0 AND s.data IS NOT NULL
@@ -473,6 +546,7 @@ export function eventRowsRepo(db) {
                   ms,
                 }
               : null,
+          combinedTop: combinedTop(r.combined_leader),
         });
       }
       return out;

@@ -13,6 +13,10 @@ import { get, post } from './client.js';
  * @property {number} entries How many drivers.
  * @property {{ firstName: string, lastName: string, carNumber: string, className: string,
  *   ms: number } | null} topTime Top time of the day, once RM has one.
+ * @property {import('../domain/combined.js').MultiDay | null} multiDay The multi-day event this
+ *   is a day of (L22), else null.
+ * @property {{ firstName: string, lastName: string, carNumber: string, className: string,
+ *   ms: number } | null} combinedTop Day 2 or later: who leads the combined results.
  */
 
 /**
@@ -26,7 +30,7 @@ export const listEvents = (limit = 50) => get(`/events?limit=${limit}`);
  * One event, whole (docs/public-api.md).
  * @param {string} pathId
  * @param {{ signal?: AbortSignal }} [options]
- * @returns {Promise<{ event: Record<string, any>, seq: number, participants: any[], runs: any[], stats: any }>}
+ * @returns {Promise<{ event: Record<string, any>, seq: number, participants: any[], runs: any[], stats: any, notBack?: any[] }>}
  */
 export const getEvent = (pathId, options) => get(`/events/${encodeURIComponent(pathId)}`, options);
 

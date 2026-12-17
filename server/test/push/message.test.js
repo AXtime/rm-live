@@ -87,3 +87,13 @@ test('the notification names the car, the run, the result and the class place', 
     'Run 3: 48.512 +1 = 50.512',
   );
 });
+
+test('on day 2 or later of a multi-day event, the combined class place comes too (L22)', () => {
+  const participant = { carNumber: '42', className: 'STR', rankClass: 3, rankCombinedClass: 2 };
+  const run = { driverRunNumber: 1, rawMs: 48512 };
+  const message = (/** @type {Record<string, unknown>} */ p) =>
+    runMessage({ participant: p, run, tag: 't', update: false, url: 'u' }).body;
+  assert.equal(message(participant), 'Run 1: 48.512 · 3rd in STR, 2nd combined');
+  assert.equal(message({ ...participant, rankClass: 0 }), 'Run 1: 48.512 · 2nd combined');
+  assert.equal(message({ ...participant, rankCombinedClass: 0 }), 'Run 1: 48.512 · 3rd in STR');
+});

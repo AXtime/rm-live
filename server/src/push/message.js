@@ -67,7 +67,13 @@ export function runMessage({ participant, run, tag, update, url }) {
   const result = resultText(run);
   const lead = update ? `Update: run ${number} now ${result}` : `Run ${number}: ${result}`;
   const place = Number(participant.rankClass) || 0;
-  const where = place && className ? ` · ${ordinal(place)} in ${className}` : '';
+  // Day 2 or later of a multi-day event (L22): the place that decides the weekend comes too.
+  const combined = Number(participant.rankCombinedClass) || 0;
+  const places = [
+    place && className ? `${ordinal(place)} in ${className}` : '',
+    combined && className ? `${ordinal(combined)} combined` : '',
+  ].filter(Boolean);
+  const where = places.length ? ` · ${places.join(', ')}` : '';
   return {
     title,
     body: `${lead}${run.penalty === 'rerun' ? '' : where}`,

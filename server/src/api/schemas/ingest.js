@@ -10,6 +10,9 @@ export const PROTOCOL = 1;
 /** Most changes in one request: a whole event of a big club, with room to spare. */
 export const MAX_CHANGES = 20_000;
 
+/** Most days of one multi-day event (RM has no limit; a week is far beyond what clubs run). */
+const MAX_DAYS = 14;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const int = v.pipe(
@@ -40,6 +43,31 @@ export const EventDataSchema = v.object({
     ),
     [],
   ),
+  // L22: the multi-day event this day belongs to (sync-protocol "Multi-day events").
+  multiDay: v.optional(
+    v.nullable(
+      v.object({
+        name: v.optional(text(200), ''),
+        dayNumber: v.pipe(int, v.minValue(1), v.maxValue(MAX_DAYS)),
+        pointsFrom: v.optional(v.picklist(['combined', 'each_day']), 'combined'),
+        missingDay: v.optional(v.picklist(['unranked', 'after']), 'unranked'),
+        days: v.pipe(
+          v.array(
+            v.object({
+              liveId: v.nullable(
+                v.pipe(v.string(), v.regex(UUID, 'must be a UUID'), v.toLowerCase()),
+              ),
+              date: v.optional(v.pipe(v.string(), v.regex(/^(\d{4}-\d{2}-\d{2})?$/)), ''),
+              name: v.optional(text(200), ''),
+            }),
+          ),
+          v.minLength(1),
+          v.maxLength(MAX_DAYS),
+        ),
+      }),
+    ),
+    null,
+  ),
 });
 
 const RESULT_FIELDS = /** @type {const} */ ([
@@ -63,6 +91,23 @@ const RESULT_FIELDS = /** @type {const} */ ([
   'classPointsE3',
 ]);
 
+/** A day-2-or-later entry's combined results (sync-protocol "Multi-day events"). */
+export const COMBINED_FIELDS = /** @type {const} */ ([
+  'combinedMs',
+  'combinedPaxMs',
+  'combinedDays',
+  'rankCombinedOverall',
+  'diffCombinedOverallMs',
+  'diffPrevCombinedOverallMs',
+  'rankCombinedPax',
+  'diffCombinedPaxMs',
+  'diffPrevCombinedPaxMs',
+  'rankCombinedClass',
+  'diffCombinedClassMs',
+  'diffPrevCombinedClassMs',
+  'combinedFlags',
+]);
+
 export const ParticipantDataSchema = v.object({
   firstName: text(100),
   lastName: text(100),
@@ -79,6 +124,12 @@ export const ParticipantDataSchema = v.object({
   isRookie: v.optional(bool, false),
   runGroupId: v.optional(nullableInt, null),
   ...Object.fromEntries(RESULT_FIELDS.map((f) => [f, v.optional(int, 0)])),
+  // L22: on day 2 and later of a multi-day event only, so they have no default: an entry of
+  // any other event stores none of them.
+  ...Object.fromEntries(COMBINED_FIELDS.map((f) => [f, v.optional(int)])),
+  dayBestMs: v.optional(v.pipe(v.array(int), v.maxLength(MAX_DAYS))),
+  dayBestPaxMs: v.optional(v.pipe(v.array(int), v.maxLength(MAX_DAYS))),
+  previousDayId: v.optional(nullableInt),
 });
 
 export const RunDataSchema = v.object({
