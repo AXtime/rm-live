@@ -81,7 +81,9 @@ function statTile(key, label) {
 const tiles = computed(() => {
   const list = [statTile('ttod', 'Top time'), statTile('pax', 'Top PAX')];
   // Day 2 or later of a multi-day event (L22): who leads when the days are added up.
-  const lead = props.summary.combinedTop;
+  // From the live entries when they're in, so it moves as the day goes on.
+  const leader = props.participants.find((p) => p.rankCombinedOverall === 1 && p.combinedMs > 0);
+  const lead = leader ? { ...leader, ms: leader.combinedMs } : props.summary.combinedTop;
   if (lead) {
     list.unshift({
       key: 'combined',

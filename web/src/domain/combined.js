@@ -36,6 +36,7 @@ import { classGroupOf, groupUsesPax } from './results.js';
  *   missing a day.
  * @property {number[]} [dayBestMs]
  * @property {number[]} [dayBestPaxMs]
+ * @property {number | null} [previousDayId] RM's id of the same driver's entry the day before.
  */
 
 /**
@@ -73,9 +74,13 @@ export const MISSING_DAY = 2;
  * @returns {CombinedStanding[]}
  */
 export function combinedStandings(today, notBack, dayNumber, view, group = '') {
+  // The page loads `notBack` once; a driver of the day before who registers later today arrives
+  // as an update, linked back by `previousDayId`, and is no longer missing.
+  const back = new Set(today.map((p) => p.previousDayId).filter((id) => id != null));
+  const gone = notBack.filter((p) => !(p.dayNumber === dayNumber - 1 && back.has(p.id)));
   const everyone = [
     ...today.map((p) => ({ p, lastDay: dayNumber, pathId: null })),
-    ...notBack.map((p) => ({ p, lastDay: p.dayNumber, pathId: p.pathId })),
+    ...gone.map((p) => ({ p, lastDay: p.dayNumber, pathId: p.pathId })),
   ];
   let members = everyone;
   let usePax = view === 'pax';

@@ -199,6 +199,17 @@ test('a day not on live has no address, and its drivers can’t be told apart, s
   assert.equal(list[0].multiDay.days[0].pathId, null);
 });
 
+test('early on day 2, before any entry, every day-1 driver is still on the combined board', async (t) => {
+  const { club, client } = await setup(t);
+  await sendWeekend(client);
+  await client.full(SUN, 9, [], dayEvent(2));
+  const sun = (await club.get('/events/2027-04-12-sunday')).body;
+  assert.deepEqual(
+    sun.notBack.map((/** @type {any} */ p) => p.firstName),
+    ['Ann', 'Bob', 'Cat'],
+  );
+});
+
 test('an RM that doesn’t send previousDayId yet adds nobody, rather than everybody twice', async (t) => {
   const { club, client } = await setup(t);
   await sendWeekend(client);

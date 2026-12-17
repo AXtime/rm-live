@@ -56,7 +56,9 @@ export function publicMultiDay(multiDay, visible) {
 
 /**
  * The drivers of days 1 to k-1 who didn't come back by day k (sync-protocol: an entry of day d
- * that no entry of day d + 1 points to with `previousDayId`). A day whose next day isn't on live,
+ * that no entry of day d + 1 points to with `previousDayId`), as RM's own combined board does: a
+ * driver who skips a day and comes back is listed once per stretch, since RM links an entry only
+ * to the day before. A day whose next day isn't on live,
  * or was sent by an RM that doesn't send `previousDayId` yet, can't be told apart, so its drivers
  * are left out rather than listed twice.
  * @param {(DayEntry[] | null)[]} days Every day's entries up to and including day k, day 1 first;
@@ -70,7 +72,8 @@ export function driversNotBack(days) {
   for (let d = k - 1; d >= 1; d--) {
     const rows = days[d - 1];
     const next = days[d];
-    if (!rows || !next?.some((e) => 'previousDayId' in e)) continue;
+    // A next day with no entries yet (early on its morning): nobody has come back so far.
+    if (!rows || !next || (next.length > 0 && !next.some((e) => 'previousDayId' in e))) continue;
     const continued = new Set(next.map((e) => e.previousDayId).filter((id) => id != null));
     for (const e of rows) {
       if (continued.has(e.id)) continue;

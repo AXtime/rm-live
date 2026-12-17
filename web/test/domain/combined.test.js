@@ -87,6 +87,15 @@ test('the combined board: RM’s places, then the unplaced by days driven and pa
   assert.equal(rows[0].key, 'd2-11');
 });
 
+test('a driver of the day before who registers later today is no longer listed as gone', () => {
+  const catBack = entry({ id: 15, firstName: 'Cat', className: 'STR', previousDayId: 3 });
+  const rows = combinedStandings([ann, catBack], [cat], 2, 'overall');
+  assert.deepEqual(
+    rows.map((r) => r.key),
+    ['d2-11', 'd2-15'],
+  );
+});
+
 test('PAX uses the PAX places and day bests, and leaves FUN drivers out', () => {
   const fun = entry({ id: 14, isFun: true, rankCombinedOverall: 3 });
   const rows = combinedStandings([ann, bob, fun], [], 2, 'pax');
