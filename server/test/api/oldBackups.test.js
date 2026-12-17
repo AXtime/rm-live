@@ -213,6 +213,20 @@ test('a club can claim again with its old key after making a new RM 2.3 key', as
   assert.equal(clubKeysRepo(db).current(nwr.id, 'rm2-legacy')?.prefix, OLD_KEY.slice(0, 6));
 });
 
+test('a key a site admin stopped stays stopped when the club claims with it (L25)', async (t) => {
+  const { url, db, alex, nwr, importMore } = await setup(t);
+  const admin = await onClub(url, alex, 'nwr');
+  assert.equal((await admin.post('/club/backups/claim', { key: OLD_KEY })).status, 200);
+  // The key leaked: a site admin stops it. A later backup made with it arrives unclaimed.
+  assert.equal(clubKeysRepo(db).revoke(nwr.id, 'rm2-legacy'), true);
+  const summary = await importMore('axtime-backup_Late_2020-02-02-02-02-02.zip', OLD_KEY);
+  assert.equal(summary.attached, 0);
+  const again = await admin.post('/club/backups/claim', { key: OLD_KEY });
+  assert.equal(again.status, 200);
+  assert.deepEqual(again.body, { added: 1, keySet: false });
+  assert.equal(clubKeysRepo(db).current(nwr.id, 'rm2-legacy'), null);
+});
+
 test('claiming needs an Admin, a key that looks like one, and a key that matches', async (t) => {
   const server = await setup(t);
   const { url, db, alex, nwr } = server;

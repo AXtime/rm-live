@@ -35,9 +35,13 @@ watch(
   async () => {
     preview.value = null;
     if (pending.action !== 'merge' || !pending.into) return;
+    const from = pending.slug;
     const want = pending.into;
-    const result = await fetchMergePreview(pending.slug, want).catch(() => null);
-    if (pending.into === want) preview.value = result;
+    const result = await fetchMergePreview(from, want).catch(() => null);
+    // A slower answer for an earlier pair must not land on the merge set up now.
+    if (pending.action === 'merge' && pending.slug === from && pending.into === want) {
+      preview.value = result;
+    }
   },
 );
 /** @param {number} bytes */
