@@ -4,7 +4,7 @@
 import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { redeemHandoff } from '../../api/clubs.js';
-import { handoffLanding } from '../../domain/myClubsMenu.js';
+import { safeNext } from '../../router.js';
 import { useAuthStore } from '../../stores/auth.js';
 
 const router = useRouter();
@@ -15,7 +15,7 @@ const message = ref('');
 onMounted(async () => {
   const token = window.location.hash.slice(1);
   // The header's club menu sends people to the club's home; the account page, to its admin page.
-  const landing = handoffLanding(route.query.next);
+  const landing = safeNext(route.query.next, '/admin');
   // Take the token out of the address bar and history before anything else.
   history.replaceState(history.state, '', window.location.pathname);
   try {

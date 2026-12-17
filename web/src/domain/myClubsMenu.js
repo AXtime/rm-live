@@ -93,15 +93,3 @@ export function myClubsMenu({ clubs, rejoins = [], currentSlug, claimHref }) {
   }
   return entries.sort((a, b) => a.name.localeCompare(b.name));
 }
-
-/**
- * Where a carried-over login lands on a club's site: a path on that site from the handoff link's
- * `next`, or the club's admin page. Never another site (`//host`, `/\host`) or a non-path.
- * @param {unknown} next
- * @returns {string}
- */
-export function handoffLanding(next) {
-  if (typeof next !== 'string' || !next.startsWith('/')) return '/admin';
-  if (next.startsWith('//') || next.startsWith('/\\')) return '/admin';
-  return next;
-}

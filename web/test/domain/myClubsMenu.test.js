@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { handoffLanding, myClubsMenu } from '../../src/domain/myClubsMenu.js';
+import { myClubsMenu } from '../../src/domain/myClubsMenu.js';
 
 /**
  * @param {Partial<import('../../src/api/clubs.js').MyClub>} over
@@ -116,15 +116,4 @@ test('rejoin requests already sent show as waiting, sorted in with the clubs', (
 
 test('no clubs, no entries', () => {
   assert.deepEqual(myClubsMenu({ clubs: [], currentSlug: null, claimHref: CLAIM }), []);
-});
-
-test('handoffLanding keeps paths on the club’s site and refuses anything else', () => {
-  assert.equal(handoffLanding('/'), '/');
-  assert.equal(handoffLanding('/events/12'), '/events/12');
-  assert.equal(handoffLanding(undefined), '/admin');
-  assert.equal(handoffLanding(['/']), '/admin');
-  assert.equal(handoffLanding('https://evil.example/'), '/admin');
-  assert.equal(handoffLanding('//evil.example/'), '/admin');
-  assert.equal(handoffLanding('/\\evil.example/'), '/admin');
-  assert.equal(handoffLanding(''), '/admin');
 });
