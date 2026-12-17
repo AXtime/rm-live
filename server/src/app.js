@@ -26,6 +26,7 @@ import { rm2Router } from './api/rm2.js';
 import { siteRouter } from './api/site.js';
 import { siteAccountsRouter } from './api/siteAccounts.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
+import { siteClubsRouter } from './api/siteClubs.js';
 import { standingsRouter } from './api/standings.js';
 import { requireJsonWrites } from './api/validate.js';
 import { loadSession, requireSameOrigin } from './auth/middleware.js';
@@ -183,6 +184,16 @@ export function createApp({
     club: (slug, path) => `${publicScheme}://${slug}.${baseDomain}${port}${path}`,
     clubHost: (slug) => `${slug}.${baseDomain}`,
   };
+  // A club's old address (L25) sends pages and reads to its new one, path and query kept, so
+  // shared links and bookmarks keep working. Writes still get the 404 below.
+  app.use((req, res, next) => {
+    if (req.tenant?.kind !== 'unknown-club' || (req.method !== 'GET' && req.method !== 'HEAD')) {
+      return next();
+    }
+    const to = directory?.movedTo(req.tenant.slug);
+    if (!to) return next();
+    res.redirect(301, urls.club(to, req.originalUrl));
+  });
   const api = express.Router();
   const ingestLimit = createRateLimiter({ limit: 600, windowMs: 60 * 1000, clock });
   const backups =
@@ -320,6 +331,7 @@ export function createApp({
       );
     }
     api.use(siteAccountsRouter({ db, mailer, urls, log }));
+    api.use(siteClubsRouter({ db, mailer, urls, directory: clubDirectory, hub, log }));
     api.use(
       siteAdminRouter({
         db,

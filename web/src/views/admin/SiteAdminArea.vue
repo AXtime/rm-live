@@ -10,6 +10,7 @@ import OldBackupsView from './OldBackupsView.vue';
 import SiteAccountView from './SiteAccountView.vue';
 import SiteAnnouncementView from './SiteAnnouncementView.vue';
 import SiteClubsView from './SiteClubsView.vue';
+import SiteClubView from './SiteClubView.vue';
 import SiteHistoryView from './SiteHistoryView.vue';
 import SiteOverviewView from './SiteOverviewView.vue';
 import SiteUsersView from './SiteUsersView.vue';
@@ -23,6 +24,8 @@ const props = defineProps({
   },
   /** One account's page under Accounts (L24). */
   accountId: { type: Number, default: null },
+  /** One club's page under Clubs (L25). */
+  clubSlug: { type: String, default: null },
 });
 
 const TABS = [
@@ -53,6 +56,11 @@ const current = computed(() => TABS.find((t) => t.section === props.section) ?? 
     </nav>
 
     <SiteOverviewView v-if="current.section === 'overview'" />
+    <SiteClubView
+      v-else-if="current.section === 'clubs' && props.clubSlug"
+      :key="props.clubSlug"
+      :slug="props.clubSlug"
+    />
     <div v-else-if="current.section === 'clubs'" class="panels">
       <ApprovalsView class="panel-wide" />
       <SiteClubsView class="card panel-wide" />

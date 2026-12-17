@@ -32,6 +32,8 @@ export const fetchSiteOverview = () => get('/admin/overview');
  * @property {string} name
  * @property {string} shortName
  * @property {'pending' | 'active' | 'suspended'} status
+ * @property {boolean} unclaimed Brought from the old site and not claimed yet.
+ * @property {boolean} oldResultsShown
  * @property {string | null} rmVersion The RM version that last sent to the club.
  * @property {number | null} rmSeenAt
  * @property {number} people
@@ -45,6 +47,41 @@ export const fetchSiteOverview = () => get('/admin/overview');
 
 /** @returns {Promise<{ clubs: SiteClub[] }>} */
 export const fetchSiteClubs = () => get('/admin/clubs');
+
+/**
+ * One club's page (L25).
+ * @typedef {object} SiteClubDetail
+ * @property {SiteClub & { website: string | null, nationalBody: string | null, timeZone: string }} club
+ * @property {string | null} rmVersion
+ * @property {number | null} rmSeenAt
+ * @property {string[]} oldSlugs Addresses it had before; they redirect to the new one.
+ * @property {number} events
+ * @property {number} importedEvents
+ * @property {{ name: string, date: string } | null} lastEvent
+ * @property {number} reports
+ * @property {number} backups
+ * @property {number} backupBytes
+ * @property {number} photoBytes
+ * @property {number} photoBackupBytes
+ * @property {string | null} createdByName
+ * @property {boolean} oldSite
+ * @property {{ userId: number, name: string, email: string, role: string, createdAt: number }[]} people
+ * @property {{ id: number, kind: string, prefix: string, createdAt: number, lastUsedAt: number | null }[]} keys
+ * @property {{ id: number, name: string, rmVersion: string, connectedAt: number, lastSeenAt: number | null }[]} computers
+ * @property {{ id: number, userName: string | null, action: string, detail: Record<string, unknown>, createdAt: number }[]} history
+ * @property {string} adminUrl
+ */
+
+/** @param {string} slug @returns {Promise<SiteClubDetail>} */
+export const fetchSiteClub = (slug) => get(`/admin/clubs/${encodeURIComponent(slug)}`);
+
+/** @param {string} slug @param {string} next @returns {Promise<{ club: SiteClub }>} */
+export const changeClubAddress = (slug, next) =>
+  put(`/admin/clubs/${encodeURIComponent(slug)}/address`, { slug: next });
+
+/** @param {string} slug @param {boolean} shown */
+export const setClubOldResults = (slug, shown) =>
+  patch(`/admin/clubs/${encodeURIComponent(slug)}/old-results`, { shown });
 
 /** @param {string} slug @param {'active' | 'suspended'} status */
 export const setClubStatus = (slug, status) =>

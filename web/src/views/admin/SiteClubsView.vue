@@ -1,10 +1,12 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- Every club (L9): status, the RM version that last sent to it, counts; suspend, reactivate,
-     merge a duplicate into another club, and delete a suspended one. -->
+     merge a duplicate into another club, and delete a suspended one. Tabs by state and a page
+     per club (L25). -->
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { deleteClub, fetchSiteClubs, mergeClub, setClubStatus } from '../../api/siteAdmin.js';
 import { useForm } from '../../composables/useForm.js';
+import { CLUB_FILTERS, clubState, countClubs, filterClubs } from '../../domain/siteClubs.js';
 
 /** @type {import('vue').Ref<import('../../api/siteAdmin.js').SiteClub[]>} */
 const clubs = ref([]);
@@ -14,12 +16,10 @@ const note = ref('');
 /** The club being merged or deleted, and what was typed to confirm it. */
 const pending = reactive({ slug: '', action: /** @type {'' | 'merge' | 'delete'} */ (''), into: '', confirm: '' });
 
-const shown = computed(() => {
-  const f = filter.value.trim().toLowerCase();
-  return f
-    ? clubs.value.filter((c) => `${c.name} ${c.shortName} ${c.slug}`.toLowerCase().includes(f))
-    : clubs.value;
-});
+/** @type {import('vue').Ref<import('../../domain/siteClubs.js').ClubFilter>} */
+const kind = ref('active');
+const shown = computed(() => filterClubs(clubs.value, kind.value, filter.value));
+const counts = computed(() => countClubs(clubs.value));
 
 async function load() {
   const result = await page.run(fetchSiteClubs);
@@ -68,16 +68,31 @@ async function finish() {
     <h2 id="site-clubs-h">Clubs</h2>
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
     <p v-if="note" class="muted" role="status">{{ note }}</p>
+    <div class="filters">
+      <button
+        v-for="f in CLUB_FILTERS"
+        :key="f.id"
+        class="btn"
+        :class="{ 'btn-primary': kind === f.id }"
+        type="button"
+        :aria-pressed="kind === f.id"
+        @click="kind = f.id"
+      >
+        {{ f.label }} ({{ counts[f.id] }})
+      </button>
+    </div>
     <div class="field">
       <label for="club-filter">Find a club</label>
       <input id="club-filter" v-model="filter" type="search" autocomplete="off" />
     </div>
+    <p v-if="clubs.length && !shown.length" class="muted">No club here.</p>
     <ul class="rows">
       <li v-for="c in shown" :key="c.slug" class="stack">
         <div class="row">
           <span>
-            <strong>{{ c.name }}</strong> <span class="muted">({{ c.slug }})</span>
-            <template v-if="c.status !== 'active'"> · <strong>{{ c.status }}</strong></template>
+            <RouterLink :to="`/admin/clubs/${c.slug}`"><strong>{{ c.name }}</strong></RouterLink>
+            <span class="muted">({{ c.slug }})</span>
+            <template v-if="c.status !== 'active'"> · <strong>{{ clubState(c) }}</strong></template>
             <br />
             <span class="muted">
               RM {{ c.rmVersion ?? '—' }}, last sent {{ when(c.rmSeenAt) }} · {{ c.people }} people ·
@@ -90,7 +105,7 @@ async function finish() {
               {{ c.status === 'suspended' ? 'Reactivate' : 'Suspend' }}
             </button>
             <button class="btn" type="button" :disabled="page.busy.value" @click="start(c.slug, 'merge')">Merge…</button>
-            <button v-if="c.status === 'suspended'" class="btn" type="button" :disabled="page.busy.value" @click="start(c.slug, 'delete')">Delete…</button>
+            <button v-if="c.status === 'suspended' || c.unclaimed" class="btn" type="button" :disabled="page.busy.value" @click="start(c.slug, 'delete')">Delete…</button>
           </span>
         </div>
         <form v-if="pending.slug === c.slug && pending.action" class="card stack" @submit.prevent="finish">
@@ -131,6 +146,11 @@ async function finish() {
 </template>
 
 <style scoped>
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
 .field {
   display: grid;
   gap: var(--space-1);

@@ -405,7 +405,9 @@ export function siteAdminRouter({
     }
     const gone = db.transaction(() => {
       const club = clubBySlug(slug);
-      if (club.status !== 'suspended') {
+      // An unclaimed club from the old site (L25) has never been used here: no need to suspend
+      // it first.
+      if (club.status !== 'suspended' && !club.unclaimed) {
         throw new HttpError('conflict', 'Suspend the club before deleting it');
       }
       fileRemovalsRepo(db).add(clubFiles(db, club.id));

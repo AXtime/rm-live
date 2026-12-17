@@ -193,6 +193,89 @@ export function clubsRepo(db) {
       );
     },
 
+    /**
+     * Give a club a new address (L25). The old one goes to the club's slug history: it keeps
+     * redirecting to the new one and no other club can take it. Moving back to an address the
+     * club had before takes it out of the history.
+     * @param {number} id @param {string} slug The new address, already checked as free.
+     */
+    changeSlug(id, slug) {
+      const club = this.getById(id);
+      if (!club || club.slug === slug) return;
+      const now = db.clock();
+      db.prepare('DELETE FROM club_slug_history WHERE slug = ? AND club_id = ?').run(slug, id);
+      db.prepare('INSERT INTO club_slug_history (slug, club_id, released_at) VALUES (?, ?, ?)').run(
+        club.slug,
+        id,
+        now,
+      );
+      db.prepare('UPDATE clubs SET slug = ?, updated_at = ? WHERE id = ?').run(slug, now, id);
+    },
+
+    /**
+     * Whether the club itself used this address before (it may move back to it).
+     * @param {number} id @param {string} slug
+     */
+    hadSlug(id, slug) {
+      return (
+        db
+          .prepare('SELECT 1 FROM club_slug_history WHERE slug = ? AND club_id = ?')
+          .get(slug, id) !== undefined
+      );
+    },
+
+    /**
+     * Old addresses of active clubs and where they point now, for redirects (L25).
+     * @returns {{ from: string, to: string }[]}
+     */
+    activeRedirects() {
+      return db
+        .prepare(
+          `SELECT h.slug AS old_slug, c.slug FROM club_slug_history h JOIN clubs c ON c.id = h.club_id
+           WHERE c.status = 'active'`,
+        )
+        .all()
+        .map((row) => ({ from: String(row.old_slug), to: String(row.slug) }));
+    },
+
+    /**
+     * What the site admin's club page shows besides the club itself (L25).
+     * @param {number} id
+     */
+    siteAdminDetail(id) {
+      /** @param {string} sql */
+      const n = (sql) => Number(/** @type {any} */ (db.prepare(sql).get(id)).n);
+      const last = db
+        .prepare(
+          `SELECT name, date FROM events WHERE club_id = ? AND removed_at IS NULL
+           ORDER BY date DESC, id DESC LIMIT 1`,
+        )
+        .get(id);
+      const row = /** @type {any} */ (
+        db.prepare('SELECT rm_version, rm_seen_at FROM clubs WHERE id = ?').get(id)
+      );
+      return {
+        rmVersion: row?.rm_version == null ? null : String(row.rm_version),
+        rmSeenAt: row?.rm_seen_at == null ? null : Number(row.rm_seen_at),
+        oldSlugs: db
+          .prepare('SELECT slug FROM club_slug_history WHERE club_id = ? ORDER BY released_at DESC')
+          .all(id)
+          .map((r) => String(r.slug)),
+        events: n('SELECT COUNT(*) AS n FROM events WHERE club_id = ? AND removed_at IS NULL'),
+        importedEvents: n(
+          'SELECT COUNT(*) AS n FROM events WHERE club_id = ? AND imported = 1 AND removed_at IS NULL',
+        ),
+        lastEvent: last ? { name: String(last.name), date: String(last.date) } : null,
+        reports: n('SELECT COUNT(*) AS n FROM reports WHERE club_id = ?'),
+        backups: n('SELECT COUNT(*) AS n FROM backups WHERE club_id = ?'),
+        backupBytes: n('SELECT COALESCE(SUM(size), 0) AS n FROM backups WHERE club_id = ?'),
+        photoBytes: n('SELECT COALESCE(SUM(bytes), 0) AS n FROM photo_blobs WHERE club_id = ?'),
+        photoBackupBytes: n(
+          'SELECT COALESCE(SUM(bytes), 0) AS n FROM photo_backups WHERE club_id = ?',
+        ),
+      };
+    },
+
     /** @param {number} id */
     remove(id) {
       db.prepare('DELETE FROM clubs WHERE id = ?').run(id);

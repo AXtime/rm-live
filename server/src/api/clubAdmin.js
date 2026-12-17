@@ -2,6 +2,7 @@
 import express from 'express';
 import * as v from 'valibot';
 import { requireClubRole } from '../auth/clubAccess.js';
+import { changeClubAddress } from '../clubs/address.js';
 import { recordClubChange } from '../clubs/changes.js';
 import { matchClub, nameKey, shortNameKey, websiteHost } from '../clubs/match.js';
 import { auditRepo } from '../db/repos/audit.js';
@@ -9,7 +10,7 @@ import { clubsRepo } from '../db/repos/clubs.js';
 import { eventsRepo } from '../db/repos/events.js';
 import { reportsRepo } from '../db/repos/reports.js';
 import { HttpError } from './errors.js';
-import { RegisterClubSchema } from './schemas/clubs.js';
+import { RegisterClubSchema, SlugSchema } from './schemas/clubs.js';
 import { parseBody } from './validate.js';
 
 // The club admin page (L8, CA-04, SY-11, NR-03): the club's details, its events (hide, ask RM
@@ -23,6 +24,8 @@ const DetailsSchema = v.object({
   nationalBody: RegisterClubSchema.entries.nationalBody,
   timeZone: RegisterClubSchema.entries.timeZone,
 });
+
+const AddressSchema = v.object({ slug: SlugSchema });
 
 const PathIdSchema = v.pipe(
   v.string(),
@@ -140,6 +143,18 @@ export function clubAdminRouter({ db, storage, hub, mailer, urls, directory, log
       });
     }
     res.json({ club: details(after) });
+  });
+
+  // A new web address (L25, Chris 2026-12-15: a club's Admins may move it). The old one keeps
+  // redirecting; the page then opens on the new address, where the Admin signs in again.
+  router.put('/club/address', async (req, res) => {
+    const { club, auth } = requireClubRole(db, req, 'admin');
+    const { slug } = parseBody(AddressSchema, req.body);
+    const after = await changeClubAddress(
+      { db, mailer, urls, log, directory },
+      { clubId: club.id, slug, actor: auth.user, ip: req.ip ?? null },
+    );
+    res.json({ club: details(after), url: urls.club(after.slug, '/admin') });
   });
 
   // --- Events ---

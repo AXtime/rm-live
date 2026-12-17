@@ -305,35 +305,46 @@ export function oldSiteRouter({
   router.patch('/club/old-results', (req, res) => {
     const { club, auth } = requireClubRole(db, req, 'admin');
     const { shown } = parseBody(ShowSchema, req.body);
-    const events = eventsRepo(db);
-    const gone = db.transaction(() => {
-      const before = clubs.getById(club.id)?.oldResultsShown ?? false;
-      old.setOldResultsShown(club.id, shown);
-      audit.add({
-        clubId: club.id,
-        userId: auth.user.id,
-        action: shown ? 'old_results.shown' : 'old_results.hidden',
-        ip: req.ip,
-      });
-      // Hidden again: anyone watching one of those events is told it is gone, as when one event
-      // is hidden, which also takes them out of its room.
-      if (shown || !before) return [];
-      return old.importedEvents(club.id).map((e) => ({ ...e, seq: events.bumpSeq(e.id) }));
-    });
-    for (const e of gone) {
-      hub.publish(e.id, {
-        pathId: e.pathId,
-        seq: e.seq,
-        full: false,
-        removed: true,
-        event: null,
-        rows: [],
-      });
-    }
+    setOldResultsShown({ db, hub }, { clubId: club.id, shown, actorId: auth.user.id, ip: req.ip });
     res.json({ ...old.countOld(club.id), shown });
   });
 
   return router;
+}
+
+/**
+ * Show or hide what a club brought from the old site (L11), for its Admins or a site admin
+ * (L25). Hidden again: anyone watching one of those events is told it is gone, as when one event
+ * is hidden, which also takes them out of its room.
+ * @param {{ db: import('../db/sqlite.js').Db, hub: import('../realtime/hub.js').Hub }} deps
+ * @param {{ clubId: number, shown: boolean, actorId: number, ip: string | null | undefined }} change
+ */
+export function setOldResultsShown({ db, hub }, { clubId, shown, actorId, ip }) {
+  const clubs = clubsRepo(db);
+  const old = oldSiteRepo(db);
+  const events = eventsRepo(db);
+  const gone = db.transaction(() => {
+    const before = clubs.getById(clubId)?.oldResultsShown ?? false;
+    old.setOldResultsShown(clubId, shown);
+    auditRepo(db).add({
+      clubId,
+      userId: actorId,
+      action: shown ? 'old_results.shown' : 'old_results.hidden',
+      ip: ip ?? null,
+    });
+    if (shown || !before) return [];
+    return old.importedEvents(clubId).map((e) => ({ ...e, seq: events.bumpSeq(e.id) }));
+  });
+  for (const e of gone) {
+    hub.publish(e.id, {
+      pathId: e.pathId,
+      seq: e.seq,
+      full: false,
+      removed: true,
+      event: null,
+      rows: [],
+    });
+  }
 }
 
 /**
