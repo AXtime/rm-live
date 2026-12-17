@@ -20,10 +20,17 @@ const HEADINGS = Object.fromEntries(TYPES.map((t) => [t, t[0].toUpperCase() + t.
 
 /**
  * Files in changelog.d that aren't entries: the README, and anything an OS or editor leaves
- * there (`.DS_Store`, `Thumbs.db`, `entry.added.md~`, swap files).
+ * there (`.DS_Store`, `Thumbs.db`, `entry.added.md~`, swap files). Any other name is checked, so
+ * an entry saved as `72-photos.added` (no `.md`) fails the check instead of being skipped.
  * @param {string} name
  */
-const ignored = (name) => name === 'README.md' || name.startsWith('.') || !name.endsWith('.md');
+const ignored = (name) =>
+  name === 'README.md' ||
+  name.startsWith('.') ||
+  name.endsWith('~') ||
+  name.endsWith('.swp') ||
+  name === 'Thumbs.db' ||
+  name === 'desktop.ini';
 
 /**
  * @typedef {{ file: string, type: string, text: string, time: number }} Entry

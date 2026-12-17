@@ -86,10 +86,12 @@ test('problems: bad names and empty files, but the README is fine', () => {
       { name: 'ok.added.md', raw: '- Fine.' },
       { name: 'oops.md', raw: '- No type.' },
       { name: 'blank.fixed.md', raw: '  \n' },
+      { name: 'no-ext.fixed', raw: '- Forgot .md.' },
     ]),
     [
       'changelog.d/oops.md: name it <short-name>.<type>.md, with <type> one of added, changed, deprecated, removed, fixed, security.',
       'changelog.d/blank.fixed.md: the file is empty.',
+      'changelog.d/no-ext.fixed: name it <short-name>.<type>.md, with <type> one of added, changed, deprecated, removed, fixed, security.',
     ],
   );
 });
