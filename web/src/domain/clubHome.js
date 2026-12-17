@@ -122,6 +122,18 @@ export function monogram(club) {
 }
 
 /**
+ * The club's website as a link. Clubs may type it without `https://` (the sign-up form allows
+ * `example.org`), so that gets `https://`; anything else that isn't a web address is no link.
+ * @param {string | null | undefined} website
+ */
+export function websiteUrl(website) {
+  const url = (website ?? '').trim();
+  if (/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(url)) return url;
+  if (/^[^\s/:]+\.[^\s/:]+(\/\S*)?$/.test(url)) return `https://${url}`;
+  return '';
+}
+
+/**
  * How long ago, for "updated 12 s ago": seconds, minutes, hours, else nothing (the date shows).
  * @param {number} then Milliseconds.
  * @param {number} now Milliseconds.

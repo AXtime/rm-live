@@ -3,7 +3,7 @@
 <script setup>
 import { ExternalLink, Share } from '@lucide/vue';
 import { computed, ref } from 'vue';
-import { monogram } from '../../domain/clubHome.js';
+import { monogram, websiteUrl } from '../../domain/clubHome.js';
 
 const props = defineProps({
   /** @type {import('vue').PropType<{ name: string, shortName?: string, website?: string | null, nationalBody?: string | null }>} */
@@ -15,11 +15,7 @@ const props = defineProps({
 });
 
 const mark = computed(() => monogram(props.club));
-// Only a web address is a link: the club typed it, so nothing else is trusted as one.
-const website = computed(() => {
-  const url = props.club.website ?? '';
-  return /^https?:\/\//i.test(url) ? url : '';
-});
+const website = computed(() => websiteUrl(props.club.website));
 const shared = ref('');
 
 async function share() {

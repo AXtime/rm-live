@@ -36,10 +36,11 @@ const rows = computed(() =>
 );
 const title = computed(() => props.name || `${props.year} season`);
 /** @param {{ dir: string, by: number }} m */
-const moveText = (m) => (m.dir === 'up' ? `▲ ${m.by}` : m.dir === 'down' ? `▼ ${m.by}` : '');
+const moveText = (m) =>
+  m.dir === 'up' ? `▲ ${m.by}` : m.dir === 'down' ? `▼ ${m.by}` : m.dir === 'new' ? 'new' : '';
 /** @param {{ dir: string, by: number }} m */
 const moveLabel = (m) =>
-  m.dir === 'up' ? `up ${m.by}` : m.dir === 'down' ? `down ${m.by}` : m.dir === 'new' ? 'new' : 'no change';
+  m.dir === 'up' ? `up ${m.by}` : m.dir === 'down' ? `down ${m.by}` : m.dir === 'new' ? 'new this event' : 'no change';
 </script>
 
 <template>
@@ -140,6 +141,9 @@ h2 {
 }
 .peek-move.up {
   color: var(--color-ok);
+}
+.peek-move.new {
+  color: var(--color-text-muted);
 }
 .peek-move.down {
   color: var(--color-danger);

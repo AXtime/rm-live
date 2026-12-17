@@ -11,15 +11,17 @@ const props = defineProps({
 });
 
 const seasons = computed(() => archiveSeasons(props.reports));
+// The home loads the newest 200 sheets (the API's most): past that, the counts are of those.
+const capped = computed(() => props.reports.length >= 200);
 </script>
 
 <template>
   <section class="archive card" aria-labelledby="archive-h" data-testid="results-archive">
     <div class="archive-head">
       <h2 id="archive-h">Results archive</h2>
-      <RouterLink to="/results">All {{ reports.length }} {{ reports.length === 1 ? 'sheet' : 'sheets' }}</RouterLink>
+      <RouterLink to="/results">{{ capped ? 'All sheets' : `All ${reports.length} ${reports.length === 1 ? 'sheet' : 'sheets'}` }}</RouterLink>
     </div>
-    <p class="muted">Results sheets the club posted from RM 2.</p>
+    <p class="muted">Results sheets the club posted from RM 2<template v-if="capped">; the newest 200 are counted here</template>.</p>
     <ul class="archive-seasons">
       <li v-for="s in seasons" :key="s.season">
         <strong>{{ s.season }}</strong> <span class="muted">{{ s.count }} {{ s.count === 1 ? 'event' : 'events' }}</span>

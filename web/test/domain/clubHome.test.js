@@ -11,6 +11,7 @@ import {
   seasonOf,
   seasonsOf,
   standingsPeek,
+  websiteUrl,
 } from '../../src/domain/clubHome.js';
 
 /** @param {Partial<import('../../src/api/events.js').EventSummary>} e */
@@ -156,4 +157,13 @@ test('places, monograms and how long ago', () => {
   assert.equal(agoText(0, 3 * 3600_000), '3 h ago');
   assert.equal(agoText(0, 2 * 86400_000), '');
   assert.equal(agoText(5000, 0), '0 s ago');
+});
+
+test('a club website typed without https:// still links; anything else does not', () => {
+  assert.equal(websiteUrl('https://nwr.example.org/solo'), 'https://nwr.example.org/solo');
+  assert.equal(websiteUrl('nwr.example.org'), 'https://nwr.example.org');
+  assert.equal(websiteUrl(' example.org/ax '), 'https://example.org/ax');
+  assert.equal(websiteUrl('javascript:alert(1)'), '');
+  assert.equal(websiteUrl('not a site'), '');
+  assert.equal(websiteUrl(null), '');
 });
