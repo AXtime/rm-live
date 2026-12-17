@@ -5,6 +5,7 @@ import express from 'express';
 import * as v from 'valibot';
 import { tenantClub } from '../auth/clubAccess.js';
 import { reportsRepo } from '../db/repos/reports.js';
+import { parseSheet } from '../reports/sheet.js';
 import { HttpError } from './errors.js';
 import { EventListQuerySchema } from './schemas/events.js';
 import { parseBody } from './validate.js';
@@ -24,6 +25,9 @@ export const REPORT_CSP = [
 ].join('; ');
 
 const gunzipAsync = promisify(gunzip);
+
+/** Parsed sheets kept in memory, by storage key (a new post gets a new key). */
+const SHEET_CACHE_SIZE = 50;
 
 const ReportIdSchema = v.pipe(v.string(), v.regex(/^[A-Za-z0-9_-]{6,20}$/, 'not a report id'));
 
@@ -62,6 +66,28 @@ export function reportsRouter({ db, storage }) {
     if (!report) throw new HttpError('not_found', 'No such results report');
     res.set('Cache-Control', 'no-cache');
     res.json({ report: reportSummary(report) });
+  });
+
+  // The sheet read back into rows (PB-08), for the page to show like live results. `sheet` is
+  // null when the HTML isn't a sheet the reader knows; the page then shows it as posted.
+  /** @type {Map<string, import('../reports/sheet.js').Sheet | null>} */
+  const sheets = new Map();
+  router.get('/reports/:id/sheet', async (req, res) => {
+    const club = tenantClub(req);
+    const report = reportsRepo(db).getPublic(club.id, parseBody(ReportIdSchema, req.params.id));
+    let sheet = report ? sheets.get(report.storageKey) : undefined;
+    if (report && sheet === undefined) {
+      const stored = storage ? await storage.get(report.storageKey) : null;
+      if (!stored) throw new HttpError('not_found', 'No such results report');
+      sheet = parseSheet((await gunzipAsync(stored)).toString('utf8'));
+      sheets.set(report.storageKey, sheet);
+      // Oldest out first: a Map keeps insertion order.
+      if (sheets.size > SHEET_CACHE_SIZE)
+        sheets.delete(/** @type {string} */ (sheets.keys().next().value));
+    }
+    if (!report || sheet === undefined) throw new HttpError('not_found', 'No such results report');
+    res.set('Cache-Control', 'no-cache');
+    res.json({ sheet });
   });
 
   router.get('/reports/:id/html', async (req, res) => {

@@ -8,6 +8,7 @@ import { clubsRepo } from '../../src/db/repos/clubs.js';
 import { reportsRepo } from '../../src/db/repos/reports.js';
 import { apiClient } from '../helpers/client.js';
 import { addClub, EVENT, rm } from '../helpers/rm.js';
+import { rm2Sheet, SAMPLE_ENTRIES } from '../helpers/rm2Sheet.js';
 import { startTestServer } from '../helpers/server.js';
 
 // Posted reports on a club's address (PB-07, PB-08) and the platform's lists (PB-01, PB-02).
@@ -66,6 +67,33 @@ test('a club’s reports are listed and shown sandboxed, on its own address only
   assert.equal((await nwr.get('/reports/oregReport1/html')).status, 404);
   assert.equal((await nwr.get('/reports/..%2Fx/html')).status, 400);
   assert.equal((await apiClient(url).get('/reports')).status, 404);
+});
+
+test('a posted RM 2.3 sheet is read back into rows, and null when it can’t be', async (t) => {
+  const { url, a, b, addReport } = await setup(t);
+  await addReport(a.club.id, 'nwrSheet1', rm2Sheet({ entries: SAMPLE_ENTRIES }));
+  await addReport(a.club.id, 'nwrOther1', '<h1>Hand-made results</h1>');
+  await addReport(b.club.id, 'oregSheet1', rm2Sheet({ entries: SAMPLE_ENTRIES }));
+  const nwr = apiClient(url, { host: 'nwr.axti.test' });
+
+  const res = await nwr.get('/reports/nwrSheet1/sheet');
+  assert.equal(res.status, 200);
+  assert.deepEqual(
+    res.body.sheet.participants.map((/** @type {any} */ p) => [p.firstName, p.rankOverall]),
+    [
+      ['Ada Lovelace', 1],
+      ['Grace Hopper', 2],
+      ['Tom & Jerry #2', 3],
+    ],
+  );
+  assert.equal(res.body.sheet.runs.length, 8);
+  const again = await nwr.get('/reports/nwrSheet1/sheet');
+  assert.deepEqual(again.body, res.body, 'the same from memory');
+
+  assert.deepEqual((await nwr.get('/reports/nwrOther1/sheet')).body, { sheet: null });
+  assert.equal((await nwr.get('/reports/oregSheet1/sheet')).status, 404, 'another club’s');
+  assert.equal((await nwr.get('/reports/nope12345/sheet')).status, 404);
+  assert.equal((await nwr.get('/reports/..%2Fx/sheet')).status, 400);
 });
 
 test('the platform lists today’s events, recent reports and active clubs', async (t) => {

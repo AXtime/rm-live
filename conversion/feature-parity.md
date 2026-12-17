@@ -78,7 +78,7 @@ Source paths are relative to the legacy app at `legacy/rmlive/`. Secrets found i
 | PB-05 | Today's Events page | `GET /today`, `today.jade` | Stub | Static "coming soon"; queries events but doesn't render them. |
 | PB-06 | Club events: all streamed events for a club, newest first, View results + Delete (confirm modal) | `GET /club/:id`, `club.jade`, `club.js` | Partial | `:id` is the club's Mongo `_id`. Delete button shown to everyone; API refuses anonymous. |
 | PB-07 | Recent Results list (last 20 posted reports) | `GET /results`, `postedresults.jade` | Works | |
-| PB-08 | View a posted results report (raw HTML from RM) | `GET /results/:id` | Works | `:id` is a shortid. Served as-is: SEC-07. |
+| PB-08 | View a posted results report (raw HTML from RM) | `GET /results/:id` | Works | `:id` is a shortid. Served as-is: SEC-07. RM 2.3 sheets are also read back into rows and shown like live results (L34), with the original a click away. |
 | PB-09 | `/home` alias of the home page | `GET /home` | Broken | Renders without data; template throws. |
 | PB-10 | Older results page (Raw/Class/PAX, driver run chart, "Just finished" toast), fed by the pre-OLR protocol | `GET /result/:id`, `results.jade`, `results.js` | Dead | Listens for `action` socket events; its data calls hit routes that don't exist as GET. |
 | PB-11 | Driver page, All runs page | `GET /driver/:id`, `GET /runs/:id` | Stub | |
