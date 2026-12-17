@@ -39,11 +39,11 @@ jobs:
             echo "code=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Docs only: every changed file is Markdown, under docs/, conversion/ or changelog.d/,
-          # or LICENSE. Anything else (code, tests, deploy files, workflows, package files) runs
+          # Docs only: every changed file is Markdown, an image in docs/, under conversion/ or
+          # changelog.d/, or LICENSE. Anything else (code, tests, deploy files, workflows, package files) runs
           # the full set.
-          other=$(git diff --name-only HEAD^1 HEAD \
-            | grep -vE '^(docs/|conversion/|changelog\.d/)|\.md$|^LICENSE$' || true)
+          other=$(git diff --name-only --no-renames HEAD^1 HEAD \
+            | grep -vE '^(conversion/|changelog\.d/)|\.md$|^docs/.*\.(png|jpe?g|svg|webp)$|^LICENSE$' || true)
           if [ -n "$other" ]; then
             echo "Code changes:"; echo "$other" | head -20
             echo "code=true" >> "$GITHUB_OUTPUT"
