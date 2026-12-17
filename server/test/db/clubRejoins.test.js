@@ -49,6 +49,7 @@ test('a club claimed before the upgrade keeps only its claimer and later people'
   const [oldA, oldB, claimer, later] = ['a@x.test', 'b@x.test', 'c@x.test', 'd@x.test'].map(user);
   const claimed = club('claimed', 0);
   const waiting = club('waiting', 1);
+  const left = club('left', 0);
   // The import made two Admins of each club at 100.
   for (const c of [claimed, waiting]) {
     member(c, oldA, 100);
@@ -61,6 +62,11 @@ test('a club claimed before the upgrade keeps only its claimer and later people'
     `INSERT INTO audit_log (club_id, user_id, action, created_at) VALUES (?, ?, 'club.claimed', 200)`,
   ).run(claimed, claimer);
   member(claimed, later, 300);
+  // In `left`, the claimer has since left: its old Admins run it and stay.
+  member(left, oldA, 100);
+  db.prepare(
+    `INSERT INTO audit_log (club_id, user_id, action, created_at) VALUES (?, ?, 'club.claimed', 200)`,
+  ).run(left, claimer);
 
   now = 5000;
   migrate(db);
@@ -72,14 +78,18 @@ test('a club claimed before the upgrade keeps only its claimer and later people'
   assert.deepEqual(people(claimed), [claimer, later]);
   assert.deepEqual(
     db
-      .prepare('SELECT club_id, user_id, role, asked_at FROM club_rejoins ORDER BY user_id')
+      .prepare(
+        'SELECT club_id, user_id, role, asked_at, answered_at FROM club_rejoins ORDER BY user_id',
+      )
       .all()
       .map((r) => ({ ...r })),
     [
-      { club_id: claimed, user_id: oldA, role: 'admin', asked_at: null },
-      { club_id: claimed, user_id: oldB, role: 'admin', asked_at: null },
+      { club_id: claimed, user_id: oldA, role: 'admin', asked_at: null, answered_at: null },
+      { club_id: claimed, user_id: oldB, role: 'admin', asked_at: null, answered_at: null },
     ],
   );
   // A club still waiting to be claimed keeps its old Admins: they are the ones who may claim it.
   assert.deepEqual(people(waiting), [oldA, oldB]);
+  // A club whose claimer has gone keeps its Admins, so it isn't left with none.
+  assert.deepEqual(people(left), [oldA]);
 });

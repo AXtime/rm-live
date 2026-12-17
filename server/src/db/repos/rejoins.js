@@ -55,7 +55,10 @@ export function rejoinsRepo(db) {
       ).run(clubId, userId, role, db.clock());
     },
 
-    /** @param {number} clubId @param {number} userId @returns {boolean} */
+    /**
+     * Whether the person waits, or waited, to rejoin the club (answered or not).
+     * @param {number} clubId @param {number} userId @returns {boolean}
+     */
     has(clubId, userId) {
       return (
         db
@@ -73,7 +76,8 @@ export function rejoinsRepo(db) {
         .prepare(
           `SELECT c.id, c.slug, c.name, r.role, r.asked_at FROM club_rejoins r
            JOIN clubs c ON c.id = r.club_id
-           WHERE r.user_id = ? AND c.status = 'active' AND c.unclaimed = 0
+           WHERE r.user_id = ? AND r.answered_at IS NULL AND c.status = 'active'
+             AND c.unclaimed = 0
              AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.club_id = r.club_id
                AND m.user_id = r.user_id)
            ORDER BY c.name`,
@@ -90,11 +94,9 @@ export function rejoinsRepo(db) {
 
     /** @param {number} clubId @param {number} userId */
     markAsked(clubId, userId) {
-      db.prepare('UPDATE club_rejoins SET asked_at = ? WHERE club_id = ? AND user_id = ?').run(
-        db.clock(),
-        clubId,
-        userId,
-      );
+      db.prepare(
+        'UPDATE club_rejoins SET asked_at = ? WHERE club_id = ? AND user_id = ? AND answered_at IS NULL',
+      ).run(db.clock(), clubId, userId);
     },
 
     /**
@@ -106,7 +108,8 @@ export function rejoinsRepo(db) {
         .prepare(
           `SELECT u.id, u.name, u.email, r.role, r.asked_at FROM club_rejoins r
            JOIN users u ON u.id = r.user_id
-           WHERE r.club_id = ? AND r.asked_at IS NOT NULL AND u.disabled = 0
+           WHERE r.club_id = ? AND r.asked_at IS NOT NULL AND r.answered_at IS NULL
+             AND u.disabled = 0
              AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.club_id = r.club_id
                AND m.user_id = r.user_id)
            ORDER BY r.asked_at`,
@@ -129,13 +132,21 @@ export function rejoinsRepo(db) {
       return this.listAsked(clubId).find((r) => r.userId === userId) ?? null;
     },
 
-    /** @param {number} clubId @param {number} userId @returns {boolean} */
-    remove(clubId, userId) {
+    /**
+     * Record the answer. The row stays, so the person can't ask again and running the import
+     * again doesn't bring the request back.
+     * @param {number} clubId @param {number} userId @param {'joined' | 'declined'} answer
+     * @returns {boolean} Whether there was a request waiting.
+     */
+    answer(clubId, userId, answer) {
       return (
         Number(
           db
-            .prepare('DELETE FROM club_rejoins WHERE club_id = ? AND user_id = ?')
-            .run(clubId, userId).changes,
+            .prepare(
+              `UPDATE club_rejoins SET answered_at = ?, answer = ?
+               WHERE club_id = ? AND user_id = ? AND answered_at IS NULL`,
+            )
+            .run(db.clock(), answer, clubId, userId).changes,
         ) === 1
       );
     },

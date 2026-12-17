@@ -129,7 +129,7 @@ export function clubRouter({
     // An invitation never lowers someone's role.
     if (current !== 'admin') memberships.upsert(club.id, userId, invite.role);
     // Someone waiting to rejoin from the old site (L11) is now back by invitation.
-    rejoins.remove(club.id, userId);
+    rejoins.answer(club.id, userId, 'joined');
     users.markEmailVerified(userId);
     return current === 'admin' ? 'admin' : invite.role;
   }
@@ -196,7 +196,7 @@ export function clubRouter({
         throw new HttpError('not_found', 'That person is not asking to rejoin this club');
       }
       memberships.upsert(club.id, userId, role);
-      rejoins.remove(club.id, userId);
+      rejoins.answer(club.id, userId, 'joined');
       return /** @type {import('../db/repos/users.js').User} */ (users.getById(userId));
     });
     await recordChange(
@@ -227,7 +227,7 @@ export function clubRouter({
       if (!rejoins.getAsked(club.id, userId)) {
         throw new HttpError('not_found', 'That person is not asking to rejoin this club');
       }
-      rejoins.remove(club.id, userId);
+      rejoins.answer(club.id, userId, 'declined');
       return /** @type {import('../db/repos/users.js').User} */ (users.getById(userId));
     });
     audit.add({

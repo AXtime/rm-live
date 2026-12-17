@@ -57,10 +57,13 @@ export function mergeClubs(db, fromId, intoId) {
     ).run(intoId, m.userId, m.role, now, now);
   }
 
-  // Those already waiting to rejoin the merged club wait for the club kept, unless part of it.
+  // Requests to rejoin the merged club, answered or not, move to the club kept, unless the person
+  // is part of it.
   db.prepare(
-    `INSERT OR IGNORE INTO club_rejoins (club_id, user_id, role, created_at, asked_at)
-     SELECT ?, user_id, role, created_at, asked_at FROM club_rejoins r WHERE r.club_id = ?
+    `INSERT OR IGNORE INTO club_rejoins (club_id, user_id, role, created_at, asked_at,
+       answered_at, answer)
+     SELECT ?, user_id, role, created_at, asked_at, answered_at, answer FROM club_rejoins r
+     WHERE r.club_id = ?
        AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.club_id = ? AND m.user_id = r.user_id)`,
   ).run(intoId, fromId, intoId);
 

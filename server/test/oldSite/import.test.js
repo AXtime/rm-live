@@ -782,6 +782,10 @@ test('a club’s Admins can decline a request to rejoin, and it can’t be made 
   assert.deepEqual((await old.api.get('/clubs/rejoin')).body.clubs, []);
   assert.equal((await old.api.post('/clubs/rejoin', { slug: 'trr' })).status, 404);
   assert.equal((await patOnTrr.del(`/club/rejoins/${old.userId}`)).status, 404);
+  // Running the import again doesn't bring the request back.
+  await importOldSite({ db, storage: server.storage, dir: server.dir });
+  assert.deepEqual((await old.api.get('/clubs/rejoin')).body.clubs, []);
+  assert.equal((await old.api.post('/clubs/rejoin', { slug: 'trr' })).status, 404);
   const audit = (await patOnTrr.get('/club/audit')).body.entries.map(
     (/** @type {any} */ e) => e.action,
   );
