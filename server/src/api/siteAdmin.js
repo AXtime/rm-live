@@ -446,7 +446,8 @@ export function siteAdminRouter({
     const user = db.transaction(() => {
       const user = users.getById(id);
       if (!user) throw new HttpError('not_found', 'No such account');
-      const detail = { name: user.name, email: user.email };
+      // The account's id too (L24), so its history follows it across email changes and deletion.
+      const detail = { userId: id, name: user.name, email: user.email };
       if (change.disabled !== undefined && change.disabled !== user.disabled) {
         users.setDisabled(id, change.disabled);
         if (change.disabled) sessionStore(db).destroyForUser(id);

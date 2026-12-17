@@ -426,7 +426,7 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
           clubId: null,
           userId: user.id,
           action: 'user.site_admin',
-          detail: { name: user.name, email: user.email, by: 'set-password link' },
+          detail: { userId: user.id, name: user.name, email: user.email, by: 'set-password link' },
           ip: req.ip,
         });
       }

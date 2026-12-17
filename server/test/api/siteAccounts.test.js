@@ -184,7 +184,7 @@ test('a new address counts only once its owner confirms it with their password',
 });
 
 test('deleting needs the address typed, never leaves a club without an Admin, and forgets the person', async (t) => {
-  const { url, db, boss, alex, nwr, id } = await setup(t);
+  const { url, sent, db, boss, alex, nwr, id } = await setup(t);
   const alexId = id('alex@example.com');
   const audit = auditRepo(db);
   // Something Alex did, and something done about Alex.
@@ -224,6 +224,27 @@ test('deleting needs the address typed, never leaves a club without an Admin, an
     detail: { name: 'alex', email: 'alex.old@example.com' },
     ip: null,
   });
+  // Someone else uses an address Alex had once; entries about them stay as they are.
+  await person({ url, sent }, 'alex.older@example.com');
+  audit.add({
+    clubId: null,
+    userId: alexId,
+    action: 'user.email_changed',
+    detail: {
+      userId: alexId,
+      name: 'alex',
+      email: 'alex.older@example.com',
+      newEmail: 'alex.old@example.com',
+    },
+    ip: null,
+  });
+  audit.add({
+    clubId: null,
+    userId: null,
+    action: 'user.enabled',
+    detail: { userId: 4242, name: 'sam', email: 'alex.older@example.com' },
+    ip: null,
+  });
   // Something Alex did about someone else keeps that person.
   audit.add({
     clubId: nwr.club.id,
@@ -232,6 +253,20 @@ test('deleting needs the address typed, never leaves a club without an Admin, an
     detail: { userId: id('boss@example.com'), name: 'boss' },
     ip: null,
   });
+
+  // The account page finds entries under an address it had before, without its id.
+  const page = await boss.get(`/admin/users/${alexId}`);
+  assert.ok(
+    page.body.history.some(
+      (/** @type {any} */ e) =>
+        e.action === 'user.disabled' && e.detail.email === 'alex.old@example.com',
+    ),
+  );
+  assert.equal(
+    page.body.history.some((/** @type {any} */ e) => e.action === 'user.enabled'),
+    false,
+    'an entry about another account is not on this page',
+  );
 
   assert.equal(
     (await alex.del(`/admin/users/${alexId}`, { confirm: 'alex@example.com' })).status,
@@ -267,7 +302,10 @@ test('deleting needs the address typed, never leaves a club without an Admin, an
   const role = history.find((/** @type {any} */ e) => e.action === 'person.role_changed');
   assert.equal(role.detail.name, 'boss');
   assert.equal(role.userName, DELETED);
-  const text = JSON.stringify(history);
+  const other = history.find((/** @type {any} */ e) => e.action === 'user.enabled');
+  assert.equal(other.detail.name, 'sam');
+  assert.equal(other.detail.email, 'alex.older@example.com');
+  const text = JSON.stringify(history.filter((/** @type {any} */ e) => e !== other));
   assert.equal(text.includes('alex@example.com'), false);
   assert.equal(text.includes('alex.old@example.com'), false);
   assert.equal(text.includes('"alex"'), false);
