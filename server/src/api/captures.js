@@ -22,9 +22,23 @@ import { parseBody } from './validate.js';
 // not public. They are kept encrypted in the private file storage, only site admins list and
 // download them, and nothing here publishes them or sends them anywhere else (GitHub included).
 // A developer picks the ones that become test fixtures by hand.
+//
+// Event-day recordings (RM Phase 17, Chris 2026-12-17) come the same way, from the event page's
+// "Send to AXti.me", with `X-Capture-Mode: recording`: a zip holding an anonymized `.axtrec`
+// (itself a zip of manifest.json, start.db, inputs.jsonl and end.json) instead of an `.axtcap`,
+// with a larger cap since a whole day's inputs and start database are bigger.
 
 /** Most bytes one capture may be (the RM capture kit checks the same before sending). */
 export const MAX_CAPTURE_BYTES = 5 * 1024 * 1024;
+
+/** Most bytes one event-day recording (`X-Capture-Mode: recording`) may be. */
+export const MAX_RECORDING_BYTES = 10 * 1024 * 1024;
+
+/**
+ * What one send in this mode may hold at most.
+ * @param {string} mode
+ */
+export const maxBytes = (mode) => (mode === 'recording' ? MAX_RECORDING_BYTES : MAX_CAPTURE_BYTES);
 
 /** Most entries one capture's zip may list. */
 const MAX_ENTRIES = 200;
@@ -80,8 +94,8 @@ const HeadersSchema = v.object({
     'X-Capture-Consent must be test-data: the person agrees it may be used, anonymized, as test data',
   ),
   'x-capture-mode': v.picklist(
-    ['guided', 'event-day', 'live'],
-    'X-Capture-Mode must be guided, event-day or live',
+    ['guided', 'event-day', 'live', 'recording'],
+    'X-Capture-Mode must be guided, event-day, live or recording',
   ),
   'x-capture-timer': text(100, 'X-Capture-Timer'),
   'x-capture-club': text(100, 'X-Capture-Club'),
@@ -117,15 +131,22 @@ function decodedHeader(req, name) {
 }
 
 /**
- * The zip's entry names, or a 415 when the body isn't a zip with at least one recording in it.
+ * The zip's entry names, or a 415 when the body isn't a zip with at least one recording in it:
+ * an `.axtcap` for the timer test's modes, an `.axtrec` for an event-day recording.
  * @param {Buffer} data
+ * @param {string} [mode]
  * @returns {string[]}
  */
-export function captureFiles(data) {
+export function captureFiles(data, mode = 'guided') {
+  const recording = mode === 'recording';
   const notZip = (/** @type {string} */ why) =>
-    new HttpError('validation', `The capture must be a zip of timer recordings: ${why}`, {
-      status: 415,
-    });
+    new HttpError(
+      'validation',
+      recording
+        ? `The recording must be a zip holding an event-day recording: ${why}`
+        : `The capture must be a zip of timer recordings: ${why}`,
+      { status: 415 },
+    );
   if (data.length < 4 || data.readUInt32LE(0) !== 0x04034b50) throw notZip('this is not a zip');
   let entries;
   try {
@@ -135,7 +156,11 @@ export function captureFiles(data) {
   }
   if (entries.length > MAX_ENTRIES) throw notZip(`it has more than ${MAX_ENTRIES} files`);
   const names = entries.map((e) => e.name.slice(0, 200));
-  if (!names.some((n) => /\.axtcap$/i.test(n))) throw notZip('it has no .axtcap recording');
+  if (recording) {
+    if (!names.some((n) => /\.axtrec$/i.test(n))) throw notZip('it has no .axtrec recording');
+  } else if (!names.some((n) => /\.axtcap$/i.test(n))) {
+    throw notZip('it has no .axtcap recording');
+  }
   return names;
 }
 
@@ -165,10 +190,11 @@ const captureItem = (c) => ({
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.addressLimit
  *   Sends per address.
  * @param {typeof CAPTURE_LIMITS} [deps.limits]
- * @param {number} [deps.readDeadlineMs] How long a body may take to arrive (5 MB in two minutes
- *   is about 350 kbit/s, slower than a weak phone hotspot).
+ * @param {number} [deps.readDeadlineMs] How long a 5 MB body may take to arrive (5 MB in two
+ *   minutes is about 350 kbit/s, slower than a weak phone hotspot). A recording, up to 10 MB,
+ *   gets twice as long, so the same slow link still makes it.
  * @param {number} [deps.maxReading] Bodies read at once, from all addresses together; past it,
- *   a send is refused (503) rather than queued, so memory stays bounded (8 × 5 MB).
+ *   a send is refused (503) rather than queued, so memory stays bounded (8 × 10 MB at most).
  * @returns {import('express').Router}
  */
 export function capturesRouter({
@@ -204,18 +230,23 @@ export function capturesRouter({
       if (!gate.busy()) addressTurns.delete(address);
     }
   };
-  /** @param {import('express').Request} req @returns {Promise<Buffer>} */
-  const readWithDeadline = (req) => {
+  /**
+   * @param {import('express').Request} req
+   * @param {number} max Most bytes this send may hold.
+   * @returns {Promise<Buffer>}
+   */
+  const readWithDeadline = (req, max) => {
+    const deadlineMs = readDeadlineMs * Math.max(1, max / MAX_CAPTURE_BYTES);
     /** @type {NodeJS.Timeout | undefined} */
     let timer;
     const late = new Promise((_resolve, reject) => {
       timer = setTimeout(() => {
         reject(new HttpError('validation', 'The capture took too long to arrive', { status: 408 }));
         req.destroy();
-      }, readDeadlineMs);
+      }, deadlineMs);
     });
     return /** @type {Promise<Buffer>} */ (
-      Promise.race([readBody(req, MAX_CAPTURE_BYTES), late]).finally(() => clearTimeout(timer))
+      Promise.race([readBody(req, max), late]).finally(() => clearTimeout(timer))
     );
   };
   const day = 24 * 60 * 60 * 1000;
@@ -271,12 +302,12 @@ export function capturesRouter({
       }
       reading++;
       try {
-        return await readWithDeadline(req);
+        return await readWithDeadline(req, maxBytes(headers['x-capture-mode']));
       } finally {
         reading--;
       }
     });
-    const files = captureFiles(data);
+    const files = captureFiles(data, headers['x-capture-mode']);
     const saved = await uploads.run(async () => {
       const storageKey = `captures/${randomBytes(16).toString('hex')}.bin`;
       // Queued first, so a crash before it's recorded leaves no file behind (removed nightly).
