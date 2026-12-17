@@ -44,6 +44,7 @@ const connectRm = ref(true);
 /** @type {import('vue').Ref<'linked' | 'review' | null>} */
 const connected = ref(null);
 const connectError = ref('');
+const connecting = ref(false);
 
 // The slug: suggested from the name until the person types their own, checked as they go.
 const slugTouched = ref(false);
@@ -133,16 +134,21 @@ async function submit() {
     }),
   );
   if (!result) return;
-  done.value = result;
   if (pairing.value && connectRm.value) {
+    // Approve before showing the result page, so its Connect RM fallback never shows while the
+    // approval is still under way.
+    connecting.value = true;
     try {
       const approved = await approvePairing(linkCode.value, { club: result.club.slug });
       connected.value = approved.status;
     } catch (err) {
       // The club is registered either way; the Connect RM page can still approve it.
       connectError.value = err instanceof Error ? err.message : String(err);
+    } finally {
+      connecting.value = false;
     }
   }
+  done.value = result;
 }
 
 const going = useForm();
@@ -284,8 +290,8 @@ async function goToClub() {
           </span>
         </label>
         <div class="form-actions">
-          <button class="btn btn-primary" type="submit" :disabled="busy || (fields.confirmDifferent && !confirmDifferent)">
-            {{ busy ? 'Registering…' : 'Register club' }}
+          <button class="btn btn-primary" type="submit" :disabled="busy || connecting || (fields.confirmDifferent && !confirmDifferent)">
+            {{ busy || connecting ? 'Registering…' : 'Register club' }}
           </button>
         </div>
       </form>
