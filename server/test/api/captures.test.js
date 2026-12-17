@@ -246,12 +246,31 @@ test('an event-day recording is taken as a capture in recording mode', async (t)
   assert.equal(timerZipAsRecording.status, 415);
   assert.match(timerZipAsRecording.body.error.message, /axtrec/);
   assert.equal((await send(url, RECORDING_ZIP, GOOD)).status, 415);
+
+  // Only an anonymized recording is taken: its manifest must say so.
+  const named = makeZip({
+    'day.axtrec': makeZip({ 'manifest.json': '{"format":1,"anonymized":false}', 'start.db': 'x' }),
+  });
+  const notAnonymized = await send(url, named, AS_RECORDING);
+  assert.equal(notAnonymized.status, 415);
+  assert.match(notAnonymized.body.error.message, /anonymized/);
+  const noManifest = makeZip({ 'day.axtrec': makeZip({ 'start.db': 'x' }) });
+  assert.equal((await send(url, noManifest, AS_RECORDING)).status, 415);
+  assert.equal((await send(url, makeZip({ 'day.axtrec': 'not a zip' }), AS_RECORDING)).status, 415);
 });
 
 test('a recording may be up to 10 MB; timer captures stay at 5 MB', async (t) => {
   const { url, db } = await setup(t);
   const sized = (/** @type {number} */ bytes) =>
-    makeZip({ 'day.axtrec': randomBytes(bytes) }, { store: true });
+    makeZip(
+      {
+        'day.axtrec': makeZip(
+          { 'manifest.json': '{"anonymized":true}', 'start.db': randomBytes(bytes) },
+          { store: true },
+        ),
+      },
+      { store: true },
+    );
   const eight = sized(8 * 1024 * 1024);
   assert.equal((await send(url, eight, AS_RECORDING)).status, 201);
   assert.equal((await send(url, sized(10 * 1024 * 1024 + 10), AS_RECORDING)).status, 413);
@@ -441,7 +460,7 @@ test('captureFiles reads the entry names and refuses what is not a capture zip',
     'a/cap-1.AXTCAP',
     'b.json',
   ]);
-  assert.deepEqual(captureFiles(makeZip({ 'day.AXTREC': 'x' }), 'recording'), ['day.AXTREC']);
+  assert.deepEqual(captureFiles(makeZip({ 'day.AXTREC': AXTREC }), 'recording'), ['day.AXTREC']);
   assert.throws(() => captureFiles(makeZip({ 'cap-1.axtcap': 'x' }), 'recording'), {
     status: 415,
   });

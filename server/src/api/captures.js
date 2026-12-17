@@ -7,7 +7,7 @@ import { mustBePlatform } from '../auth/clubAccess.js';
 import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
 import { decrypt, encrypt } from '../backups/crypto.js';
 import { createGate } from '../backups/store.js';
-import { zipEntries } from '../backups/zip.js';
+import { readZipEntry, zipEntries } from '../backups/zip.js';
 import { auditRepo } from '../db/repos/audit.js';
 import { capturesRepo } from '../db/repos/captures.js';
 import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
@@ -157,7 +157,22 @@ export function captureFiles(data, mode = 'guided') {
   if (entries.length > MAX_ENTRIES) throw notZip(`it has more than ${MAX_ENTRIES} files`);
   const names = entries.map((e) => e.name.slice(0, 200));
   if (recording) {
-    if (!names.some((n) => /\.axtrec$/i.test(n))) throw notZip('it has no .axtrec recording');
+    const recs = names.filter((n) => /\.axtrec$/i.test(n));
+    if (!recs.length) throw notZip('it has no .axtrec recording');
+    // Only anonymized recordings may come here (Phase 17 keeps members' names and contact
+    // details off live): each .axtrec's manifest must say so, or the send is refused.
+    for (const name of recs) {
+      let manifest;
+      try {
+        const inner = readZipEntry(data, /** @type {string} */ (name.split('/').pop()));
+        manifest = inner && JSON.parse(String(readZipEntry(inner, 'manifest.json') ?? ''));
+      } catch {
+        manifest = null;
+      }
+      if (manifest?.anonymized !== true) {
+        throw notZip(`${name} is not an anonymized recording (its manifest must say so)`);
+      }
+    }
   } else if (!names.some((n) => /\.axtcap$/i.test(n))) {
     throw notZip('it has no .axtcap recording');
   }
