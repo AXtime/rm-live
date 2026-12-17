@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { statfsSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
+import { rateLimit } from 'express-rate-limit';
 import * as v from 'valibot';
 import { mustBePlatform } from '../auth/clubAccess.js';
 import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
@@ -260,7 +261,17 @@ export function siteAdminRouter({
   }
 
   // The Overview (L23): what needs a site admin, how big the site is, and the server's state.
-  router.get('/admin/overview', requireSiteAdmin, (req, res) => {
+  // It reads files on disk for its sizes, so it is limited per address like the claim routes
+  // (express-rate-limit, which CodeQL recognises): far more than a person reloading needs.
+  const overviewLimit = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 60,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, _res, next) =>
+      next(new HttpError('validation', 'Too many requests. Wait a minute.', { status: 429 })),
+  });
+  router.get('/admin/overview', overviewLimit, requireSiteAdmin, (req, res) => {
     mustBePlatform(req);
     res.setHeader('Cache-Control', 'no-store');
     const dbInfo = server.getDbInfo();
