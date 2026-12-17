@@ -242,7 +242,7 @@ test('imports clubs, keys, events, results and accounts, once, without private d
   assert.deepEqual(summary.clubs, { added: 2, linked: 1, already: 0 });
   assert.deepEqual(summary.events, { added: 1, already: 0, empty: 0 });
   assert.deepEqual(summary.reports, { added: 1, already: 0 });
-  assert.deepEqual(summary.users, { added: 1, existing: 0, memberships: 1 });
+  assert.deepEqual(summary.users, { added: 1, existing: 0, memberships: 1, waiting: 0 });
   assert.deepEqual(summary.skipped, []);
 
   const clubs = clubsRepo(db);
@@ -415,6 +415,17 @@ test('merging an old club into its new registration keeps its old links', async 
   server.running.app.locals.directory.refresh();
   const merged = await boss.post('/admin/clubs/trr/merge', { into: 'newtrr', confirm: 'trr' });
   assert.equal(merged.status, 200);
+  // The club kept is live, so the old club's Admin waits to rejoin it rather than joining it.
+  const old = /** @type {any} */ (usersRepo(db).getByEmail('old.admin@example.com'));
+  const { membershipsRepo } = await import('../../src/db/repos/memberships.js');
+  const { rejoinsRepo } = await import('../../src/db/repos/rejoins.js');
+  assert.equal(membershipsRepo(db).roleOf(kept.club.id, old.id), null);
+  assert.deepEqual(
+    rejoinsRepo(db)
+      .listForUser(old.id)
+      .map((c) => c.slug),
+    ['newtrr'],
+  );
   oldSiteRepo(db).setOldResultsShown(kept.club.id, true);
   assert.deepEqual(await page(url, 'live.axti.test', `/club/${CLUB_A}`), {
     status: 302,
@@ -608,4 +619,211 @@ test('checks and claims are limited per address, whichever way', async (t) => {
     last = (await pat.post('/clubs/claim/check', { slug: 'trr' })).status;
   assert.equal(last, 429);
   assert.equal((await pat.post('/clubs/claim', { slug: 'trr', timeZone: 'UTC' })).status, 429);
+});
+
+/**
+ * Give club A (trr) an old cloud key, so someone new can claim it while its old Admin's account
+ * still waits.
+ * @param {import('../../src/db/sqlite.js').Db} db
+ */
+async function keyForTrr(db) {
+  const { clubKeysRepo } = await import('../../src/db/repos/clubKeys.js');
+  const { hashClubKey } = await import('../../src/clubs/keys.js');
+  const key = 'old-cloud-key-of-club-a-0001';
+  clubKeysRepo(db).replace({
+    clubId: /** @type {any} */ (clubsRepo(db).getBySlug('trr')).id,
+    kind: 'rm2-legacy',
+    keyHash: hashClubKey(key),
+    prefix: key.slice(0, 6),
+    createdBy: null,
+  });
+  return key;
+}
+
+/** Take back the old Admin's account by email. @param {{ url: string, sent: any[] }} server */
+async function oldAdmin({ url, sent }) {
+  const email = 'old.admin@example.com';
+  const api = apiClient(url);
+  await api.post('/auth/claim-account', { email });
+  await new Promise((resolve) => setImmediate(resolve));
+  const reset = await api.post('/auth/password-reset/confirm', {
+    token: tokenFromMail(sent, email, '/reset-password'),
+    password: PASSWORD,
+  });
+  assert.equal(reset.status, 200);
+  return { api, userId: Number(reset.body.user.id), email };
+}
+
+test('an old Admin of a club someone else claimed asks to rejoin, and its Admins decide', async (t) => {
+  const server = await setup(t);
+  const { url, sent, db } = server;
+  const key = await keyForTrr(db);
+  const pat = await person(server, 'pat@example.com');
+  assert.equal((await pat.post('/clubs/claim', { key, timeZone: 'UTC' })).status, 201);
+
+  // The old Admin is no longer one of the club's people: they wait to rejoin.
+  const patOnTrr = await onClub(url, pat, 'trr');
+  const people = await patOnTrr.get('/club/people');
+  assert.deepEqual(
+    people.body.people.map((/** @type {any} */ p) => [p.email, p.role]),
+    [['pat@example.com', 'admin']],
+  );
+  assert.deepEqual(people.body.rejoins, []);
+
+  // Their claim email says the club is back already, and the claim page lists it to rejoin.
+  const before = sent.length;
+  const old = await oldAdmin(server);
+  assert.match(sent[before].text, /Already back: Tri Rivers Region\./);
+  assert.doesNotMatch(sent[before].text, /Waiting for you/);
+  assert.deepEqual((await old.api.get('/my/clubs')).body.clubs, []);
+  assert.deepEqual((await old.api.get('/clubs/rejoin')).body.clubs, [
+    {
+      slug: 'trr',
+      name: 'Tri Rivers Region',
+      role: 'admin',
+      asked: false,
+      url: 'http://trr.axti.test/',
+    },
+  ]);
+  const oldOnTrr = await onClub(url, old.api, 'trr');
+  assert.equal((await oldOnTrr.get('/club/membership')).body.role, null);
+  assert.equal((await oldOnTrr.get('/club/people')).status, 403);
+
+  // Asking: logged in, a valid body, and a club they may rejoin.
+  assert.equal((await apiClient(url).get('/clubs/rejoin')).status, 401);
+  assert.equal((await apiClient(url).post('/clubs/rejoin', { slug: 'trr' })).status, 401);
+  assert.equal((await old.api.post('/clubs/rejoin', {})).status, 400);
+  assert.equal((await old.api.post('/clubs/rejoin', { slug: 'Not A Slug!' })).status, 400);
+  assert.equal((await old.api.post('/clubs/rejoin', { slug: 'coast' })).status, 404);
+  const stranger = await person(server, 'stranger@example.com');
+  assert.equal((await stranger.post('/clubs/rejoin', { slug: 'trr' })).status, 404);
+  assert.deepEqual((await stranger.get('/clubs/rejoin')).body.clubs, []);
+
+  const asked = sent.length;
+  const ask = await old.api.post('/clubs/rejoin', { slug: 'trr' });
+  assert.equal(ask.status, 200);
+  assert.deepEqual(ask.body, { asked: true });
+  const toAdmins = sent.slice(asked);
+  assert.deepEqual(
+    toAdmins.map((m) => [m.to, m.subject]),
+    [['pat@example.com', 'Tri Rivers Region: Old Admin asks to rejoin']],
+  );
+  assert.match(toAdmins[0].text, /was an Admin of Tri Rivers Region on the old live\.axti\.me/);
+  assert.match(toAdmins[0].text, /http:\/\/trr\.axti\.test\/admin/);
+  // Asking again tells nobody again.
+  assert.equal((await old.api.post('/clubs/rejoin', { slug: 'trr' })).status, 200);
+  assert.equal(sent.length, asked + 1);
+  assert.equal((await old.api.get('/clubs/rejoin')).body.clubs[0].asked, true);
+
+  // The club's Admins see the request; only an Admin answers it, with a valid role.
+  const listed = (await patOnTrr.get('/club/people')).body.rejoins;
+  assert.deepEqual(
+    listed.map((/** @type {any} */ r) => [r.userId, r.name, r.email, r.oldRole]),
+    [[old.userId, 'Old Admin', old.email, 'admin']],
+  );
+  assert.equal((await oldOnTrr.post(`/club/rejoins/${old.userId}`, { role: 'admin' })).status, 403);
+  assert.equal(
+    (
+      await apiClient(url, { host: 'trr.axti.test' }).post(`/club/rejoins/${old.userId}`, {
+        role: 'admin',
+      })
+    ).status,
+    401,
+  );
+  assert.equal((await patOnTrr.post(`/club/rejoins/${old.userId}`, { role: 'owner' })).status, 400);
+  assert.equal((await patOnTrr.post('/club/rejoins/abc', { role: 'admin' })).status, 400);
+  const strangerId = /** @type {any} */ (usersRepo(db).getByEmail('stranger@example.com')).id;
+  assert.equal((await patOnTrr.post(`/club/rejoins/${strangerId}`, { role: 'admin' })).status, 404);
+
+  const answered = sent.length;
+  const letIn = await patOnTrr.post(`/club/rejoins/${old.userId}`, { role: 'manager' });
+  assert.equal(letIn.status, 200);
+  assert.deepEqual(
+    (await patOnTrr.get('/club/people')).body.people.map((/** @type {any} */ p) => [
+      p.email,
+      p.role,
+    ]),
+    [
+      ['pat@example.com', 'admin'],
+      [old.email, 'manager'],
+    ],
+  );
+  const mails = sent.slice(answered).map((m) => [m.to, m.subject]);
+  assert.ok(mails.some(([to, s]) => to === old.email && s === "You're back in Tri Rivers Region"));
+  assert.ok(mails.some(([to, s]) => to === 'pat@example.com' && /rejoined as Manager/.test(s)));
+  assert.equal((await oldOnTrr.get('/club/membership')).body.role, 'manager');
+  assert.deepEqual((await old.api.get('/clubs/rejoin')).body.clubs, []);
+  // Answered once: there is nothing left to answer.
+  assert.equal((await patOnTrr.post(`/club/rejoins/${old.userId}`, { role: 'admin' })).status, 404);
+});
+
+test('a club’s Admins can decline a request to rejoin, and it can’t be made again', async (t) => {
+  const server = await setup(t);
+  const { url, sent, db } = server;
+  const key = await keyForTrr(db);
+  const pat = await person(server, 'pat@example.com');
+  await pat.post('/clubs/claim', { key, timeZone: 'UTC' });
+  const old = await oldAdmin(server);
+  await old.api.post('/clubs/rejoin', { slug: 'trr' });
+  const patOnTrr = await onClub(url, pat, 'trr');
+  const oldOnTrr = await onClub(url, old.api, 'trr');
+
+  assert.equal((await oldOnTrr.del(`/club/rejoins/${old.userId}`)).status, 403);
+  assert.equal((await patOnTrr.del('/club/rejoins/0')).status, 400);
+  const before = sent.length;
+  assert.equal((await patOnTrr.del(`/club/rejoins/${old.userId}`)).status, 204);
+  assert.deepEqual(
+    sent.slice(before).map((m) => m.to),
+    [old.email],
+  );
+  assert.match(sent[before].text, /didn't let you rejoin/);
+  assert.deepEqual((await patOnTrr.get('/club/people')).body.rejoins, []);
+  assert.equal((await oldOnTrr.get('/club/membership')).body.role, null);
+  assert.deepEqual((await old.api.get('/clubs/rejoin')).body.clubs, []);
+  assert.equal((await old.api.post('/clubs/rejoin', { slug: 'trr' })).status, 404);
+  assert.equal((await patOnTrr.del(`/club/rejoins/${old.userId}`)).status, 404);
+  const audit = (await patOnTrr.get('/club/audit')).body.entries.map(
+    (/** @type {any} */ e) => e.action,
+  );
+  assert.ok(audit.includes('rejoin.asked'));
+  assert.ok(audit.includes('rejoin.declined'));
+});
+
+test('an invitation also brings back someone waiting to rejoin', async (t) => {
+  const server = await setup(t);
+  const { url, sent, db } = server;
+  const key = await keyForTrr(db);
+  const pat = await person(server, 'pat@example.com');
+  await pat.post('/clubs/claim', { key, timeZone: 'UTC' });
+  const old = await oldAdmin(server);
+  await old.api.post('/clubs/rejoin', { slug: 'trr' });
+  const patOnTrr = await onClub(url, pat, 'trr');
+  assert.equal(
+    (await patOnTrr.post('/club/invitations', { email: old.email, role: 'admin' })).status,
+    201,
+  );
+  const oldOnTrr = await onClub(url, old.api, 'trr');
+  const invite = sent.findLast((m) => m.to === old.email && /\/invite#/.test(m.text));
+  const token = /\/invite#([A-Za-z0-9_-]+)/.exec(invite.text)?.[1];
+  const accept = await oldOnTrr.post('/club/invitations/accept', { token });
+  assert.equal(accept.status, 200);
+  assert.deepEqual((await patOnTrr.get('/club/people')).body.rejoins, []);
+  assert.deepEqual((await old.api.get('/clubs/rejoin')).body.clubs, []);
+});
+
+test('importing again after a claim leaves the old Admins waiting, not back in', async (t) => {
+  const server = await setup(t);
+  const { db, storage, dir } = server;
+  const key = await keyForTrr(db);
+  const pat = await person(server, 'pat@example.com');
+  await pat.post('/clubs/claim', { key, timeZone: 'UTC' });
+  const again = await importOldSite({ db, storage, dir });
+  assert.equal(again.users.memberships, 0);
+  assert.equal(again.users.waiting, 0);
+  const trr = /** @type {any} */ (clubsRepo(db).getBySlug('trr'));
+  const old = /** @type {any} */ (usersRepo(db).getByEmail('old.admin@example.com'));
+  const { membershipsRepo } = await import('../../src/db/repos/memberships.js');
+  const { rejoinsRepo } = await import('../../src/db/repos/rejoins.js');
+  assert.equal(membershipsRepo(db).roleOf(trr.id, old.id), null);
+  assert.equal(rejoinsRepo(db).has(trr.id, old.id), true);
 });

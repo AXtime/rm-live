@@ -11,6 +11,7 @@ import { clubsRepo } from '../db/repos/clubs.js';
 import { eventsRepo } from '../db/repos/events.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
 import { oldSiteRepo } from '../db/repos/oldSite.js';
+import { rejoinsRepo } from '../db/repos/rejoins.js';
 import { reportsRepo } from '../db/repos/reports.js';
 import { normalizeEmail, usersRepo } from '../db/repos/users.js';
 import { applyRm2, PAYLOADS } from '../ingest/rm2.js';
@@ -31,8 +32,9 @@ const DEFAULT_TIME_ZONE = 'UTC';
  *   here that hold the old club's cloud key (claimed through L7), which get its history.
  * @property {{ added: number, already: number, empty: number }} events
  * @property {{ added: number, already: number }} reports
- * @property {{ added: number, existing: number, memberships: number }} users `existing`: an
- *   account with that email is already here; it is left as it is and only given the club.
+ * @property {{ added: number, existing: number, memberships: number, waiting: number }} users
+ *   `existing`: an account with that email is already here; it is left as it is and only given
+ *   the club. `waiting`: old Admins of a club already live here, who wait to rejoin it.
  * @property {{ what: string, reason: string }[]} skipped
  */
 
@@ -60,7 +62,7 @@ export async function importOldSite({ db, storage, dir, report = () => {} }) {
     clubs: { added: 0, linked: 0, already: 0 },
     events: { added: 0, already: 0, empty: 0 },
     reports: { added: 0, already: 0 },
-    users: { added: 0, existing: 0, memberships: 0 },
+    users: { added: 0, existing: 0, memberships: 0, waiting: 0 },
     skipped: [],
   };
   const read = (/** @type {string} */ name) => {
@@ -253,6 +255,7 @@ export async function importOldSite({ db, storage, dir, report = () => {} }) {
   // --- Accounts ---
   const users = usersRepo(db);
   const memberships = membershipsRepo(db);
+  const rejoins = rejoinsRepo(db);
   for (const u of read('users')) {
     const legacyId = String(u._id);
     const email = normalizeEmail(String(u.email ?? ''));
@@ -283,13 +286,20 @@ export async function importOldSite({ db, storage, dir, report = () => {} }) {
         ADMIN_ROLES.has(String(u.role)) &&
         !memberships.roleOf(clubId, userId)
       ) {
-        memberships.upsert(clubId, userId, 'admin');
-        summary.users.memberships += 1;
+        // A club that is already live (matched by its cloud key, or claimed since an earlier
+        // import) has Admins who decide: its old Admins wait to rejoin it instead.
+        if (clubs.getById(clubId)?.unclaimed) {
+          memberships.upsert(clubId, userId, 'admin');
+          summary.users.memberships += 1;
+        } else if (!rejoins.has(clubId, userId)) {
+          rejoins.hold(clubId, userId, 'admin');
+          summary.users.waiting += 1;
+        }
       }
     });
   }
   report(
-    `Accounts: ${summary.users.added} added (each confirms with a password-reset email), ${summary.users.existing} already here, ${summary.users.memberships} made Admins of their club`,
+    `Accounts: ${summary.users.added} added (each confirms with a password-reset email), ${summary.users.existing} already here, ${summary.users.memberships} made Admins of their club, ${summary.users.waiting} waiting to rejoin a club already here`,
   );
   return summary;
 }

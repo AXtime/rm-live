@@ -291,6 +291,7 @@ export function createApp({
     api.use(
       oldSiteRouter({
         db,
+        mailer,
         urls,
         directory: clubDirectory,
         claimLimit: createRateLimiter({ limit: 10, windowMs: 60 * 60 * 1000, clock }),

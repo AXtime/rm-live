@@ -12,6 +12,7 @@ import { invitationsRepo } from '../db/repos/invitations.js';
 import { linksRepo } from '../db/repos/links.js';
 import { loginHandoffsRepo } from '../db/repos/loginHandoffs.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
+import { rejoinsRepo } from '../db/repos/rejoins.js';
 import { usersRepo } from '../db/repos/users.js';
 import { notify } from '../mail/notify.js';
 import * as templates from '../mail/templates.js';
@@ -64,6 +65,7 @@ export function clubRouter({
   const users = usersRepo(db);
   const memberships = membershipsRepo(db);
   const invitations = invitationsRepo(db);
+  const rejoins = rejoinsRepo(db);
   const keys = clubKeysRepo(db);
   const audit = auditRepo(db);
   const handoffs = loginHandoffsRepo(db);
@@ -126,6 +128,8 @@ export function clubRouter({
     const current = memberships.roleOf(club.id, userId);
     // An invitation never lowers someone's role.
     if (current !== 'admin') memberships.upsert(club.id, userId, invite.role);
+    // Someone waiting to rejoin from the old site (L11) is now back by invitation.
+    rejoins.remove(club.id, userId);
     users.markEmailVerified(userId);
     return current === 'admin' ? 'admin' : invite.role;
   }
@@ -168,7 +172,82 @@ export function clubRouter({
             expiresAt: i.expiresAt,
           }))
         : [],
+      // Admins from the old site asking to rejoin (L11): only Admins answer them.
+      rejoins: isAdmin
+        ? rejoins.listAsked(club.id).map((r) => ({
+            userId: r.userId,
+            name: r.name,
+            email: r.email,
+            oldRole: r.role,
+            askedAt: r.askedAt,
+          }))
+        : [],
     });
+  });
+
+  // --- Asking to rejoin, from the old site (L11) ---
+
+  router.post('/club/rejoins/:userId', async (req, res) => {
+    const { club, auth } = requireClubRole(db, req, 'admin');
+    const userId = parseBody(IdParamSchema, req.params.userId);
+    const { role } = parseBody(RoleSchema, req.body);
+    const person = db.transaction(() => {
+      if (!rejoins.getAsked(club.id, userId)) {
+        throw new HttpError('not_found', 'That person is not asking to rejoin this club');
+      }
+      memberships.upsert(club.id, userId, role);
+      rejoins.remove(club.id, userId);
+      return /** @type {import('../db/repos/users.js').User} */ (users.getById(userId));
+    });
+    await recordChange(
+      req,
+      club,
+      auth.user,
+      'person.rejoined',
+      { userId, name: person.name, role },
+      `${person.name} rejoined as ${templates.roleName(role)}`,
+    );
+    await notify(
+      { mailer, log },
+      [person.email],
+      templates.rejoinAnswered({
+        name: person.name,
+        clubName: club.name,
+        role: templates.roleName(role),
+        link: urls.club(club.slug, '/admin'),
+      }),
+    );
+    res.json({ ok: true });
+  });
+
+  router.delete('/club/rejoins/:userId', async (req, res) => {
+    const { club, auth } = requireClubRole(db, req, 'admin');
+    const userId = parseBody(IdParamSchema, req.params.userId);
+    const person = db.transaction(() => {
+      if (!rejoins.getAsked(club.id, userId)) {
+        throw new HttpError('not_found', 'That person is not asking to rejoin this club');
+      }
+      rejoins.remove(club.id, userId);
+      return /** @type {import('../db/repos/users.js').User} */ (users.getById(userId));
+    });
+    audit.add({
+      clubId: club.id,
+      userId: auth.user.id,
+      action: 'rejoin.declined',
+      detail: { userId, name: person.name },
+      ip: req.ip,
+    });
+    await notify(
+      { mailer, log },
+      [person.email],
+      templates.rejoinAnswered({
+        name: person.name,
+        clubName: club.name,
+        role: null,
+        link: urls.club(club.slug, '/'),
+      }),
+    );
+    res.status(204).end();
   });
 
   router.patch('/club/people/:userId', async (req, res) => {
