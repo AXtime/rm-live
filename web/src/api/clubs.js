@@ -9,6 +9,8 @@ import { del, get, patch, post } from './client.js';
  * @typedef {{ userId: number, name: string, email: string, role: Role, since: number }} Person
  * @typedef {{ id: number, email: string, role: 'admin' | 'manager', createdAt: number, expiresAt: number }} Invitation
  * @typedef {{ id: number, userName: string | null, action: string, detail: Record<string, any>, createdAt: number }} AuditEntry
+ * @typedef {{ userId: number, name: string, email: string, oldRole: Role, askedAt: number }} RejoinAsk
+ * @typedef {{ slug: string, name: string, role: Role, asked: boolean, url: string }} RejoinClub
  */
 
 // --- Platform ---
@@ -50,6 +52,15 @@ export const checkClaim = (body) => post('/clubs/claim/check', body);
  */
 export const claimClub = (body) => post('/clubs/claim', body);
 
+/**
+ * Clubs this person ran on the old site that someone else already brought back (L11).
+ * @returns {Promise<{ clubs: RejoinClub[] }>}
+ */
+export const fetchRejoins = () => get('/clubs/rejoin');
+
+/** Ask a club's Admins to let you rejoin it. @param {string} slug @returns {Promise<{ asked: true }>} */
+export const askToRejoin = (slug) => post('/clubs/rejoin', { slug });
+
 /** @param {string} slug @returns {Promise<{ url: string }>} */
 export const startHandoff = (slug) => post('/auth/handoff', { slug });
 
@@ -67,7 +78,7 @@ export const redeemHandoff = (token) => post('/auth/handoff/redeem', { token });
 /** @returns {Promise<{ club: { id: number, slug: string, name: string }, role: Role | null, isSiteAdmin: boolean }>} */
 export const fetchMembership = () => get('/club/membership');
 
-/** @returns {Promise<{ people: Person[], invitations: Invitation[] }>} */
+/** @returns {Promise<{ people: Person[], invitations: Invitation[], rejoins: RejoinAsk[] }>} */
 export const fetchPeople = () => get('/club/people');
 
 /** @param {number} userId @param {'admin' | 'manager'} role */
@@ -78,6 +89,12 @@ export const removePerson = (userId) => del(`/club/people/${userId}`);
 
 /** @param {{ email: string, role: 'admin' | 'manager' }} body @returns {Promise<{ invitation: Invitation }>} */
 export const invite = (body) => post('/club/invitations', body);
+
+/** Let someone from the old site rejoin. @param {number} userId @param {'admin' | 'manager'} role */
+export const letRejoin = (userId, role) => post(`/club/rejoins/${userId}`, { role });
+
+/** @param {number} userId */
+export const declineRejoin = (userId) => del(`/club/rejoins/${userId}`);
 
 /** @param {number} id */
 export const withdrawInvitation = (id) => del(`/club/invitations/${id}`);

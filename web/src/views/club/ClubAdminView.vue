@@ -6,12 +6,14 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import {
   changeRole,
+  declineRejoin,
   fetchAudit,
   fetchKey,
   fetchMembership,
   fetchPeople,
   fetchRm2Key,
   invite,
+  letRejoin,
   makeKey,
   makeRm2Key,
   removePerson,
@@ -68,6 +70,9 @@ const ACTIONS = {
   'person.left': 'left',
   'person.removed': 'removed',
   'person.role_changed': 'changed the role of',
+  'person.rejoined': 'let rejoin',
+  'rejoin.asked': 'asked to rejoin:',
+  'rejoin.declined': 'declined the request to rejoin from',
 };
 
 const auth = useAuthStore();
@@ -89,6 +94,11 @@ const canSee = computed(() => role.value === 'admin' || role.value === 'manager'
 const people = ref([]);
 /** @type {import('vue').Ref<import('../../api/clubs.js').Invitation[]>} */
 const invitations = ref([]);
+/** @type {import('vue').Ref<import('../../api/clubs.js').RejoinAsk[]>} */
+const rejoins = ref([]);
+/** The role each person asking to rejoin would get: their old one, unless changed. */
+/** @type {Record<number, 'admin' | 'manager'>} */
+const rejoinRole = reactive({});
 /** @type {import('vue').Ref<{ prefix: string, createdAt: number, lastUsedAt: number | null } | null>} */
 const keyInfo = ref(null);
 const newKey = ref('');
@@ -110,6 +120,10 @@ async function loadAll() {
     rm2Info.value = k2.key;
     people.value = p.people;
     invitations.value = p.invitations;
+    rejoins.value = p.rejoins ?? [];
+    for (const r of rejoins.value) {
+      rejoinRole[r.userId] ??= r.oldRole === 'admin' ? 'admin' : 'manager';
+    }
     keyInfo.value = k.key;
     if (isAdmin.value) entries.value = (await fetchAudit()).entries;
   });
@@ -169,6 +183,23 @@ async function sendInvite() {
     newInvite.email = '';
     await loadAll();
   }
+}
+
+/** @param {import('../../api/clubs.js').RejoinAsk} r */
+async function letIn(r) {
+  if (await act.run(async () => {
+      await letRejoin(r.userId, rejoinRole[r.userId] ?? 'manager');
+      return true;
+    })) await loadAll();
+}
+
+/** @param {import('../../api/clubs.js').RejoinAsk} r */
+async function decline(r) {
+  if (!window.confirm(`Decline ${r.name}? They won't be able to ask again; you can still invite them later.`)) return;
+  if (await act.run(async () => {
+      await declineRejoin(r.userId);
+      return true;
+    })) await loadAll();
 }
 
 /** @param {number} id */
@@ -237,6 +268,30 @@ function describe(e) {
         <ClubDetails :is-admin="isAdmin" @changed="loadAll" />
         <section class="card stack" aria-labelledby="people-h">
           <h2 id="people-h">People</h2>
+          <template v-if="isAdmin && rejoins.length">
+            <h3>Asking to rejoin</h3>
+            <p class="muted">
+              They helped run the club on the old live.axti.me and took their account back. Let them
+              in if you know them.
+            </p>
+            <ul class="rows rejoin-list">
+              <li v-for="r in rejoins" :key="r.userId" class="row" data-testid="rejoin">
+                <div>
+                  <strong>{{ r.name }}</strong>
+                  <div class="muted">{{ r.email }} · {{ ROLE[r.oldRole] }} on the old site</div>
+                </div>
+                <div class="row-actions">
+                  <select v-model="rejoinRole[r.userId]" :aria-label="`Role for ${r.name}`" :disabled="act.busy.value">
+                    <option value="admin">Admin</option>
+                    <option value="manager">Manager</option>
+                  </select>
+                  <button class="btn btn-primary" type="button" :disabled="act.busy.value" @click="letIn(r)">Let in</button>
+                  <button class="btn" type="button" :disabled="act.busy.value" @click="decline(r)">Decline</button>
+                </div>
+              </li>
+            </ul>
+            <h3>In the club</h3>
+          </template>
           <ul class="rows">
             <li v-for="person in people" :key="person.userId" class="row" data-testid="person">
               <div>
@@ -375,6 +430,9 @@ function describe(e) {
 </template>
 
 <style scoped>
+.rejoin-list {
+  margin-top: var(--space-3);
+}
 .embed-code {
   white-space: pre-wrap;
   word-break: break-all;

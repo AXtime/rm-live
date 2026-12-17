@@ -9,7 +9,15 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { requestAccountClaim, resendVerification } from '../../api/auth.js';
-import { checkClaim, checkSlug, claimClub, fetchMyClubs, startHandoff } from '../../api/clubs.js';
+import {
+  askToRejoin,
+  checkClaim,
+  checkSlug,
+  claimClub,
+  fetchMyClubs,
+  fetchRejoins,
+  startHandoff,
+} from '../../api/clubs.js';
 import ClaimSteps from '../../components/ClaimSteps.vue';
 import FormField from '../../components/FormField.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
@@ -57,6 +65,14 @@ const form = reactive({
   address: '',
   show: /** @type {'' | 'show' | 'hide'} */ (''),
 });
+/** Clubs this person ran that someone else already brought back: they ask to rejoin. */
+/** @type {import('vue').Ref<import('../../api/clubs.js').RejoinClub[]>} */
+const alreadyBack = ref([]);
+const asking = useForm();
+/** @param {import('../../api/clubs.js').RejoinClub} c */
+async function ask(c) {
+  if (await asking.run(async () => (await askToRejoin(c.slug), true))) c.asked = true;
+}
 /** 3 pick, 4 address, 5 old results, 6 done: a look around. */
 const step = ref(3);
 /** @type {import('vue').Ref<import('../../api/clubs.js').ClaimCheck | null>} */
@@ -71,7 +87,11 @@ const which = computed(() => (form.club ? { slug: form.club } : { key: form.key 
 
 onMounted(async () => {
   if (!auth.user?.emailVerified) return;
-  const result = await page.run(fetchMyClubs);
+  const result = await page.run(async () => {
+    const [mine, rejoin] = await Promise.all([fetchMyClubs(), fetchRejoins()]);
+    alreadyBack.value = rejoin.clubs;
+    return mine;
+  });
   if (!result) return;
   waiting.value = result.clubs.filter((c) => c.unclaimed && c.role === 'admin');
   const asked = typeof route.query.slug === 'string' ? route.query.slug : '';
@@ -285,11 +305,39 @@ const current = computed(() => {
     <template v-else-if="waiting">
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
 
+      <!-- Step 3, first: clubs someone else already brought back. Their Admins decide. -->
+      <section v-if="step === 3 && alreadyBack.length" class="card stack" aria-labelledby="back-h" data-testid="claim-rejoin">
+        <h2 id="back-h">Already back</h2>
+        <p>
+          Someone else brought {{ alreadyBack.length === 1 ? 'this club' : 'these clubs' }} back, so
+          {{ alreadyBack.length === 1 ? 'its' : 'their' }} Admins now decide who helps run
+          {{ alreadyBack.length === 1 ? 'it' : 'them' }}. Ask to rejoin, and they'll get an email to let
+          you in.
+        </p>
+        <p v-if="asking.error.value" class="alert" role="alert">{{ asking.error.value }}</p>
+        <ul class="rows back-list">
+          <li v-for="c in alreadyBack" :key="c.slug" class="row" data-testid="rejoin-club">
+            <div>
+              <strong>{{ c.name }}</strong>
+              <div class="muted">You were {{ c.role === 'admin' ? 'an Admin' : 'a Manager' }} on the old site</div>
+            </div>
+            <p v-if="c.asked" class="muted" role="status">Asked. Waiting for its Admins.</p>
+            <button v-else class="btn btn-primary" type="button" :disabled="asking.busy.value" @click="ask(c)">
+              Ask to rejoin
+            </button>
+          </li>
+        </ul>
+      </section>
+
       <!-- Step 3: which club. -->
       <form v-if="step === 3" class="card stack" novalidate data-testid="claim-pick" @submit.prevent="checkClub">
         <h1 ref="heading" tabindex="-1">Pick your club</h1>
         <p v-if="waiting.length">
           Your email and password are set. These clubs you ran on the old site are waiting for you.
+        </p>
+        <p v-else-if="alreadyBack.length">
+          No other club you ran on the old site is waiting to come back. To bring back another
+          club, enter its RM 2.3 cloud key.
         </p>
         <p v-else>
           None of the clubs you ran on the old site are waiting here: they may be back already, or
@@ -496,6 +544,12 @@ h1:focus {
 }
 .field-error {
   color: var(--color-danger);
+}
+.back-list {
+  margin-top: var(--space-4);
+}
+.row p {
+  margin: 0;
 }
 .done-list {
   display: grid;

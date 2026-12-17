@@ -7,6 +7,7 @@ import { clearSessionCookie, newToken, sessionStore, tokenToId } from '../auth/s
 import { auditRepo } from '../db/repos/audit.js';
 import { emailTokensRepo } from '../db/repos/emailTokens.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
+import { rejoinsRepo } from '../db/repos/rejoins.js';
 import { siteAdminLinksRepo } from '../db/repos/siteAdminLinks.js';
 import { usersRepo } from '../db/repos/users.js';
 import * as templates from '../mail/templates.js';
@@ -341,11 +342,15 @@ export function authRouter({ db, mailer, platformUrl, secure, loginThrottle, mai
         .listForUser(user.id)
         .filter((c) => c.unclaimed && c.role === 'admin')
         .map((c) => c.name);
+      const back = rejoinsRepo(db)
+        .listForUser(user.id)
+        .map((c) => c.name);
       sendInBackground(
         user.email,
         templates.claimAccount({
           name: user.name,
           clubs,
+          back,
           link: platformUrl(`/reset-password?token=${token}&next=${encodeURIComponent('/claim')}`),
         }),
       );

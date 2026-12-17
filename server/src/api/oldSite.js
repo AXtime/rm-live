@@ -12,6 +12,9 @@ import { eventsRepo } from '../db/repos/events.js';
 import { membershipsRepo } from '../db/repos/memberships.js';
 import { oldBackupsRepo } from '../db/repos/oldBackups.js';
 import { oldSiteRepo } from '../db/repos/oldSite.js';
+import { rejoinsRepo } from '../db/repos/rejoins.js';
+import { notify } from '../mail/notify.js';
+import * as templates from '../mail/templates.js';
 import { claimOldClub } from '../oldSite/claim.js';
 import { RESERVED_SLUGS } from '../tenant/reserved.js';
 import { HttpError } from './errors.js';
@@ -51,12 +54,15 @@ const CheckSchema = v.union(
 
 const ShowSchema = v.object({ shown: v.boolean('Say whether to show them') });
 
+const RejoinSchema = v.object({ slug: SlugSchema });
+
 const NO_CLUB =
   'No club from the old site uses that key. Check the cloud key in RM 2.3’s settings.';
 
 /**
  * @param {object} deps
  * @param {import('../db/sqlite.js').Db} deps.db
+ * @param {import('../mail/mailer.js').Mailer} deps.mailer
  * @param {import('./clubs.js').Urls} deps.urls
  * @param {import('../clubs/directory.js').ClubDirectory} deps.directory
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.claimLimit
@@ -65,7 +71,16 @@ const NO_CLUB =
  * @param {import('../clubs/seal.js').KeySealer | null} [deps.sealer] Seals new RM 3 keys (L12).
  * @returns {import('express').Router}
  */
-export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, sealer = null }) {
+export function oldSiteRouter({
+  db,
+  mailer,
+  urls,
+  directory,
+  claimLimit,
+  log,
+  hub,
+  sealer = null,
+}) {
   const router = Router();
   const clubs = clubsRepo(db);
   const keys = clubKeysRepo(db);
@@ -73,11 +88,26 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
   const old = oldSiteRepo(db);
   const audit = auditRepo(db);
   const oldBackups = oldBackupsRepo(db);
+  const rejoins = rejoinsRepo(db);
   // Every check and claim, whichever way, is limited per address too: generous for someone
   // stepping back and forth through the claim page, small for anyone probing clubs.
   const rateLimitAttempts = rateLimit({
     windowMs: 60 * 60 * 1000,
     limit: 60,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, _res, next) =>
+      next(
+        new HttpError('validation', 'Too many tries. Please wait an hour and try again.', {
+          status: 429,
+        }),
+      ),
+  });
+
+  // Reading which clubs wait to be rejoined: generous, for the claim page loading again.
+  const rateLimitReads = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    limit: 300,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: (_req, _res, next) =>
@@ -211,6 +241,58 @@ export function oldSiteRouter({ db, urls, directory, claimLimit, log, hub, seale
       key: result.key,
       oldResultsShown: result.shown,
     });
+  });
+
+  // Clubs this person ran on the old site that someone else has brought back: they ask to
+  // rejoin, and the club's Admins decide (on its admin page).
+  router.get('/clubs/rejoin', rateLimitReads, requireVerified, (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      clubs: rejoins.listForUser(auth.user.id).map((c) => ({
+        slug: c.slug,
+        name: c.name,
+        role: c.role,
+        asked: c.askedAt != null,
+        url: urls.club(c.slug, '/'),
+      })),
+    });
+  });
+
+  router.post('/clubs/rejoin', rateLimitAttempts, requireVerified, async (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const { slug } = parseBody(RejoinSchema, req.body);
+    const asked = db.transaction(() => {
+      const club = rejoins.listForUser(auth.user.id).find((c) => c.slug === slug);
+      if (!club) throw new HttpError('not_found', 'There is no club to rejoin at that address');
+      // Asking again sends nothing more: the Admins were told once.
+      if (club.askedAt != null) return null;
+      rejoins.markAsked(club.clubId, auth.user.id);
+      audit.add({
+        clubId: club.clubId,
+        userId: auth.user.id,
+        action: 'rejoin.asked',
+        detail: { userId: auth.user.id, name: auth.user.name },
+        ip: req.ip,
+      });
+      return club;
+    });
+    if (asked) {
+      await notify(
+        { mailer, log },
+        memberships.admins(asked.clubId).map((a) => a.email),
+        templates.rejoinAsked({
+          clubName: asked.name,
+          name: auth.user.name,
+          email: auth.user.email,
+          role: templates.roleName(asked.role),
+          link: urls.club(asked.slug, '/admin'),
+        }),
+      );
+    }
+    res.json({ asked: true });
   });
 
   router.get('/club/old-results', (req, res) => {

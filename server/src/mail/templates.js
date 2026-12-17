@@ -57,16 +57,52 @@ export function resetPassword({ name, link }) {
 /**
  * Taking back an account from the old live.axti.me (L11). It is a password-reset link: following
  * it proves the address, and the old site's password is never used.
- * @param {{ name: string, clubs: string[], link: string }} p
+ * @param {{ name: string, clubs: string[], link: string, back?: string[] }} p `back`: clubs
+ *   they ran that someone else already brought back.
  * @returns {{ subject: string, text: string }}
  */
-export function claimAccount({ name, clubs, link }) {
+export function claimAccount({ name, clubs, link, back = [] }) {
   const waiting = clubs.length
     ? `\n\nWaiting for you: ${clubs.join(', ')}, with ${clubs.length === 1 ? 'its' : 'their'} events, results and backups from the old site. Nothing is public until you choose.`
     : '';
+  const already = back.length
+    ? `\n\nAlready back: ${back.join(', ')}. Someone else brought ${back.length === 1 ? 'it' : 'them'} back; after choosing your password you can ask to rejoin.`
+    : '';
   return {
     subject: 'Claim your account from the old live.axti.me',
-    text: `Hi ${name},\n\nYour account from the old live.axti.me is on the new RM Live. To take it back, choose a password here:\n\n${link}${waiting}\n\nAfter that, RM Live walks you through bringing your club back. The link works once and expires in 1 hour. Your old password isn't used.${SIGN_OFF}`,
+    text: `Hi ${name},\n\nYour account from the old live.axti.me is on the new RM Live. To take it back, choose a password here:\n\n${link}${waiting}${already}\n\nAfter that, RM Live walks you through bringing your club back. The link works once and expires in 1 hour. Your old password isn't used.${SIGN_OFF}`,
+  };
+}
+
+/**
+ * To a club's Admins: one of its Admins from the old site took their account back and asks to
+ * rejoin the club (L11).
+ * @param {{ clubName: string, name: string, email: string, role: string, link: string }} p
+ * @returns {{ subject: string, text: string }}
+ */
+export function rejoinAsked({ clubName, name, email, role, link }) {
+  return {
+    subject: `${clubName}: ${name} asks to rejoin`,
+    text: `Hi,\n\n${name} <${email}> was ${/^[AEIOU]/.test(role) ? 'an' : 'a'} ${role} of ${clubName} on the old live.axti.me. They took their account back and ask to rejoin the club on RM Live.\n\nIf you know them, let them in as Admin or Manager on the club's admin page. If not, decline:\n\n${link}\n\nNothing changes until one of the club's Admins answers.${SIGN_OFF}`,
+  };
+}
+
+/**
+ * To someone who asked to rejoin a club: its Admins' answer (L11).
+ * @param {{ name: string, clubName: string, role: string | null, link: string }} p `role` null
+ *   when they declined.
+ * @returns {{ subject: string, text: string }}
+ */
+export function rejoinAnswered({ name, clubName, role, link }) {
+  if (!role) {
+    return {
+      subject: `${clubName} on RM Live`,
+      text: `Hi ${name},\n\nThe Admins of ${clubName} didn't let you rejoin the club on RM Live. If you think that's a mistake, ask one of them to invite you.${SIGN_OFF}`,
+    };
+  }
+  return {
+    subject: `You're back in ${clubName}`,
+    text: `Hi ${name},\n\nThe Admins of ${clubName} let you rejoin the club on RM Live as ${/^[AEIOU]/.test(role) ? 'an' : 'a'} ${role}.\n\nThe club's admin page: ${link}${SIGN_OFF}`,
   };
 }
 
