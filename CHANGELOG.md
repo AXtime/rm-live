@@ -22,6 +22,7 @@ All notable changes to RM Live. The format follows [Keep a Changelog](https://ke
 - The repo moved to the AXtime GitHub organization: the default source link is now https://github.com/AXtime/rm-live, and links to RM point at https://github.com/AXtime/axtime-rm.
 
 ### Fixed
+- Claiming an old club showed "0 backups" for a club whose RM 2.3 backups the backup import had already given it by cloud key (as happens when the old site is imported first). `POST /api/v1/clubs/claim/check` now counts those too. `docs/deploy.md` imports the old site before the old backups, as the rehearsal did.
 - **Connecting RM:** a pairing approved on live is collected by RM 3.0.0-alpha.5 too. That version polls with no body, which the “writes must send JSON” guard refused (415), so the key never reached RM. The poll, with its bearer poll secret, now passes the guard: a browser can't send that header cross-site.
 
 ### Added
