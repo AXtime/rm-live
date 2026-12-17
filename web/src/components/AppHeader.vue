@@ -4,6 +4,7 @@ import { computed } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth.js';
 import { useSiteStore } from '../stores/site.js';
+import ClubsMenu from './ClubsMenu.vue';
 import ThemeMenu from './ThemeMenu.vue';
 
 const site = useSiteStore();
@@ -40,13 +41,15 @@ const loginTo = computed(() => {
         v-if="site.club && site.platformHome"
         :href="site.platformHome"
         class="btn btn-link app-header-platform"
+        :class="{ 'in-menu': auth.loggedIn }"
         data-testid="header-platform"
       >
         <span class="app-header-platform-long">RM Live home</span>
         <span class="app-header-platform-short">RM Live</span>
       </a>
       <slot />
-      <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link app-header-account" data-testid="header-account">
+      <ClubsMenu v-if="auth.loggedIn" :key="auth.user?.id" />
+      <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link app-header-account in-menu" data-testid="header-account">
         {{ auth.user?.name || 'Account' }}
       </RouterLink>
       <RouterLink v-else :to="loginTo" class="btn btn-link" data-testid="header-login">Log in</RouterLink>
@@ -139,6 +142,10 @@ const loginTo = computed(() => {
   }
   .app-header-platform-short {
     display: inline;
+  }
+  /* Logged in, these two are in the account and clubs menu (ClubsMenu.vue) on phones. */
+  .in-menu {
+    display: none;
   }
 }
 @media print {

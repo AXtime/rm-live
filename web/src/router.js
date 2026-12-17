@@ -166,11 +166,12 @@ export const routes = [
 /**
  * Where to go after logging in: only a path on this site, never another origin.
  * @param {unknown} next The `next` query value.
+ * @param {string} [fallback] Where to go when `next` is missing or not safe.
  * @returns {string}
  */
-export function safeNext(next) {
-  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//')) return '/account';
-  if (next.includes('\\')) return '/account';
+export function safeNext(next, fallback = '/account') {
+  if (typeof next !== 'string' || !next.startsWith('/') || next.startsWith('//')) return fallback;
+  if (next.includes('\\')) return fallback;
   return next;
 }
 
