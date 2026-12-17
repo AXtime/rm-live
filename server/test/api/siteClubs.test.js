@@ -286,3 +286,22 @@ test('merge preview shows both clubs; duplicates pairs clubs that look the same 
   assert.equal(preview.body.into.people, 2);
   assert.equal(preview.body.from.people, 0);
 });
+
+test('a club’s Admins can’t take a brand address or keep moving; a site admin can (L25)', async (t) => {
+  const { url, boss } = await setup(t);
+  const admin = await onClub(url, 'nwr', 'alex@example.com');
+  assert.equal((await admin.put('/club/address', { slug: 'scca' })).status, 409);
+  // Five moves, each from the address the club has then.
+  let host = 'nwr';
+  for (let i = 1; i <= 5; i++) {
+    const api = await onClub(url, host, 'alex@example.com');
+    const res = await api.put('/club/address', { slug: `nwr-m${i}` });
+    assert.equal(res.status, 200, `move ${i}`);
+    host = `nwr-m${i}`;
+  }
+  const api = await onClub(url, host, 'alex@example.com');
+  assert.equal((await api.put('/club/address', { slug: 'nwr-m6' })).status, 409);
+  // Moving back to one it had is fine; a site admin has no cap and may use a brand name.
+  assert.equal((await api.put('/club/address', { slug: 'nwr-m1' })).status, 200);
+  assert.equal((await boss.put('/admin/clubs/nwr-m1/address', { slug: 'scca' })).status, 200);
+});

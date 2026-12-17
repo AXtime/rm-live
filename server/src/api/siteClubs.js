@@ -95,7 +95,7 @@ export function siteClubsRouter({ db, mailer, urls, directory, hub, log }) {
     const { slug } = parseBody(AddressSchema, req.body);
     const after = await changeClubAddress(
       { db, mailer, urls, log, directory },
-      { clubId: club.id, slug, actor: auth.user, ip: req.ip ?? null },
+      { clubId: club.id, slug, actor: auth.user, ip: req.ip ?? null, bySiteAdmin: true },
     );
     res.json({ club: after });
   });
@@ -114,7 +114,8 @@ export function siteClubsRouter({ db, mailer, urls, directory, hub, log }) {
 
   // Pairs of clubs that look like the same club (L25b), by the check registration uses: same
   // name, short name or website, or names a letter or two apart. Each pair can be merged.
-  // Its own path, so it can't be read as a club's address.
+  // Its own path, so it can't be read as a club's address. It compares every pair, so the page
+  // asks for it with a button rather than on every visit.
   router.get('/admin/club-duplicates', limit, requireSiteAdmin, (req, res) => {
     mustBePlatform(req);
     const all = clubs.listForMatching();

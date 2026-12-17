@@ -3,6 +3,10 @@ import { HttpError } from '../api/errors.js';
 import { clubsRepo } from '../db/repos/clubs.js';
 import { RESERVED_SLUGS } from '../tenant/reserved.js';
 import { recordClubChange } from './changes.js';
+import { NEEDS_APPROVAL } from './match.js';
+
+/** Old addresses a club's own Admins may leave behind; each stays the club's for good. */
+export const MAX_OLD_ADDRESSES = 5;
 
 /**
  * Move a club to a new web address (L25), for its Admins or a site admin. The old address keeps
@@ -21,6 +25,8 @@ import { recordClubChange } from './changes.js';
  * @param {string} change.slug The new address, already shaped by SlugSchema.
  * @param {import('../db/repos/users.js').User} change.actor
  * @param {string | null} change.ip
+ * @param {boolean} change.bySiteAdmin A site admin may give a sanctioning-body or brand name
+ *   (they are the approval registration asks for) and has no cap on old addresses.
  * @returns {Promise<import('../db/repos/clubs.js').Club>} The club at its new address.
  */
 export async function changeClubAddress({ db, mailer, urls, log, directory }, change) {
@@ -36,6 +42,18 @@ export async function changeClubAddress({ db, mailer, urls, log, directory }, ch
       throw new HttpError('validation', 'That is already the club’s address', {
         fields: { slug: 'That is already the club’s address' },
       });
+    }
+    if (!change.bySiteAdmin && NEEDS_APPROVAL.has(change.slug)) {
+      const message = 'Addresses like this one need the site admin’s approval. Ask them to set it.';
+      throw new HttpError('conflict', message, { fields: { slug: message } });
+    }
+    if (
+      !change.bySiteAdmin &&
+      !clubs.hadSlug(before.id, change.slug) &&
+      clubs.siteAdminDetail(before.id).oldSlugs.length >= MAX_OLD_ADDRESSES
+    ) {
+      const message = `The club has moved ${MAX_OLD_ADDRESSES} times. Ask the site admin to move it again.`;
+      throw new HttpError('conflict', message, { fields: { slug: message } });
     }
     const problem = RESERVED_SLUGS.has(change.slug)
       ? 'That address is reserved'

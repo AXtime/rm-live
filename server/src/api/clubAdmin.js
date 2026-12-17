@@ -148,11 +148,17 @@ export function clubAdminRouter({ db, storage, hub, mailer, urls, directory, log
   // A new web address (L25, Chris 2026-12-15: a club's Admins may move it). The old one keeps
   // redirecting; the page then opens on the new address, where the Admin signs in again.
   router.put('/club/address', async (req, res) => {
-    const { club, auth } = requireClubRole(db, req, 'admin');
+    const { club, auth, asSiteAdmin } = requireClubRole(db, req, 'admin');
     const { slug } = parseBody(AddressSchema, req.body);
     const after = await changeClubAddress(
       { db, mailer, urls, log, directory },
-      { clubId: club.id, slug, actor: auth.user, ip: req.ip ?? null },
+      {
+        clubId: club.id,
+        slug,
+        actor: auth.user,
+        ip: req.ip ?? null,
+        bySiteAdmin: Boolean(asSiteAdmin),
+      },
     );
     res.json({ club: details(after), url: urls.club(after.slug, '/admin') });
   });
