@@ -81,7 +81,7 @@ L0 to L3 are the critical path: after L3, RM 3's Phase 10 sender (P10.3) has a r
 ### Working rules
 - One branch and one PR per chunk, titled with the chunk ID (`L0: foundations`). Agents don't merge.
 - Each PR asks Copilot for a review: **lite** for docs and layout-only changes, **balanced** for logic.
-- Each PR updates the chunk's rows in the [mapping](#feature-mapping) below, `docs/features.md` if user-visible behaviour changed, and `CHANGELOG.md`.
+- Each PR updates the chunk's rows in the [mapping](#feature-mapping) below, `docs/features.md` if user-visible behaviour changed, and adds a changelog entry file in `changelog.d/` (see its README) instead of editing `CHANGELOG.md`.
 - `npm run check` (lint, types, tests, licenses, SPDX) passes before review.
 - The sample RM 2.3 backups in the repo root are real club data, excluded from git. Tests use anonymized fixtures only.
 

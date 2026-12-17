@@ -55,6 +55,7 @@ web/src/       api/ stores/ layouts/ views/ components/ styles/
 | Import the old site's database (a `mongodump` folder) | `npm run import:old-site -- <folder> [--dry-run]` (holds real accounts and keys: never commit or quote it) |
 | Import the old site's RM 2.3 backups | `npm run import:old-backups -- <folder> [--dry-run]` (a copy of the old bucket; same settings as the server) |
 | Database copy, restore, first site admin | `npm run db -- backup`, `npm run db -- fetch <YYYY-MM-DD> <file>`, `npm run db -- site-admin <email>` (production: [docs/deploy.md](docs/deploy.md)) |
+| Changelog: waiting entries / move them into CHANGELOG.md in a release PR | `npm run changelog` / `npm run changelog:release -- 0.2.0` (gathers `changelog.d/*.md` under `## [0.2.0] - today` and deletes them; run again after merging `main` into the release PR) |
 | Load test | `node scripts/load-test.js [--clubs 10] [--viewers 50] [--seconds 60]` |
 
 Settings come from `data/rmlive.config.json` (created on first run) and `RMLIVE_*` environment variables: `RMLIVE_PORT`, `RMLIVE_HOST`, `RMLIVE_BASE_DOMAIN` (`localhost` in dev, `axti.me` in production), `RMLIVE_TRUST_PROXY`, `RMLIVE_LOG_LEVEL`, `RMLIVE_DATA_DIR`, `RMLIVE_CONTACT_EMAIL` (shown on the privacy page), and for files `RMLIVE_STORAGE` (`disk` or `s3`) with `RMLIVE_STORAGE_BUCKET`, `RMLIVE_STORAGE_REGION`, `RMLIVE_STORAGE_ENDPOINT`, and for a bucket with its own credentials (R2) `RMLIVE_STORAGE_ACCESS_KEY_ID` and `RMLIVE_STORAGE_SECRET_ACCESS_KEY` (environment only). Backups are encrypted with `RMLIVE_BACKUP_KEY` (32 bytes in base64, environment only; required with `s3`). With `disk` and no key, one is made in `data/backup.key`: keep it, or the backups can't be read. Public photo files from RM (L18) go to their own bucket, `RMLIVE_PHOTOS_BUCKET`, served from `RMLIVE_PHOTOS_URL` (photos.axti.me); with `s3` and either unset, photos are off; with `disk` they go to `data/photos` and are served under `/photo-files/`. `RMLIVE_PHOTO_QUOTA_GB` (default 50) caps one club's photo files. Photo backups from RM (L21: originals and private photos) go encrypted to the private storage, like cloud backups, capped by `RMLIVE_PHOTO_BACKUP_QUOTA_GB` (default 100); they need the backup key. Web push for followed drivers signs with `RMLIVE_VAPID_PUBLIC_KEY` and `RMLIVE_VAPID_PRIVATE_KEY` (environment only; `npm run push:keys` makes a pair); with `disk` and none set, a pair is made in `data/vapid.json`, and with `s3` and none set, notifications are off.
@@ -66,7 +67,7 @@ Gotchas: `fetch()` can't set the `Host` header, so tests of host routing use `no
 2. Read neighbouring code and tests; match their patterns.
 3. Write tests first or alongside.
 4. Keep the change to the chunk; mention other fixes at the end instead of making them.
-5. Update the chunk's rows in the plan's feature mapping, `docs/features.md` if users see a change, and `CHANGELOG.md`.
+5. Update the chunk's rows in the plan's feature mapping and `docs/features.md` if users see a change, and add a changelog entry as a new file `changelog.d/<short-name>.<type>.md` (never edit `CHANGELOG.md` itself outside a release PR; see `changelog.d/README.md`).
 6. Run `npm run check`.
 7. One PR per chunk, titled with the chunk ID. Agents don't merge.
 

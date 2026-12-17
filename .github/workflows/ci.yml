@@ -31,9 +31,35 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      # lint, SPDX headers, design tokens, type check, tests, licenses
+      # lint, SPDX headers, design tokens, changelog.d names, type check, tests, licenses
       - run: npm run check
       - run: npm run build
+
+  changelog:
+    # Pull requests add a file to changelog.d/ instead of editing CHANGELOG.md, so they don't
+    # conflict there (changelog.d/README.md). Only the release PR, titled "chore(release): …",
+    # writes CHANGELOG.md. A warning, not a failure: fixing a typo in an old entry is fine.
+    name: changelog
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # The PR's merge commit and its first parent (the base), to list what the PR changes.
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - name: CHANGELOG.md edited only by release PRs
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          if git diff --name-only HEAD^1 HEAD | grep -qx 'CHANGELOG.md'; then
+            case "$TITLE" in
+              "chore(release)"*) echo "Release PR: CHANGELOG.md may change." ;;
+              *) echo "::warning file=CHANGELOG.md,title=Changelog entry::This PR edits CHANGELOG.md. Add a file to changelog.d/ instead (see changelog.d/README.md), so PRs don't conflict over the changelog." ;;
+            esac
+          else
+            echo "CHANGELOG.md not edited."
+          fi
 
   coverage:
     # Line and branch coverage of the unit and integration tests, uploaded to Codecov for the PR

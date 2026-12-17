@@ -25,5 +25,6 @@ Use your real name. If you forgot, `git commit --amend -s` fixes the last commit
 ## How to make a change
 1. Read [AGENTS.md](AGENTS.md) and find the chunk or feature in [conversion/plan.md](conversion/plan.md).
 2. Write tests with the change, and run `npm run check` before you push.
-3. Open one pull request per change, describe what it does and how you tested it, and list any new dependency with its license and why it's needed.
-4. Never include secrets or real people's data in code, tests, fixtures, logs or screenshots.
+3. If people would notice the change, add a changelog entry: a new file `changelog.d/<short-name>.<type>.md` (type `added`, `changed`, `fixed`…) with one list item, as [changelog.d/README.md](changelog.d/README.md) explains. Don't edit `CHANGELOG.md` itself; a release PR gathers the files into it, so pull requests don't conflict there.
+4. Open one pull request per change, describe what it does and how you tested it, and list any new dependency with its license and why it's needed.
+5. Never include secrets or real people's data in code, tests, fixtures, logs or screenshots.
