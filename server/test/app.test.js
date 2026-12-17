@@ -107,6 +107,8 @@ test('GET /api/v1/site says which site the host is', async (t) => {
   assert.deepEqual(JSON.parse(club.text), {
     kind: 'club',
     club: { name: 'Northwest Region', slug: 'nwr' },
+    // The header's way back to the platform: an absolute link, since `/` stays on the club.
+    platformHome: 'http://live.axti.me/',
     source,
     contact: null,
   });

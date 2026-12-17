@@ -223,7 +223,7 @@ export function createApp({
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
-  api.use(siteRouter({ version, sourceUrl, contactEmail }));
+  api.use(siteRouter({ version, sourceUrl, contactEmail, platformHome: platformUrl('/') }));
   if (db) {
     if (!mailer) throw new Error('createApp needs a mailer with a database');
     const secure = publicScheme === 'https';

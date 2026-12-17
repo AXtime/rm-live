@@ -2,7 +2,6 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { AXTIME_DOCS_URL, AXTIME_HOME_URL } from '../axtimeLinks.js';
 import { useAuthStore } from '../stores/auth.js';
 import { useSiteStore } from '../stores/site.js';
 import ThemeMenu from './ThemeMenu.vue';
@@ -35,12 +34,17 @@ const loginTo = computed(() => {
       </RouterLink>
     </div>
     <div class="app-header-end">
-      <!-- The other AXti.me sites. Phones get them in the footer instead, to keep the header to
-           one line. -->
-      <nav class="app-header-sites" aria-label="AXti.me">
-        <a :href="AXTIME_HOME_URL" class="btn btn-link" data-testid="header-axtime">About RM</a>
-        <a :href="AXTIME_DOCS_URL" class="btn btn-link" data-testid="header-docs">Docs</a>
-      </nav>
+      <!-- On a club's site the logo and "/" lead to the club's home, so this is the way back to
+           RM Live's home (every club, live today). The other AXti.me sites are in the footer. -->
+      <a
+        v-if="site.club && site.platformHome"
+        :href="site.platformHome"
+        class="btn btn-link app-header-platform"
+        data-testid="header-platform"
+      >
+        <span class="app-header-platform-long">RM Live home</span>
+        <span class="app-header-platform-short">RM Live</span>
+      </a>
       <slot />
       <RouterLink v-if="auth.loggedIn" to="/account" class="btn btn-link app-header-account" data-testid="header-account">
         {{ auth.user?.name || 'Account' }}
@@ -110,17 +114,12 @@ const loginTo = computed(() => {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.app-header-sites {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
+.app-header-platform {
   margin-inline-end: var(--space-2);
+  white-space: nowrap;
 }
-/* Small tablets and phones (and a club's long name) keep the header to one line. */
-@media (max-width: 48rem) {
-  .app-header-sites {
-    display: none;
-  }
+.app-header-platform-short {
+  display: none;
 }
 /* Phones: the club name matters more than the product name. */
 @media (max-width: 40rem) {
@@ -133,6 +132,13 @@ const loginTo = computed(() => {
   }
   .app-header-mark.has-club {
     display: block;
+  }
+  /* A shorter label leaves room for the club's name. */
+  .app-header-platform-long {
+    display: none;
+  }
+  .app-header-platform-short {
+    display: inline;
   }
 }
 @media print {
