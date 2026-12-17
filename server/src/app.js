@@ -27,6 +27,7 @@ import { siteRouter } from './api/site.js';
 import { siteAccountsRouter } from './api/siteAccounts.js';
 import { siteAdminRouter } from './api/siteAdmin.js';
 import { siteClubsRouter } from './api/siteClubs.js';
+import { siteStorageRouter } from './api/siteStorage.js';
 import { standingsRouter } from './api/standings.js';
 import { requireJsonWrites } from './api/validate.js';
 import { loadSession, requireSameOrigin } from './auth/middleware.js';
@@ -333,6 +334,16 @@ export function createApp({
     }
     api.use(siteAccountsRouter({ db, mailer, urls, log }));
     api.use(siteClubsRouter({ db, mailer, urls, directory: clubDirectory, hub, log }));
+    api.use(
+      siteStorageRouter({
+        db,
+        storage,
+        photoFiles: photos?.files ?? null,
+        photoQuotaBytes,
+        photoBackupQuotaBytes: photoBackups ? photoBackupQuotaBytes : null,
+        log,
+      }),
+    );
     api.use(
       siteAdminRouter({
         db,

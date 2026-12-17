@@ -22,6 +22,23 @@ import { del, get, patch, post, put } from './client.js';
  * @property {{ version: string, node: string, uptimeSec: number, schemaVersion: number | null, dbBytes: number | null, walBytes: number | null, diskFreeBytes: number | null, mail: string, storage: string, photos: boolean, nightly: boolean, lastNightly: NightlyRun | null, lastCopy: NightlyRun | null }} server
  */
 
+/**
+ * The Storage tab (L26).
+ * @typedef {object} SiteStorage
+ * @property {{ backups: number, backupBytes: number, photoBytes: number, photoBackupBytes: number }} totals
+ * @property {{ photoBytes: number, photoBackupBytes: number | null }} quotas Per club.
+ * @property {{ slug: string, name: string, status: string, unclaimed: boolean, backups: number, backupBytes: number, photoBytes: number, photoBackupBytes: number }[]} clubs
+ * @property {{ keepDays: number, runs: { startedAt: number, finishedAt: number, copied: boolean, copyBytes: number | null, problems: string[] }[] }} copies
+ * @property {{ count: number, oldestAt: number | null }} removals
+ * @property {{ slug: string, name: string, unclaimed: boolean, oldResultsShown: boolean, importedEvents: number, hiddenEvents: number }[]} visibility
+ */
+
+/** @returns {Promise<SiteStorage>} */
+export const fetchSiteStorage = () => get('/admin/storage');
+
+/** @returns {Promise<{ removed: number, failed: number, waiting: number }>} */
+export const retryRemovals = () => post('/admin/storage/removals/retry');
+
 /** @returns {Promise<SiteOverview>} */
 export const fetchSiteOverview = () => get('/admin/overview');
 

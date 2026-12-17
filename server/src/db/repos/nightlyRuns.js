@@ -53,6 +53,21 @@ export function nightlyRunsRepo(db) {
       return row ? toRun(row) : null;
     },
 
+    /**
+     * The latest runs, newest first (the Storage tab, L26).
+     * @param {number} [limit]
+     * @returns {NightlyRun[]}
+     */
+    recent(limit = 14) {
+      return db
+        .prepare(
+          `SELECT started_at, finished_at, copy_key, copy_bytes, problems FROM nightly_runs
+           ORDER BY started_at DESC, id DESC LIMIT ?`,
+        )
+        .all(limit)
+        .map(toRun);
+    },
+
     /** @returns {NightlyRun | null} The latest run whose database copy worked. */
     lastCopy() {
       const row = db
