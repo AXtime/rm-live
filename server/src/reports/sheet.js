@@ -95,9 +95,10 @@ const TABLE = {
 };
 
 // The cells after the place (and class): driver, car, best, gap to the leader, gap to the driver
-// ahead, runs.
+// ahead, runs. The runs part can only match one way (no `[\s\S]*?` inside a repeat), so a broken
+// row fails at once instead of backtracking for hours.
 const CELLS =
-  '<td nowrap>([\\s\\S]*?)</td><td nowrap>([\\s\\S]*?)</td><td><strong>([^<]*)</strong></td><td>([^<]*)</td><td>([^<]*)</td><td>((?:<div class="time(?: best)?">[\\s\\S]*?</div>)*)<div style="clear:left"></div></td></tr>';
+  '<td nowrap>([\\s\\S]*?)</td><td nowrap>([\\s\\S]*?)</td><td><strong>([^<]*)</strong></td><td>([^<]*)</td><td>([^<]*)</td><td>((?:<div class="time(?: best)?">[^<]*(?:<span class="pen">[^<]*</span>[^<]*)*</div>)*)<div style="clear:left"></div></td></tr>';
 // Later RM 2.3 builds mark trophy places in the class table with a T (`1T`).
 const CLASS_ROW = new RegExp(`^<td align="center">(\\d+)T?</td>${CELLS}$`);
 const RANKED_ROW = new RegExp(`^<td>(\\d+)</td><td>([^<]*)${CELLS}$`);

@@ -99,6 +99,17 @@ test('the cone penalty is read from the sheet, and 2 seconds when no best run ha
   assert.equal(parseSheet(rm2Sheet({ entries: none }))?.conePenaltyMs, 2000);
 });
 
+test('a broken row with many runs is refused quickly', () => {
+  const runs = Array.from({ length: 60 }, () => '45.100');
+  const html = rm2Sheet({ entries: [{ ...SAMPLE_ENTRIES[1], runs }] }).replaceAll(
+    '<div style="clear:left"></div>',
+    '',
+  );
+  const start = performance.now();
+  assert.equal(parseSheet(html), null);
+  assert.ok(performance.now() - start < 500, 'no runaway backtracking');
+});
+
 test('an empty event reads as no drivers', () => {
   assert.deepEqual(parseSheet(rm2Sheet({ entries: [] }))?.participants, []);
 });
