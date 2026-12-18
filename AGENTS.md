@@ -13,7 +13,7 @@ Each club is served on its own subdomain (`<slug>.axti.me`); the platform (sign-
 1. **Never copy code from the legacy app**, and **never copy the credentials** found in it (feature-parity SEC-01). Read it to learn behaviour, then write new code.
 2. **No secrets or real personal data** in code, tests, fixtures, logs or screenshots. The `axtime-backup_*` folders in the repo root are real club backups: they're git-ignored; never commit, quote or use them as fixtures.
 3. **Club isolation.** Club pages and APIs take the club from `req.tenant` (set from the host name), never from an id in the URL or body. Club keys authorize exactly one club. Tests prove one club can't read or change another's data.
-4. **Publish only results-sheet data**: names, car, number, class, times, ranks. Never store or serve member ids, contact details, notes or payment state.
+4. **Publish only results-sheet data**: names, car, number, class, times, ranks, and what RM announces to everyone at the event. Never store or serve member ids, contact details, notes or payment state.
 5. **Times are integer milliseconds** and PAX indexes integers in ten-thousandths, as in RM 3.
 6. **SQL lives only in `server/src/db/repos/`**, and **migrations are append-only** (`server/src/db/migrations/NNN_name.sql`; never edit one that's on `main`).
 7. **Every API write route has validation (valibot) and a permission check, with tests for both** (valid request, invalid body → 400, no permission → 401/403).

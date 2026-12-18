@@ -57,9 +57,21 @@ function toEvent(row) {
  * @property {number} sessions
  * @property {number} currentSession
  * @property {{ id: number, name: string, color: string, label: string }[]} runGroups
+ * @property {number | null} currentRunGroupId The run group on course now (A6).
+ * @property {Announcement[]} announcements Newest first (A6).
  * @property {MultiDay | null} multiDay The multi-day event this is a day of (L22), as RM sent it.
  * @property {number} seq
  * @property {number} updatedAt
+ */
+
+/**
+ * A message to everyone at the event, or to one run group (A6).
+ * @typedef {object} Announcement
+ * @property {number} id
+ * @property {string} text
+ * @property {number | null} runGroupId
+ * @property {number} at When it was sent, by RM's clock.
+ * @property {number} showUntil Pages show it as news until then.
  */
 
 /**
@@ -74,8 +86,8 @@ function toEvent(row) {
  */
 
 const PUBLIC_COLUMNS = `id, path_id, name, date, season_name, event_number, location_name,
-  cone_penalty_ms, max_runs_per_driver, sessions, current_session, run_groups, multi_day, seq,
-  updated_at`;
+  cone_penalty_ms, max_runs_per_driver, sessions, current_session, run_groups,
+  current_run_group_id, announcements, multi_day, seq, updated_at`;
 
 /** @param {Record<string, any>} row @returns {PublicEvent} */
 function toPublicEvent(row) {
@@ -92,6 +104,8 @@ function toPublicEvent(row) {
     sessions: Number(row.sessions),
     currentSession: Number(row.current_session),
     runGroups: JSON.parse(String(row.run_groups)),
+    currentRunGroupId: row.current_run_group_id == null ? null : Number(row.current_run_group_id),
+    announcements: JSON.parse(String(row.announcements)),
     multiDay: row.multi_day == null ? null : JSON.parse(String(row.multi_day)),
     seq: Number(row.seq),
     updatedAt: Number(row.updated_at),
@@ -124,6 +138,8 @@ const SEASON_KEY = `(CASE WHEN season_name <> '' THEN season_name
  * @property {number} sessions
  * @property {number} currentSession
  * @property {{ id: number, name: string, color: string, label: string }[]} runGroups
+ * @property {number | null} [currentRunGroupId] Left out by RM 2.3 sends.
+ * @property {Announcement[]} [announcements] Left out by RM 2.3 sends.
  * @property {MultiDay | null} [multiDay] Left out by RM 2.3 sends: not a day.
  */
 
@@ -205,7 +221,8 @@ export function eventsRepo(db) {
       db.prepare(
         `UPDATE events SET name = ?, date = ?, season_name = ?, event_number = ?,
            location_name = ?, cone_penalty_ms = ?, max_runs_per_driver = ?, sessions = ?,
-           current_session = ?, run_groups = ?, multi_day = ?, event_mark = ?, updated_at = ?
+           current_session = ?, run_groups = ?, current_run_group_id = ?, announcements = ?,
+           multi_day = ?, event_mark = ?, updated_at = ?
          WHERE id = ?`,
       ).run(
         f.name,
@@ -218,6 +235,8 @@ export function eventsRepo(db) {
         f.sessions,
         f.currentSession,
         JSON.stringify(f.runGroups),
+        f.currentRunGroupId ?? null,
+        JSON.stringify(f.announcements ?? []),
         f.multiDay ? JSON.stringify(f.multiDay) : null,
         mark,
         db.clock(),

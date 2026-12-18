@@ -9,6 +9,7 @@ What the live results pages (L5) and anyone else read from a club's address, `<s
 - `GET /api/v1/events/<pathId>` returns one event, whole:
   - `{ event, seq, participants, runs, stats, notBack }`.
   - `event` has the event fields RM sends (`name`, `date`, `runGroups`, …) plus `pathId` and `updatedAt`.
+  - `event.currentRunGroupId` is the run group on course (an id in `runGroups`, or null), and `event.announcements` is what the event announced, newest first: `[{ id, text, runGroupId, at, showUntil }]` (A6). `runGroupId` is null for everyone, and `at` and `showUntil` are epoch milliseconds by RM's clock: show one as news until `showUntil`. Tell messages apart by `id` and `at` together. Both come with live updates, and only the day of the event makes them news.
   - `participants` and `runs` carry RM's row id as `id`, and runs point to their driver with `participantId`.
   - `stats` is RM's eight categories, or null.
   - `event.multiDay` is as in the list above (L22). On day 2 or later, each participant also has RM's combined fields (`combinedMs`, `rankCombinedOverall`, `dayBestMs`, …, see sync-protocol "Multi-day events"), and `notBack` lists the earlier days' drivers who didn't come back: their last day's entry with `dayNumber`, that day's `pathId` and `dayBestMs`/`dayBestPaxMs` up to this day (0 after they stopped). It is empty otherwise, and for days whose next day isn't on live.

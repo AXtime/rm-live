@@ -19,7 +19,8 @@ const site = useSiteStore();
     <p>
       A club's RM sends what goes on a results sheet: drivers' names, car, number, class, run
       times, penalties and ranks. Nothing else from RM's registration is sent: no member numbers,
-      contact details, notes or payments. The club decides which events are published, and its
+      contact details, notes or payments. What the club announces during the event ("Blue: head to
+      grid") comes along too. The club decides which events are published, and its
       Admins and Managers can hide or delete them. If you'd like your name taken off a result, ask
       the club that ran the event.
     </p>
@@ -52,7 +53,7 @@ const site = useSiteStore();
     <p>
       Logging in sets one cookie that keeps you logged in for up to 30 days. RM Live doesn't use
       advertising or analytics, and nothing on the site tracks you. Your browser also remembers
-      your theme and the drivers you chose to watch; those stay on your device.
+      your theme, the drivers you chose to watch and the announcements you closed; those stay on your device.
     </p>
 
     <h2>Notifications</h2>

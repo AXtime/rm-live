@@ -3,6 +3,7 @@
      time and top PAX, and while it runs, the latest run. -->
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import { runGroupOnCourse } from '../../domain/announcements.js';
 import { agoText } from '../../domain/clubHome.js';
 import { driverName, formatTime, penaltyText, recentRuns } from '../../domain/results.js';
 
@@ -65,6 +66,10 @@ const session = computed(() => {
     ? `Session ${e.currentSession} of ${e.sessions}`
     : '';
 });
+const onCourse = computed(() => {
+  const group = runGroupOnCourse(props.event);
+  return group ? `${group.name} on course` : '';
+});
 const ago = computed(() => (props.updatedAt ? agoText(props.updatedAt, now.value) : ''));
 
 /**
@@ -120,8 +125,8 @@ const tiles = computed(() => {
     <div class="featured-top">
       <span v-if="live" class="pill pill-live"><span class="dot" aria-hidden="true"></span>Live now</span>
       <span v-else class="pill">Latest results</span>
-      <span v-if="live && (session || ago)" class="muted featured-when">
-        {{ [session, ago ? `updated ${ago}` : ''].filter(Boolean).join(' · ') }}
+      <span v-if="live && (session || onCourse || ago)" class="muted featured-when">
+        {{ [session, onCourse, ago ? `updated ${ago}` : ''].filter(Boolean).join(' · ') }}
       </span>
     </div>
     <div>
