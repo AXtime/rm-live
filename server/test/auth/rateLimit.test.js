@@ -54,3 +54,26 @@ test('addressLimit answers 429 in our error shape once an address uses up its wi
   assert.equal(third.status, 429);
   assert.equal(/** @type {any} */ (await third.json()).error.code, 'validation');
 });
+
+test('addressLimit for pages answers 429 as plain text; keyOf counts apart from the address', async (t) => {
+  const app = express();
+  app.use(
+    addressLimit({
+      limit: 1,
+      windowMs: 60 * 1000,
+      page: true,
+      keyOf: (req) => (req.path === '/free' ? 'free' : null),
+    }),
+  );
+  app.get(['/x', '/free'], (_req, res) => {
+    res.send('ok');
+  });
+  const base = await listen(t, app);
+  assert.equal((await fetch(`${base}/x`)).status, 200);
+  const limited = await fetch(`${base}/x`);
+  assert.equal(limited.status, 429);
+  assert.match(limited.headers.get('content-type') ?? '', /^text\/plain/);
+  assert.match(await limited.text(), /Too many requests/);
+  assert.equal((await fetch(`${base}/free`)).status, 200, 'its own count');
+  assert.equal((await fetch(`${base}/free`)).status, 429, 'with the same cap');
+});

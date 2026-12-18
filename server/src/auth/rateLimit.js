@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
 import { HttpError } from '../api/errors.js';
 
 /**
@@ -66,15 +66,28 @@ export function createRateLimiter({ limit, windowMs, clock = Date.now, maxEntrie
  * @param {object} options
  * @param {number} options.limit Requests allowed per window.
  * @param {number} options.windowMs
+ * @param {(req: import('express').Request) => string | null} [options.keyOf] A key to count the
+ *   request under instead of its address (null: its address).
+ * @param {boolean} [options.page] Answer with plain text, for a browser opening a page, rather
+ *   than our JSON error.
  * @returns {import('express').RequestHandler}
  */
-export function addressLimit({ limit, windowMs }) {
+export function addressLimit({ limit, windowMs, keyOf, page = false }) {
   return rateLimit({
     windowMs,
     limit,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
-    handler: (_req, _res, next) =>
-      next(new HttpError('validation', 'Too many requests. Wait a minute.', { status: 429 })),
+    keyGenerator: (req) => keyOf?.(req) ?? ipKeyGenerator(req.ip ?? ''),
+    handler: (_req, res, next) => {
+      if (!page) {
+        next(new HttpError('validation', 'Too many requests. Wait a minute.', { status: 429 }));
+        return;
+      }
+      res
+        .status(429)
+        .type('text/plain')
+        .send('Too many requests from your network. Wait a minute and reload.\n');
+    },
   });
 }

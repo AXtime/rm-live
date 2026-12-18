@@ -109,7 +109,7 @@ test('API calls and page loads count toward a cap per address', async (t) => {
   assert.match(unknown.headers.get('ratelimit-policy') ?? '', /q=2400/, 'all of /api');
   const page = await hostRequest(base, '/events', 'live.axti.me');
   assert.equal(page.status, 200);
-  assert.match(String(page.headers['ratelimit-policy'] ?? ''), /q=600/);
+  assert.match(String(page.headers['ratelimit-policy'] ?? ''), /q=1200/);
 });
 
 test('GET /api/v1/site says which site the host is', async (t) => {

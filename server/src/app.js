@@ -31,6 +31,7 @@ import { siteMailRouter } from './api/siteMail.js';
 import { siteStorageRouter } from './api/siteStorage.js';
 import { standingsRouter } from './api/standings.js';
 import { requireJsonWrites } from './api/validate.js';
+import { liveClubKeyId } from './auth/clubKey.js';
 import { loadSession, requireSameOrigin } from './auth/middleware.js';
 import { addressLimit, createRateLimiter } from './auth/rateLimit.js';
 import { createLoginThrottle } from './auth/throttle.js';
@@ -158,6 +159,16 @@ export function createApp({
   app.locals.directory = directory;
   app.locals.storage = storage;
   app.use(securityHeaders);
+  // API calls count toward one cap per address (`API_LIMIT`), checked before any other work.
+  // RM's calls with a live club key count per key instead, so spectators sharing the RM laptop's
+  // address (event Wi-Fi, carrier NAT) never use up its room.
+  const keyOf = db
+    ? (/** @type {import('express').Request} */ req) => {
+        const id = liveClubKeyId(db, req);
+        return id === null ? null : `club-key:${id}`;
+      }
+    : undefined;
+  app.use('/api', addressLimit({ ...API_LIMIT, keyOf }));
   app.use(tenantFromHost({ baseDomain, findClub: directory ? directory.find : findClub }));
   app.use(embedHeaders);
   app.use(compression());
@@ -411,8 +422,6 @@ export function createApp({
     }
   }
   mountApi?.(api);
-  // Every API call, RM's included, counts toward one cap per address (`API_LIMIT`).
-  app.use('/api', addressLimit(API_LIMIT));
   app.use('/api/v1', api);
 
   // RM 2.3's calls, at the paths it uses (L4, D-02).
@@ -453,10 +462,11 @@ export function createApp({
 /**
  * Caps per client address, far above what a person, a club's RM or a busy event sends (the
  * load test, ten clubs sending every second from one address, stays well under), so a single
- * address can't flood the server. Behind the proxy, the address is the visitor's (`trustProxy`).
+ * address can't flood the server. Behind the proxy, the address is the visitor's (`trustProxy`);
+ * many people can still share one (carrier NAT, event Wi-Fi), hence the room.
  */
 const API_LIMIT = { limit: 2400, windowMs: 60 * 1000 };
-const PAGE_LIMIT = { limit: 600, windowMs: 60 * 1000 };
+const PAGE_LIMIT = { limit: 1200, windowMs: 60 * 1000 };
 
 /**
  * Serve the built SPA: hashed files under /assets are cached for a year, everything else is
@@ -486,7 +496,7 @@ function mountWebApp(app, webDist) {
     serveStatic(req, res, next);
   });
   // The page itself (not its hashed files) is read from disk on each visit, so it has a cap too.
-  app.use(addressLimit(PAGE_LIMIT));
+  app.use(addressLimit({ ...PAGE_LIMIT, page: true }));
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (!existsSync(indexHtml)) {
