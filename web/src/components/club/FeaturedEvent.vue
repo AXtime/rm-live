@@ -4,9 +4,12 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { runGroupOnCourse } from '../../domain/announcements.js';
+import { clubToday } from '../../domain/clubDay.js';
 import { agoText } from '../../domain/clubHome.js';
 import { driverName, formatTime, penaltyText, recentRuns } from '../../domain/results.js';
+import { useSiteStore } from '../../stores/site.js';
 
+const site = useSiteStore();
 const props = defineProps({
   /** @type {import('vue').PropType<import('../../api/events.js').EventSummary>} */
   summary: { type: Object, required: true },
@@ -67,7 +70,9 @@ const session = computed(() => {
     : '';
 });
 const onCourse = computed(() => {
-  const group = runGroupOnCourse(props.event);
+  // Not the next morning, on a page left open overnight.
+  const today = props.summary.date === clubToday(site.club?.timeZone, new Date(now.value));
+  const group = today ? runGroupOnCourse(props.event) : null;
   return group ? `${group.name} on course` : '';
 });
 const ago = computed(() => (props.updatedAt ? agoText(props.updatedAt, now.value) : ''));

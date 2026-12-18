@@ -91,8 +91,10 @@ const timeOf = (ms) =>
   display: grid;
   gap: var(--space-2);
 }
+/* With nothing to show it takes no room, but it isn't hidden: a screen reader only speaks a message
+   added to a region that was already there. */
 .announcements:not(:has(p, details)) {
-  display: none;
+  position: absolute;
 }
 .news {
   display: grid;

@@ -5,9 +5,9 @@
 import { Search, Wifi, WifiOff } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
-import EventAnnouncements from '../../components/live/EventAnnouncements.vue';
 import CombinedList from '../../components/live/CombinedList.vue';
 import DriverDialog from '../../components/live/DriverDialog.vue';
+import EventAnnouncements from '../../components/live/EventAnnouncements.vue';
 import EventPhotos from '../../components/live/EventPhotos.vue';
 import RunTicker from '../../components/live/RunTicker.vue';
 import StandingsList from '../../components/live/StandingsList.vue';
