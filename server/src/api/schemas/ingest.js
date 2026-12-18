@@ -13,6 +13,10 @@ export const MAX_CHANGES = 20_000;
 /** Most days of one multi-day event (RM has no limit; a week is far beyond what clubs run). */
 const MAX_DAYS = 14;
 
+/** Most announcements RM sends with an event, and the longest (sync-protocol "Announcements"). */
+const MAX_ANNOUNCEMENTS = 20;
+const MAX_ANNOUNCEMENT_LENGTH = 280;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const int = v.pipe(
@@ -40,6 +44,23 @@ export const EventDataSchema = v.object({
     v.pipe(
       v.array(v.object({ id: int, name: text(50), color: text(30), label: text(20) })),
       v.maxLength(50),
+    ),
+    [],
+  ),
+  // A6: the run group on course now, and what the event announced, newest first.
+  currentRunGroupId: v.optional(nullableInt, null),
+  announcements: v.optional(
+    v.pipe(
+      v.array(
+        v.object({
+          id: int,
+          text: text(MAX_ANNOUNCEMENT_LENGTH),
+          runGroupId: v.optional(nullableInt, null),
+          at: int,
+          showUntil: int,
+        }),
+      ),
+      v.maxLength(MAX_ANNOUNCEMENTS),
     ),
     [],
   ),

@@ -304,3 +304,53 @@ test('joining is limited to the address’s own club and a few events', async (t
     assert.equal(error, 'not_found');
   }
 });
+
+test('announcements and the run group on course reach the event and its viewers (A6)', async (t) => {
+  const { url, client } = await setup(t);
+  const club = apiClient(url, { host: 'nwr.axti.test' });
+  const liveId = randomUUID();
+  const path = '2027-04-11-season-opener';
+  const event = async () => (await club.get(`/events/${path}`)).body.event;
+
+  // An RM that doesn't send them.
+  await client.full(liveId, 5);
+  assert.equal((await event()).currentRunGroupId, null);
+  assert.deepEqual((await event()).announcements, []);
+
+  const v = viewer(t, url, 'nwr.axti.test');
+  await v.join(path);
+  const toBlue = { id: 1, text: 'Head to grid', runGroupId: 1, at: 1000, showUntil: 2000 };
+  const toAll = { id: 2, text: 'Lunch at noon', runGroupId: null, at: 1500, showUntil: 3000 };
+  const change = (/** @type {number} */ id, /** @type {Record<string, unknown>} */ data) =>
+    client.delta(liveId, [
+      { id, kind: 'event', rowId: 0, deleted: false, data: { ...EVENT, ...data } },
+    ]);
+  // Only the fields the protocol lists are kept.
+  await change(6, {
+    currentRunGroupId: 1,
+    announcements: [toAll, { ...toBlue, createdBy: 'tk@example.org' }],
+  });
+  const [update] = await v.waitFor(1);
+  assert.equal(update.full, false);
+  assert.equal(update.event.currentRunGroupId, 1);
+  assert.deepEqual(update.event.announcements, [toAll, toBlue]);
+  assert.equal((await event()).currentRunGroupId, 1);
+  assert.deepEqual((await event()).announcements, [toAll, toBlue]);
+  // The list of events doesn't carry them.
+  assert.equal('announcements' in (await club.get('/events')).body.events[0], false);
+
+  // Removed on RM: simply left out.
+  await change(7, { announcements: [toAll] });
+  assert.deepEqual((await event()).announcements, [toAll]);
+  assert.equal((await event()).currentRunGroupId, null);
+
+  // More or longer than the protocol allows is refused, and nothing changes.
+  for (const announcements of [
+    Array.from({ length: 21 }, (_, i) => ({ ...toAll, id: i })),
+    [{ ...toAll, text: 'x'.repeat(281) }],
+    [{ ...toAll, showUntil: 'noon' }],
+  ]) {
+    assert.equal((await change(8, { announcements })).status, 400);
+  }
+  assert.deepEqual((await event()).announcements, [toAll]);
+});

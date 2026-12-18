@@ -7,6 +7,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import CombinedList from '../../components/live/CombinedList.vue';
 import DriverDialog from '../../components/live/DriverDialog.vue';
+import EventAnnouncements from '../../components/live/EventAnnouncements.vue';
 import EventPhotos from '../../components/live/EventPhotos.vue';
 import RunTicker from '../../components/live/RunTicker.vue';
 import StandingsList from '../../components/live/StandingsList.vue';
@@ -17,6 +18,8 @@ import { useLiveEvent } from '../../composables/useLiveEvent.js';
 import { useMediaQuery } from '../../composables/useMediaQuery.js';
 import { usePushFollows } from '../../composables/usePushFollows.js';
 import { useWatchList } from '../../composables/useWatchList.js';
+import { runGroupOnCourse } from '../../domain/announcements.js';
+import { clubToday } from '../../domain/clubDay.js';
 import {
   combinedClassGroups,
   combinedStandings,
@@ -168,6 +171,14 @@ const tick = setInterval(() => {
   now.value = Date.now();
 }, 10_000);
 onBeforeUnmount(() => clearInterval(tick));
+/** The event is today's, by the club's clock: announcements and the group on course are news. */
+const today = computed(
+  () => live.event.value?.date === clubToday(site.club?.timeZone, new Date(now.value)),
+);
+const onCourse = computed(() => {
+  const group = today.value ? runGroupOnCourse(live.event.value) : null;
+  return group ? (runGroups.value.get(group.id) ?? null) : null;
+});
 const updated = computed(() => {
   if (!live.updatedAt.value) return '';
   const minutes = Math.floor((now.value - live.updatedAt.value) / 60_000);
@@ -225,6 +236,10 @@ function scrollTo(id) {
         <div>
           <h1>{{ title }}</h1>
           <p class="muted">{{ subtitle }}</p>
+          <p v-if="onCourse" class="on-course" data-testid="on-course">
+            <span class="run-group-swatch" :style="{ background: onCourse.color }" aria-hidden="true" />
+            {{ onCourse.name }} on course
+          </p>
         </div>
         <p class="live-status muted" role="status">
           <component
@@ -256,6 +271,14 @@ function scrollTo(id) {
           </template>
         </span>
       </nav>
+
+      <EventAnnouncements
+        v-if="today"
+        :items="live.event.value?.announcements ?? []"
+        :run-groups="runGroups"
+        :now="now"
+        :storage-key="`${site.club?.slug ?? ''}:${pathId}`"
+      />
 
       <RunTicker :runs="live.runs.value" :drivers="drivers" @select="open" />
 
@@ -419,6 +442,13 @@ function scrollTo(id) {
 </template>
 
 <style scoped>
+.on-course {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-weight: 700;
+}
 .live {
   max-width: 80rem;
   margin-inline: auto;
