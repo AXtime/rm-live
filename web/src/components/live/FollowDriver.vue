@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- "Notify me" for one driver (A1): a notification on this device for each of their runs as it
-     finishes, and when a run changes afterwards (more cones, a DNF). On iPhone and iPad it says how
+     finishes, when a run changes afterwards (more cones, a DNF), and for what the event announces
+     to everyone or to the car's run group (L36). On iPhone and iPad it says how
      to get there: Apple allows notifications only for a site added to the Home Screen. -->
 <script setup>
 import { Bell, BellOff } from '@lucide/vue';
@@ -35,8 +36,8 @@ const busy = computed(() => props.push.busy.value === key.value);
       <p class="muted small">
         {{
           following
-            ? `This device gets a notification as each run of #${key} finishes, and if one changes later.`
-            : 'Each run’s time and class place on this device as it finishes, while the event is on live.'
+            ? `This device gets a notification as each run of #${key} finishes, if one changes later, and for the event’s announcements.`
+            : 'Each run’s time and class place on this device as it finishes, and what the event announces.'
         }}
       </p>
     </template>

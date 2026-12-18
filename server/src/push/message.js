@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// What a followed driver's notification says (A1). Pure: no I/O, no clock.
+// What a follower's notification says: a run (A1) or an announcement (L36). Pure: no I/O, no clock.
 
 /**
  * The parts of a run a notification is about. When any of them changes after followers were
@@ -80,4 +80,18 @@ export function runMessage({ participant, run, tag, update, url }) {
     url,
     tag,
   };
+}
+
+/**
+ * The notification for something the event announced, in the words its page uses.
+ * @param {object} input
+ * @param {string} input.eventName
+ * @param {string} input.text
+ * @param {string} [input.group] The run group it's for; left out when it's for everyone.
+ * @param {string} input.tag One per announcement.
+ * @param {string} input.url The event's live results.
+ * @returns {{ title: string, body: string, url: string, tag: string }}
+ */
+export function announcementMessage({ eventName, text, group, tag, url }) {
+  return { title: eventName, body: group ? `${group}: ${text}` : text, url, tag };
 }

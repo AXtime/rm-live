@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { eventRowsRepo } from '../db/repos/events.js';
 import { pushRepo } from '../db/repos/push.js';
-import { runMessage, runState } from './message.js';
+import { announcementMessage, runMessage, runState } from './message.js';
 
 // After each ingest batch (RM 3 or RM 2.3) commits, tell the followers of each changed event's
-// cars about their runs (A1, iOS and iPadOS app plan "Push notifications"):
+// cars about their runs and what it announces (A1, iOS and iPadOS app plan "Push notifications"):
 // - A run that finished in the last few minutes, that followers haven't been told about: its
 //   time, penalty and class place.
 // - A run a device was told about whose time, cones or penalty changed since: a follow-up, to
@@ -14,9 +14,18 @@ import { runMessage, runState } from './message.js';
 //   not tried again: a late notification is worse than none.
 // - Never stale: a run that finished longer ago than the window (an event that comes online late,
 //   or RM's clock far off) is never sent.
+// - What the event announces (L36) goes the same way, once per device however many cars it
+//   follows: a message to everyone to every follower, one for a run group to followers of a car in
+//   it.
 
-/** How recent a finish must be (by RM's finish time) to be worth a notification. */
+/** How recent a finish or announcement must be (by RM's clock) to be worth a notification. */
 export const FRESH_MS = 5 * 60 * 1000;
+
+/**
+ * Most announcements one event sends as notifications within FRESH_MS, so a slip at the timing
+ * computer can't fill people's phones. The rest still show on the event's page.
+ */
+export const MAX_FRESH_ANNOUNCEMENTS = 5;
 
 /** Most messages in flight at once. */
 const CONCURRENCY = 20;
@@ -26,7 +35,8 @@ const CONCURRENCY = 20;
  * @typedef {object} Outgoing
  * @property {import('../db/repos/push.js').PushFollower} to
  * @property {{ title: string, body: string, url: string, tag: string }} payload
- * @property {string} topic Lets the push service replace an undelivered message for the same run.
+ * @property {string} topic Lets the push service replace an undelivered message for the same run
+ *   or announcement.
  */
 
 /** @param {string} car Car numbers match the way people type them: trimmed, any case. */
@@ -71,12 +81,12 @@ export function collectMessages(db, eventId, clubUrl) {
       runs.push({ id: row.rowId, data: row.data });
     }
   }
-  if (participants.size === 0) return [];
+
+  const url = clubUrl(info.clubSlug, `/e/${info.pathId}`);
+  const out = collectAnnouncements(push, eventId, info, { byCar, participants, now, url });
+  if (participants.size === 0) return out;
 
   const told = push.runStates(eventId);
-  const url = clubUrl(info.clubSlug, `/e/${info.pathId}`);
-  /** @type {Outgoing[]} */
-  const out = [];
   for (const run of runs) {
     const participant = participants.get(Number(run.data.participantId));
     if (!participant) continue;
@@ -98,6 +108,57 @@ export function collectMessages(db, eventId, clubUrl) {
         url,
       });
       out.push({ to, payload: messages[kind], topic: `r${eventId}x${run.id}` });
+    }
+  }
+  return out;
+}
+
+/**
+ * What the event announced that its followers haven't been told, oldest first; recorded as told.
+ * @param {ReturnType<typeof pushRepo>} push
+ * @param {number} eventId
+ * @param {NonNullable<ReturnType<ReturnType<typeof pushRepo>['eventInfo']>>} info
+ * @param {object} about
+ * @param {Map<string, import('../db/repos/push.js').PushFollower[]>} about.byCar
+ * @param {Map<number, Record<string, any>>} about.participants Followed participants.
+ * @param {number} about.now
+ * @param {string} about.url
+ * @returns {Outgoing[]}
+ */
+function collectAnnouncements(push, eventId, info, { byCar, participants, now, url }) {
+  // RM sends them newest first. The oldest of a burst go out: they were there before the slip.
+  const fresh = info.announcements
+    .filter((a) => Math.abs(now - a.at) <= FRESH_MS)
+    .reverse()
+    .slice(0, MAX_FRESH_ANNOUNCEMENTS);
+  if (fresh.length === 0) return [];
+  const told = push.toldAnnouncements(eventId);
+  /** @type {Outgoing[]} */
+  const out = [];
+  for (const a of fresh) {
+    /** @type {Map<number, import('../db/repos/push.js').PushFollower>} By device. */
+    const audience = new Map();
+    if (a.runGroupId === null) {
+      for (const list of byCar.values()) for (const f of list) audience.set(f.deviceId, f);
+    } else {
+      for (const p of participants.values()) {
+        if (p.runGroupId !== a.runGroupId) continue;
+        for (const f of byCar.get(normalizeCar(String(p.carNumber))) ?? []) {
+          audience.set(f.deviceId, f);
+        }
+      }
+    }
+    const payload = announcementMessage({
+      eventName: info.name,
+      text: a.text,
+      group: info.runGroups.find((g) => g.id === a.runGroupId)?.name,
+      tag: `announcement-${eventId}-${a.id}-${a.at}`,
+      url,
+    });
+    for (const to of audience.values()) {
+      if (told.has(`${to.deviceId}:${a.id}:${a.at}`)) continue;
+      push.setAnnouncementTold(to.deviceId, eventId, a);
+      out.push({ to, payload, topic: `a${eventId}x${a.id}` });
     }
   }
   return out;

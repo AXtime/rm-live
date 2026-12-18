@@ -1,0 +1,1 @@
+- **Notifications for announcements:** people who asked to be notified of a driver's runs now also get what the event announces. A message to everyone goes to all of them; one to a run group ("Blue: head to grid") only to those following a car in that group. Each goes once, and only within 5 minutes of being sent. Migration 031.
