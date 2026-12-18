@@ -2,6 +2,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { clubDirectory, recentResults, todayEvents } from '../api/live.js';
+import HeroRotator from './HeroRotator.vue';
 
 /** @type {import('vue').Ref<import('../api/live.js').TodayEvent[]>} */
 const today = ref([]);
@@ -115,6 +116,9 @@ const features = [
   },
 ];
 
+/** The banner's slides, in order: what RM Live is, then a way back in for the old site's clubs. */
+const heroSlides = [{ label: 'Your club, live' }, { label: 'Claim your old club' }];
+
 const shownClubs = computed(() => {
   const q = clubFilter.value.trim().toLowerCase();
   if (!q) return clubs.value;
@@ -128,21 +132,46 @@ const shownClubs = computed(() => {
   <div class="home" data-testid="platform-home">
     <section class="hero" aria-labelledby="hero-h">
       <div class="hero-text">
-        <a v-if="today.length" class="live-pill" href="#today-h">
-          <span class="live-dot" aria-hidden="true"></span>
-          {{ count(today.length, 'event', 'events') }} on today
-        </a>
-        <p v-else class="eyebrow">AXti.me RM Live</p>
-        <h1 id="hero-h">Autocross results, <span class="hero-accent">live from the grid.</span></h1>
-        <p class="hero-lede">
-          Every run, cone and time, straight from the timing table to your phone, tablet or the
-          big screen. No refreshing, no waiting for the results email.
-        </p>
-        <div class="hero-actions">
-          <a v-if="today.length" class="btn btn-primary btn-big" href="#today-h">Follow today's events</a>
-          <RouterLink v-else class="btn btn-primary btn-big" to="/results">See recent results</RouterLink>
-          <a class="btn btn-big" href="#clubs-h">Find your club</a>
-        </div>
+        <HeroRotator :slides="heroSlides" label="About RM Live">
+          <template #slide-0>
+            <div class="slide">
+              <a v-if="today.length" class="live-pill" href="#today-h">
+                <span class="live-dot" aria-hidden="true"></span>
+                {{ count(today.length, 'event', 'events') }} on today
+              </a>
+              <p v-else class="eyebrow">AXti.me RM Live</p>
+              <h1 id="hero-h" class="hero-title">
+                Your club's results, standings and photos,
+                <span class="hero-accent">live from the timer.</span>
+              </h1>
+              <p class="hero-lede">
+                Every run, cone and time goes straight from AXti.me RM at the timing table to your
+                phone, tablet or the big screen, and every season stays on your club's page.
+              </p>
+              <div class="hero-actions">
+                <a v-if="today.length" class="btn btn-primary btn-big" href="#today-h">Follow today's events</a>
+                <RouterLink v-else class="btn btn-primary btn-big" to="/results">See recent results</RouterLink>
+                <a class="btn btn-big" href="#clubs-h">Find your club</a>
+              </div>
+            </div>
+          </template>
+          <template #slide-1>
+            <div class="slide" data-testid="claim-slide">
+              <p class="eyebrow">Used the old live.axti.me?</p>
+              <h2 id="claim-h" class="hero-title">
+                Your old club came with us.
+                <span class="hero-accent">Claim it.</span>
+              </h2>
+              <p class="hero-lede">
+                Accounts, clubs, events, results and RM 2.3 cloud backups from the old site are
+                waiting here. Claim yours with your old email or your club's cloud key.
+              </p>
+              <div class="hero-actions">
+                <RouterLink class="btn btn-primary btn-big" to="/claim">Claim your old account and club</RouterLink>
+              </div>
+            </div>
+          </template>
+        </HeroRotator>
       </div>
       <div class="hero-art" aria-hidden="true">
         <div class="hero-stage">
@@ -151,17 +180,6 @@ const shownClubs = computed(() => {
         </div>
       </div>
     </section>
-
-    <aside class="claim-strip" aria-labelledby="claim-h" data-testid="claim-strip">
-      <div class="claim-text">
-        <h2 id="claim-h">Used the old live.axti.me?</h2>
-        <p>
-          Your account, your club, and its events, results and RM 2.3 backups from the old site are
-          waiting here. Claim them with your old email or your club's cloud key.
-        </p>
-      </div>
-      <RouterLink class="btn btn-primary btn-big" to="/claim">Claim your old account and club</RouterLink>
-    </aside>
 
     <p v-if="status === 'loading'" class="muted">Loading…</p>
     <p v-else-if="status === 'error'" class="alert" role="alert">
@@ -320,13 +338,16 @@ const shownClubs = computed(() => {
   }
 }
 .hero-text {
+  min-width: 0;
+}
+.slide {
   display: grid;
   gap: var(--space-4);
   justify-items: start;
 }
-.hero h1 {
+.hero-title {
   margin: 0;
-  font-size: clamp(2rem, 5vw, 3.5rem); /* tokens-ok: fluid display size between --font-size-5 and the display scale */
+  font-size: clamp(1.875rem, 4.2vw, 3rem); /* tokens-ok: fluid display size between --font-size-5 and the display scale */
   line-height: 1.1;
   letter-spacing: -0.02em;
 }
@@ -457,28 +478,6 @@ const shownClubs = computed(() => {
   to {
     background-position: -2.75rem 0;
   }
-}
-
-/* Claiming from the old site: a band under the hero, words beside the button on a wide screen. */
-.claim-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-4);
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-5);
-  border-radius: var(--radius-3);
-  border: var(--border-width) solid var(--color-accent);
-  background: var(--color-accent-soft);
-}
-.claim-text {
-  display: grid;
-  flex: 1 1 24rem;
-  gap: var(--space-2);
-}
-.claim-text h2,
-.claim-text p {
-  margin: 0;
 }
 
 /* The numbers strip. */
