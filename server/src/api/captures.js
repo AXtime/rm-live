@@ -4,12 +4,14 @@ import express from 'express';
 import { rateLimit } from 'express-rate-limit';
 import * as v from 'valibot';
 import { mustBePlatform } from '../auth/clubAccess.js';
+import { clubFromKey } from '../auth/clubKey.js';
 import { mustAuth, requireSiteAdmin } from '../auth/middleware.js';
 import { decrypt, encrypt } from '../backups/crypto.js';
 import { createGate } from '../backups/store.js';
-import { readZipEntry, zipEntries } from '../backups/zip.js';
+import { checkCapture } from '../captures/check.js';
 import { auditRepo } from '../db/repos/audit.js';
-import { capturesRepo } from '../db/repos/captures.js';
+import { captureBlocksRepo, capturesRepo } from '../db/repos/captures.js';
+import { clubsRepo } from '../db/repos/clubs.js';
 import { fileRemovalsRepo } from '../db/repos/fileRemovals.js';
 import { whileUploading } from '../storage/removals.js';
 import { HttpError } from './errors.js';
@@ -17,8 +19,8 @@ import { readBody } from './ingest.js';
 import { parseBody } from './validate.js';
 
 // Timer captures (L33): RM's timer test (its P5.9 capture kit) records what a club's timer
-// sends, labels it, and offers "Send to AXti.me". That send comes here with no account: a zip of
-// cap-*.axtcap recordings with the draft truth and report. Chris (2026-12-16): the readings are
+// sends, labels it, and offers "Send to AXti.me". That send comes here from an RM paired with a
+// club on live: a zip of cap-*.axtcap recordings with the draft truth and report. Chris (2026-12-16): the readings are
 // not public. They are kept encrypted in the private file storage, only site admins list and
 // download them, and nothing here publishes them or sends them anywhere else (GitHub included).
 // A developer picks the ones that become test fixtures by hand.
@@ -27,6 +29,13 @@ import { parseBody } from './validate.js';
 // "Send to AXti.me", with `X-Capture-Mode: recording`: a zip holding an anonymized `.axtrec`
 // (itself a zip of manifest.json, start.db, inputs.jsonl and end.json) instead of an `.axtcap`,
 // with a larger cap since a whole day's inputs and start database are bigger.
+//
+// Who may send (Chris, 2026-12-18): only an RM paired with a club, so the upload carries the
+// club's key as sync does (`Authorization: Bearer`). Live knows which club sent each capture,
+// counts sends per club, and a site admin can stop one club from sending. An RM that isn't
+// paired offers "Download and email" to captures@axti.me instead. Since a key can leak, every
+// upload is also checked file by file and kept only as the zip live builds again from what it
+// read (captures/check.js), never as it arrived.
 
 /** Most bytes one capture may be (the RM capture kit checks the same before sending). */
 export const MAX_CAPTURE_BYTES = 5 * 1024 * 1024;
@@ -40,16 +49,14 @@ export const MAX_RECORDING_BYTES = 10 * 1024 * 1024;
  */
 export const maxBytes = (mode) => (mode === 'recording' ? MAX_RECORDING_BYTES : MAX_CAPTURE_BYTES);
 
-/** Most entries one capture's zip may list. */
-const MAX_ENTRIES = 200;
-
 /**
- * Limits on what anyone can send, since no account is needed: per address, all together per
- * day, and what is kept at once. Past the last two, sends are refused until a site admin clears
- * old captures.
+ * Limits on what can be sent: per address (counted before the key is checked), per club, all
+ * together per day, and what is kept at once. Past the last two, sends are refused until a site
+ * admin clears old captures.
  */
 export const CAPTURE_LIMITS = {
   perAddressPerHour: 10,
+  perClubPerHour: 10,
   perDay: 200,
   count: 2000,
   bytes: 2 * 1024 ** 3,
@@ -130,56 +137,33 @@ function decodedHeader(req, name) {
   }
 }
 
+/** @type {Record<string, string>} */
+const MODE_NAMES = {
+  guided: 'guided timer test',
+  live: 'live view recording',
+  'event-day': 'event day (timer recordings)',
+  recording: 'event-day recording',
+};
+
 /**
- * The zip's entry names, or a 415 when the body isn't a zip with at least one recording in it:
- * an `.axtcap` for the timer test's modes, an `.axtrec` for an event-day recording.
- * @param {Buffer} data
- * @param {string} [mode]
- * @returns {string[]}
+ * The README.txt live writes into the zip it keeps, in place of the one RM sent.
+ * @param {{ mode: string, club: { name: string, slug: string }, timer: string, note: string, rmVersion: string, receivedAt: number }} about
  */
-export function captureFiles(data, mode = 'guided') {
-  const recording = mode === 'recording';
-  const notZip = (/** @type {string} */ why) =>
-    new HttpError(
-      'validation',
-      recording
-        ? `The recording must be a zip holding an event-day recording: ${why}`
-        : `The capture must be a zip of timer recordings: ${why}`,
-      { status: 415 },
-    );
-  if (data.length < 4 || data.readUInt32LE(0) !== 0x04034b50) throw notZip('this is not a zip');
-  let entries;
-  try {
-    entries = zipEntries(data);
-  } catch {
-    throw notZip('the zip is damaged');
-  }
-  if (entries.length > MAX_ENTRIES) throw notZip(`it has more than ${MAX_ENTRIES} files`);
-  const names = entries.map((e) => e.name.slice(0, 200));
-  if (recording) {
-    const recs = names.filter((n) => /\.axtrec$/i.test(n));
-    if (!recs.length) throw notZip('it has no .axtrec recording');
-    // Entries are read back by file name alone, so two with one name could hide one unchecked.
-    const bases = recs.map((n) => n.split('/').pop());
-    if (new Set(bases).size !== bases.length) throw notZip('two recordings have the same name');
-    // Only anonymized recordings may come here (Phase 17 keeps members' names and contact
-    // details off live): each .axtrec's manifest must say so, or the send is refused.
-    for (const name of recs) {
-      let manifest;
-      try {
-        const inner = readZipEntry(data, /** @type {string} */ (name.split('/').pop()));
-        manifest = inner && JSON.parse(String(readZipEntry(inner, 'manifest.json') ?? ''));
-      } catch {
-        manifest = null;
-      }
-      if (manifest?.anonymized !== true) {
-        throw notZip(`${name} is not an anonymized recording (its manifest must say so)`);
-      }
-    }
-  } else if (!names.some((n) => /\.axtcap$/i.test(n))) {
-    throw notZip('it has no .axtcap recording');
-  }
-  return names;
+export function captureReadme({ mode, club, timer, note, rmVersion, receivedAt }) {
+  return [
+    'A timer capture sent to live.axti.me (RM Live) from AXti.me RM.',
+    '',
+    `Kind: ${MODE_NAMES[mode] ?? mode}`,
+    `Club: ${club.name} (${club.slug})`,
+    ...(timer ? [`Timer: ${timer}`] : []),
+    ...(rmVersion ? [`RM version: ${rmVersion}`] : []),
+    `Received: ${new Date(receivedAt).toISOString()}`,
+    ...(note ? ['', 'Note from the club:', note] : []),
+    '',
+    'The club agreed it may be used, anonymized, as test data. It is private: never post it',
+    'anywhere as it is. Live checked every file and built this zip again from what it read.',
+    '',
+  ].join('\n');
 }
 
 /**
@@ -190,6 +174,7 @@ const captureItem = (c) => ({
   receipt: c.id,
   mode: c.mode,
   timer: c.timer,
+  clubId: c.clubId,
   clubName: c.clubName,
   note: c.note,
   rmVersion: c.rmVersion,
@@ -207,6 +192,8 @@ const captureItem = (c) => ({
  * @param {Buffer} deps.key The backup key; captures are encrypted with it.
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.addressLimit
  *   Sends per address.
+ * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.clubLimit
+ *   Sends per club.
  * @param {typeof CAPTURE_LIMITS} [deps.limits]
  * @param {number} [deps.readDeadlineMs] How long a 5 MB body may take to arrive (5 MB in two
  *   minutes is about 350 kbit/s, slower than a weak phone hotspot). A recording, up to 10 MB,
@@ -220,12 +207,14 @@ export function capturesRouter({
   storage,
   key,
   addressLimit,
+  clubLimit,
   limits = CAPTURE_LIMITS,
   readDeadlineMs = 2 * 60 * 1000,
   maxReading = 8,
 }) {
   const router = express.Router();
   const repo = capturesRepo(db);
+  const blocks = captureBlocksRepo(db);
   const removals = fileRemovalsRepo(db);
   // A body is read under its address's own turn (one at a time per address), with a deadline,
   // so a sender on a slow or stalling link only ever holds up itself. Encrypting and storing
@@ -285,6 +274,29 @@ export function capturesRouter({
         status: 429,
       });
     }
+    // Only an RM paired with an active club: its key decides the club (401 / 403 otherwise).
+    let club;
+    try {
+      ({ club } = clubFromKey(db, req));
+    } catch (err) {
+      req.resume();
+      throw err;
+    }
+    if (blocks.isBlocked(club.id)) {
+      req.resume();
+      throw new HttpError(
+        'forbidden',
+        'This club can’t send timer captures to AXti.me right now. Download the zip and email it instead.',
+      );
+    }
+    const clubGate = clubLimit.hit(String(club.id));
+    if (!clubGate.allowed) {
+      req.resume();
+      res.setHeader('Retry-After', String(Math.ceil(clubGate.retryAfterMs / 1000)));
+      throw new HttpError('validation', 'Too many captures from this club. Try again later.', {
+        status: 429,
+      });
+    }
     const headers = parseBody(HeadersSchema, {
       'x-capture-consent': decodedHeader(req, 'x-capture-consent'),
       'x-capture-mode': decodedHeader(req, 'x-capture-mode'),
@@ -325,20 +337,30 @@ export function capturesRouter({
         reading--;
       }
     });
-    const files = captureFiles(data, headers['x-capture-mode']);
     const saved = await uploads.run(async () => {
+      // Checked and built again under the shared turns, so at most two are unpacked at once.
+      const checked = await checkCapture(data, headers['x-capture-mode'], {
+        readme: captureReadme({
+          mode: headers['x-capture-mode'],
+          club,
+          timer: headers['x-capture-timer'],
+          note: headers['x-capture-note'],
+          rmVersion: headers['x-rm-version'],
+          receivedAt: db.clock(),
+        }),
+      });
       const storageKey = `captures/${randomBytes(16).toString('hex')}.bin`;
       // Queued first, so a crash before it's recorded leaves no file behind (removed nightly).
       removals.add([storageKey]);
       const row = await whileUploading(storageKey, async () => {
-        await storage.put(storageKey, encrypt(key, data), {
+        await storage.put(storageKey, encrypt(key, checked.zip), {
           contentType: 'application/octet-stream',
         });
         // The limits again, in the transaction that records it, so sends arriving together
         // can't go past them.
         return db.transaction(() => {
           if (repo.countSince(db.clock() - day) >= limits.perDay) return 'daily';
-          if (full(data.length)) return 'full';
+          if (full(checked.zip.length)) return 'full';
           // A clash among 32^8 receipts is unlikely, but a second try costs nothing.
           let id = newReceipt();
           while (repo.get(id)) id = newReceipt();
@@ -346,12 +368,14 @@ export function capturesRouter({
             id,
             mode: headers['x-capture-mode'],
             timer: headers['x-capture-timer'],
-            clubName: headers['x-capture-club'],
+            clubId: club.id,
+            // The club's name on live: the key says which club it is.
+            clubName: club.name,
             note: headers['x-capture-note'],
             rmVersion: headers['x-rm-version'],
-            files,
-            size: data.length,
-            sha256: createHash('sha256').update(data).digest('hex'),
+            files: checked.files,
+            size: checked.zip.length,
+            sha256: createHash('sha256').update(checked.zip).digest('hex'),
             storageKey,
           });
           removals.done(storageKey);
@@ -372,15 +396,20 @@ export function capturesRouter({
     res.status(201).json({
       receipt: saved.id,
       receivedAt: new Date(saved.createdAt).toISOString(),
-      size: saved.size,
+      size: data.length,
     });
   });
 
   return router;
 }
 
+const BlockSchema = v.strictObject({
+  clubId: v.pipe(v.number(), v.integer(), v.minValue(1)),
+  blocked: v.boolean(),
+});
+
 /**
- * The site admin's list: see, download and delete captures.
+ * The site admin's list: see, download and delete captures, and stop a club sending them.
  * @param {object} deps
  * @param {import('../db/sqlite.js').Db} deps.db
  * @param {import('../storage/storage.js').Storage} deps.storage
@@ -391,6 +420,8 @@ export function capturesRouter({
 export function captureAdminRouter({ db, storage, key, limits = CAPTURE_LIMITS }) {
   const router = express.Router();
   const repo = capturesRepo(db);
+  const blocks = captureBlocksRepo(db);
+  const clubs = clubsRepo(db);
   const removals = fileRemovalsRepo(db);
   const downloads = createGate(2);
   // Each download decrypts a file in memory, so even site admins get a generous ceiling.
@@ -406,8 +437,23 @@ export function captureAdminRouter({ db, storage, key, limits = CAPTURE_LIMITS }
   router.get('/admin/captures', adminLimit, requireSiteAdmin, (req, res) => {
     mustBePlatform(req);
     res.set('Cache-Control', 'no-store');
+    const blocked = blocks.list();
+    const blockedIds = new Set(blocked.map((b) => b.clubId));
+    /** @type {Map<number, { slug: string, name: string } | null>} */
+    const seen = new Map();
+    /** @param {number | null} id */
+    const clubOf = (id) => {
+      if (id == null) return null;
+      if (!seen.has(id)) {
+        const c = clubs.getById(id);
+        seen.set(id, c ? { slug: c.slug, name: c.name } : null);
+      }
+      const c = seen.get(id);
+      return c ? { id, ...c, blocked: blockedIds.has(id) } : null;
+    };
     res.json({
-      items: repo.list().map(captureItem),
+      items: repo.list().map((c) => ({ ...captureItem(c), club: clubOf(c.clubId) })),
+      blocked,
       usage: repo.usage(),
       limits: { count: limits.count, bytes: limits.bytes },
     });
@@ -427,9 +473,37 @@ export function captureAdminRouter({ db, storage, key, limits = CAPTURE_LIMITS }
       return plain;
     });
     repo.markDownloaded(capture.id);
+    // Always a download, never shown in the browser: a plain zip, no sniffing, and a policy that
+    // would run nothing even if a browser tried to show it.
     res.attachment(`${capture.id}.zip`);
-    res.set({ 'Content-Type': 'application/zip', 'Cache-Control': 'no-store' });
+    res.set({
+      'Content-Type': 'application/zip',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
+    });
     res.send(data);
+  });
+
+  // Stop one club sending captures (a leaked key, or a club sending junk), or let it again.
+  router.post('/admin/captures/blocks', adminLimit, requireSiteAdmin, (req, res) => {
+    mustBePlatform(req);
+    const auth = mustAuth(req);
+    const body = parseBody(BlockSchema, req.body);
+    const club = clubs.getById(body.clubId);
+    if (!club) throw new HttpError('not_found', 'No such club');
+    db.transaction(() => {
+      if (!blocks.set(club.id, body.blocked, auth.user.id)) return;
+      // In the site's history only: the club's own history doesn't show site admin moves.
+      auditRepo(db).add({
+        clubId: null,
+        userId: auth.user.id,
+        action: body.blocked ? 'capture.club_blocked' : 'capture.club_unblocked',
+        detail: { clubId: club.id, slug: club.slug, name: club.name },
+        ip: req.ip,
+      });
+    });
+    res.json({ blocked: blocks.list() });
   });
 
   router.delete('/admin/captures/:receipt', adminLimit, requireSiteAdmin, async (req, res) => {
