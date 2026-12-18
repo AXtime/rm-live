@@ -225,9 +225,9 @@ export function createApp({
       }),
     );
   }
-  // Timer captures from RM's timer test (L33): anyone may send one (no account), so they need
-  // the private storage and the backup key, as cloud backups do. The raw zip, before the JSON
-  // parser.
+  // Timer captures from RM's timer test (L33): sent by an RM paired with a club (its key), kept
+  // in the private storage encrypted with the backup key, as cloud backups are. The raw zip,
+  // before the JSON parser.
   const captures = db && storage && backupKey ? { db, storage, key: backupKey } : null;
   if (captures) {
     api.use(
@@ -235,6 +235,11 @@ export function createApp({
         ...captures,
         addressLimit: createRateLimiter({
           limit: CAPTURE_LIMITS.perAddressPerHour,
+          windowMs: 60 * 60 * 1000,
+          clock,
+        }),
+        clubLimit: createRateLimiter({
+          limit: CAPTURE_LIMITS.perClubPerHour,
           windowMs: 60 * 60 * 1000,
           clock,
         }),

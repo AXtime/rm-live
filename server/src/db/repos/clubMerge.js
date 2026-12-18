@@ -153,6 +153,14 @@ export function mergeClubs(db, fromId, intoId) {
        (SELECT kind FROM club_keys WHERE club_id = ? AND revoked_at IS NULL)`,
   ).run(intoId, fromId, intoId);
 
+  // Timer captures (L33) follow the club, and a club stopped from sending them stays stopped:
+  // its key may have just moved to the club kept.
+  move('captures');
+  db.prepare(
+    `INSERT OR IGNORE INTO capture_blocks (club_id, blocked_at, blocked_by)
+     SELECT ?, blocked_at, blocked_by FROM capture_blocks WHERE club_id = ?`,
+  ).run(intoId, fromId);
+
   // History and claims follow the club; the address stays taken.
   move('audit_log');
   db.prepare('UPDATE old_backups SET claimed_club_id = ? WHERE claimed_club_id = ?').run(
