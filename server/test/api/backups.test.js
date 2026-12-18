@@ -115,7 +115,7 @@ async function setup(/** @type {import('node:test').TestContext} */ t) {
     /** @param {string} name @param {Buffer} data */
     upload: async (name, data) => {
       const fd = new FormData();
-      fd.append('file', new Blob([data]), name);
+      fd.append('file', new Blob([new Uint8Array(data)]), name);
       const encoded = new Response(fd);
       return call(url, 'POST', `/api/backup?cloudkey=${key}`, {
         body: Buffer.from(await encoded.arrayBuffer()),

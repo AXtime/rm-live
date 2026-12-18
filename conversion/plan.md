@@ -9,7 +9,7 @@ The stack is the same as RM 3 ([AXtime/axtime-rm](https://github.com/AXtime/axti
 
 | Part | Choice |
 |---|---|
-| Runtime | Node 24 LTS (`>=24.11`), ES modules, JSDoc types checked by `tsc` |
+| Runtime | Node 26 LTS (`>=26`), ES modules, JSDoc types checked by `tsc` |
 | Server | Express 5, JSON API under `/api/v1`, valibot schemas, `{ error: { code, message } }` errors |
 | Database | One SQLite file via `node:sqlite` (WAL, `synchronous=FULL`), numbered SQL migrations, SQL only in `server/src/db/repos/` |
 | Realtime | socket.io 4, push only (no state changes from sockets), a per-event `seq` with snapshot on gap, the same rules as RM 3 |

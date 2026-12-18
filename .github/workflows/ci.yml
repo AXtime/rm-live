@@ -120,22 +120,3 @@ jobs:
           # because the repository is public.
           use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
           fail_ci_if_error: false
-
-  node-floor:
-    # The engines floor. Production runs .node-version, so this only guards people running from
-    # source: it runs after merge, not on pull requests. On a PR it shows as skipped, which still
-    # satisfies the required "check (Node 24)" until that is taken off the required list.
-    name: check (Node 24)
-    if: github.event_name != 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: "24"
-          cache: npm
-      - run: npm ci
-      # lint, SPDX headers, design tokens, changelog.d names, type check, tests, licenses
-      - run: npm run check
-      - run: npm run build

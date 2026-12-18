@@ -13,7 +13,7 @@ The site is being rebuilt from the 2015 version. Start with:
 
 ## Running it on your machine
 
-You need Node 24.
+You need Node 26.
 
 ```bash
 npm ci
