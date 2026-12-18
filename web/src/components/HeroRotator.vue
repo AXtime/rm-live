@@ -64,6 +64,16 @@ onBeforeUnmount(() => {
   clearTimeout(timer);
 });
 
+/**
+ * Only a mouse over the banner holds it. A tap on a phone sends pointerenter with no leave until
+ * the next tap elsewhere, which would stop it for good.
+ * @param {PointerEvent} e
+ * @param {boolean} over
+ */
+function onPointer(e, over) {
+  if (e.pointerType === 'mouse') hovered.value = over;
+}
+
 /** Only keyboard focus holds the banner: a click on a dot shouldn't stop it for good. */
 function onFocusIn(/** @type {FocusEvent} */ e) {
   const el = /** @type {Element | null} */ (e.target);
@@ -97,8 +107,8 @@ function onTouchEnd(/** @type {TouchEvent} */ e) {
     :aria-label="label"
     data-testid="hero-rotator"
     :style="{ '--slide-ms': `${SLIDE_MS}ms` }"
-    @mouseenter="hovered = true"
-    @mouseleave="hovered = false"
+    @pointerenter="onPointer($event, true)"
+    @pointerleave="onPointer($event, false)"
     @focusin="onFocusIn"
     @focusout="onFocusOut"
   >
