@@ -112,6 +112,19 @@ test('every .axtcap line must be a read, a write or a marker', async () => {
   assert.throws(() => rewriteCapture(Buffer.from('{"device":"../x"}\n'), 'x.axtcap'), /timer type/);
   assert.throws(() => rewriteCapture(Buffer.from([0xff, 0xfe, 0x0a]), 'x.axtcap'), /UTF-8/);
   assert.throws(() => rewriteCapture(Buffer.from(''), 'x.axtcap'), /empty/);
+  assert.throws(
+    () => rewriteCapture(Buffer.from('{"format":999,"device":"foo"}\n'), 'x.axtcap'),
+    /format/,
+  );
+  assert.throws(
+    () => rewriteCapture(Buffer.from('{"format":"2","device":"foo"}\n'), 'x.axtcap'),
+    /format/,
+  );
+  // Format 1 may leave the field out.
+  assert.equal(
+    String(rewriteCapture(Buffer.from('{"device":"foo"}\n'), 'x.axtcap')),
+    '{"device":"foo"}\n',
+  );
   // Blank lines go, and so does a last line cut off mid-write (RM stopped while recording).
   assert.equal(
     String(

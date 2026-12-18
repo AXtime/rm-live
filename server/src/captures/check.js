@@ -266,6 +266,10 @@ export function rewriteCapture(data, name) {
     throw bad(0, 'the header is not an object');
   }
   if (tooDeep(header)) throw bad(0, 'the header nests too deep');
+  // Format 1 has no field; RM writes 2. Anything else is a format live doesn't know.
+  if ('format' in header && header.format !== 1 && header.format !== 2) {
+    throw bad(0, 'the header names a capture format live doesn’t know');
+  }
   const device = header.device;
   // A recording from the live view may have no timer type (null).
   if (device !== null && !(typeof device === 'string' && /^[a-z0-9-]{1,60}$/.test(device))) {
