@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { dayIn } from '../api/live.js';
 import { eventRowsRepo } from '../db/repos/events.js';
 import { pushRepo } from '../db/repos/push.js';
 import { announcementMessage, runMessage, runState } from './message.js';
@@ -22,10 +23,10 @@ import { announcementMessage, runMessage, runState } from './message.js';
 export const FRESH_MS = 5 * 60 * 1000;
 
 /**
- * Most announcements one event sends as notifications within FRESH_MS, so a slip at the timing
- * computer can't fill people's phones. The rest still show on the event's page.
+ * Most announcements of one event a device is notified of within FRESH_MS, so a slip at the
+ * timing computer can't fill people's phones. The rest only show on the event's page.
  */
-export const MAX_FRESH_ANNOUNCEMENTS = 5;
+export const MAX_ANNOUNCEMENTS = 5;
 
 /** Most messages in flight at once. */
 const CONCURRENCY = 20;
@@ -126,13 +127,13 @@ export function collectMessages(db, eventId, clubUrl) {
  * @returns {Outgoing[]}
  */
 function collectAnnouncements(push, eventId, info, { byCar, participants, now, url }) {
-  // RM sends them newest first. The oldest of a burst go out: they were there before the slip.
-  const fresh = info.announcements
-    .filter((a) => Math.abs(now - a.at) <= FRESH_MS)
-    .reverse()
-    .slice(0, MAX_FRESH_ANNOUNCEMENTS);
+  // Only on the event's day, like the event page a notification opens.
+  if (info.date !== dayIn(now, info.timeZone)) return [];
+  // RM sends them newest first; they go out in the order they were said.
+  const fresh = info.announcements.filter((a) => Math.abs(now - a.at) <= FRESH_MS).reverse();
   if (fresh.length === 0) return [];
   const told = push.toldAnnouncements(eventId);
+  const sent = push.sentAnnouncements(eventId, now - FRESH_MS);
   /** @type {Outgoing[]} */
   const out = [];
   for (const a of fresh) {
@@ -157,7 +158,11 @@ function collectAnnouncements(push, eventId, info, { byCar, participants, now, u
     });
     for (const to of audience.values()) {
       if (told.has(`${to.deviceId}:${a.id}:${a.at}`)) continue;
-      push.setAnnouncementTold(to.deviceId, eventId, a);
+      const count = sent.get(to.deviceId) ?? 0;
+      // One over the limit counts as told, so it doesn't come late once there's room again.
+      push.setAnnouncementTold(to.deviceId, eventId, a, count < MAX_ANNOUNCEMENTS);
+      if (count >= MAX_ANNOUNCEMENTS) continue;
+      sent.set(to.deviceId, count + 1);
       out.push({ to, payload, topic: `a${eventId}x${a.id}` });
     }
   }

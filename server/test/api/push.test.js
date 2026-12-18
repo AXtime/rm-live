@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { dayIn } from '../../src/api/live.js';
 import { pushRepo } from '../../src/db/repos/push.js';
 import { apiClient } from '../helpers/client.js';
 import { addClub, driver, EVENT, rm } from '../helpers/rm.js';
@@ -388,7 +389,11 @@ test('a hidden event sends nothing, and a gone subscription is forgotten', async
 });
 
 /** The event with two run groups and what it announced; `id` is RM's change number. */
-const announced = (/** @type {number} */ id, /** @type {any[]} */ announcements) => [
+const announced = (
+  /** @type {number} */ id,
+  /** @type {any[]} */ announcements,
+  date = dayIn(Date.now(), 'America/Los_Angeles'),
+) => [
   {
     id,
     kind: 'event',
@@ -396,6 +401,7 @@ const announced = (/** @type {number} */ id, /** @type {any[]} */ announcements)
     deleted: false,
     data: {
       ...EVENT,
+      date,
       runGroups: [
         { id: 1, name: 'Red', color: '#c00', label: 'R' },
         { id: 2, name: 'Blue', color: '#00c', label: 'B' },
@@ -498,13 +504,77 @@ test('old announcements, ones from before the follow and a flood of them aren’
   await idle();
   assert.equal(sender.sent.length, 1);
 
+  // A burst, oldest first up to the limit (one was already sent); deleting them sends no more.
   sender.sent.length = 0;
   const flood = Array.from({ length: 12 }, (_, i) => said(20 - i, `Oops ${12 - i}`, null, i));
   await client.delta(LIVE_ID, announced(9, flood));
   await idle();
+  const to = sender.sent[0].to.deviceId;
   assert.deepEqual(
-    [...new Set(sender.sent.map((m) => m.payload.body))],
-    ['Oops 1', 'Oops 2', 'Oops 3', 'Oops 4', 'Oops 5'],
+    sender.sent.filter((m) => m.to.deviceId === to).map((m) => m.payload.body),
+    ['Oops 1', 'Oops 2', 'Oops 3', 'Oops 4'],
+  );
+  sender.sent.length = 0;
+  await client.delta(LIVE_ID, announced(10, flood.slice(0, 7)));
+  await idle();
+  assert.equal(sender.sent.length, 0);
+});
+
+test('a burst for one run group doesn’t use up another’s notifications', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  await client.delta(LIVE_ID, [
+    {
+      id: 6,
+      kind: 'participant',
+      rowId: 1,
+      deleted: false,
+      data: { ...driver('Ann', 0), runGroupId: 1 },
+    },
+  ]);
+  await follow(await register(), '42');
+  const blue = Array.from({ length: 6 }, (_, i) => said(10 - i, 'To grid', 2, 100 + i));
+  await client.delta(LIVE_ID, announced(7, [said(11, 'Lightning: event stopped'), ...blue]));
+  await idle();
+  assert.deepEqual(
+    sender.sent.map((m) => m.payload.body),
+    ['Lightning: event stopped'],
+  );
+});
+
+test('only on the event’s day, as its page shows them', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  await follow(await register(), '42');
+  await client.delta(LIVE_ID, announced(6, [said(1, 'Gates open at 7')], EVENT.date));
+  await idle();
+  assert.equal(sender.sent.length, 0);
+});
+
+test('following another car doesn’t lose an announcement still on its way', async (t) => {
+  const sender = fakeSender();
+  const send = sender.send;
+  /** @type {Promise<void>} */
+  let busy = Promise.resolve();
+  sender.send = async (to, payload) => {
+    await busy;
+    return send(to, payload);
+  };
+  const { client, register, follow, idle } = await setup(t, { sender });
+  const device = await register();
+  await follow(device, '42');
+  // The run's notification is slow to leave, so the announcement waits its turn.
+  let release = () => {};
+  busy = new Promise((r) => {
+    release = () => r();
+  });
+  await client.delta(LIVE_ID, [{ id: 6, kind: 'run', rowId: 10, deleted: false, data: run(1) }]);
+  await new Promise((r) => setTimeout(r, 20));
+  await client.delta(LIVE_ID, announced(7, [said(1, 'Course is cold')]));
+  await follow(device, '7');
+  release();
+  await idle();
+  assert.deepEqual(
+    sender.sent.map((m) => m.payload.body),
+    ['Run 1: 48.512 · 2nd in SS', 'Course is cold'],
   );
 });
 
