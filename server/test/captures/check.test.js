@@ -112,13 +112,54 @@ test('every .axtcap line must be a read, a write or a marker', async () => {
   assert.throws(() => rewriteCapture(Buffer.from('{"device":"../x"}\n'), 'x.axtcap'), /timer type/);
   assert.throws(() => rewriteCapture(Buffer.from([0xff, 0xfe, 0x0a]), 'x.axtcap'), /UTF-8/);
   assert.throws(() => rewriteCapture(Buffer.from(''), 'x.axtcap'), /empty/);
+  // Blank lines go, and so does a last line cut off mid-write (RM stopped while recording).
+  assert.equal(
+    String(
+      rewriteCapture(Buffer.from(`${header}\n\n{"t":1,"b":"QQ=="}\n{"t":2,"b":"Q`), 'x.axtcap'),
+    ),
+    `${header}\n{"t":1,"b":"QQ=="}\n`,
+  );
+  assert.throws(
+    () => rewriteCapture(cap(['{"t":2,"b":"Q', '{"t":3,"b":"QQ=="}']), 'x.axtcap'),
+    /line 2/,
+  );
+  assert.throws(() => rewriteCapture(cap(['{"t":2,"b":"Q']), 'x.axtcap'), /line 2: not JSON/);
+  const deep = `${'{"a":'.repeat(40)}1${'}'.repeat(40)}`;
+  assert.throws(
+    () => rewriteCapture(cap([`{"t":0,"m":{"kind":"note","x":${deep}}}`]), 'x.axtcap'),
+    /marker/,
+  );
+  assert.throws(
+    () =>
+      rewriteCapture(cap([`{"t":0,"m":{"kind":"note","x":"${'a'.repeat(5000)}"}}`]), 'x.axtcap'),
+    /marker/,
+  );
+  assert.throws(
+    () => rewriteCapture(Buffer.from(`{"device":null,"x":${deep}}\n`), 'x.axtcap'),
+    /deep/,
+  );
   // Fields RM never writes are left out of the copy live keeps.
   const kept = String(rewriteCapture(cap(['{"t":5,"b":"QQ==","x":"payload"}']), 'x.axtcap'));
   assert.equal(kept, `${header}\n{"t":5,"b":"QQ=="}\n`);
 });
 
-test('JSON side files must be JSON objects or lists', async () => {
+test('JSON side files must be JSON objects or lists, not too deep; large ones stay compact', async () => {
   const stem = CAP.slice(0, -'.axtcap'.length);
+  await refused(
+    checkCapture(
+      makeZip({ [CAP]: AXTCAP, [`${stem}.truth.json`]: `${'['.repeat(40)}${']'.repeat(40)}` }),
+      'guided',
+      ABOUT,
+    ),
+    /nests deeper/,
+  );
+  const big = JSON.stringify({ runs: Array.from({ length: 60_000 }, (_, i) => [i, [i]]) });
+  const kept = await checkCapture(
+    makeZip({ [CAP]: AXTCAP, [`${stem}.report.json`]: big }),
+    'guided',
+    ABOUT,
+  );
+  assert.equal(entry(kept.zip, `${stem}.report.json`), `${big}\n`);
   await refused(
     checkCapture(makeZip({ [CAP]: AXTCAP, [`${stem}.truth.json`]: 'nope' }), 'guided', ABOUT),
     /truth\.json is not valid JSON/,
@@ -133,24 +174,26 @@ test('zip tricks are refused: damage, encryption, links, comments, zip64, bombs'
   const one = makeZip({ [CAP]: AXTCAP });
   /** @param {Buffer} zip */
   const read = (zip) => () => readZipStrict(zip, { maxEntries: 24, budget: { left: 1e8 } });
-  assert.throws(read(Buffer.from('not a zip at all, just some text')), /not a zip/);
-  assert.throws(read(Buffer.concat([one, Buffer.from('comment')])), /comment/);
-  assert.throws(read(patchCentral(one, (b, at) => b.writeUInt16LE(0x0001, at + 8))), /encrypted/);
-  assert.throws(
+  /** @param {() => Promise<unknown>} fn @param {RegExp} message */
+  const fails = (fn, message) => assert.rejects(fn(), { message });
+  await fails(read(Buffer.from('not a zip at all, just some text')), /not a zip/);
+  await fails(read(Buffer.concat([one, Buffer.from('comment')])), /comment/);
+  await fails(read(patchCentral(one, (b, at) => b.writeUInt16LE(0x0001, at + 8))), /encrypted/);
+  await fails(
     read(patchCentral(one, (b, at) => b.writeUInt32LE((0o120777 << 16) >>> 0, at + 38))),
     /link or a folder/,
   );
-  assert.throws(read(patchCentral(one, (b, at) => b.writeUInt16LE(12, at + 10))), /compression/);
-  assert.throws(
+  await fails(read(patchCentral(one, (b, at) => b.writeUInt16LE(12, at + 10))), /compression/);
+  await fails(
     read(patchCentral(one, (b, at) => b.writeUInt32LE(0xffffffff, at + 24))),
     /zip64|more than live takes/,
   );
-  assert.throws(read(patchCentral(one, (b, at) => b.writeUInt32LE(1, at + 16))), /damaged/);
+  await fails(read(patchCentral(one, (b, at) => b.writeUInt32LE(1, at + 16))), /damaged/);
   // Says it is small but unpacks to more.
-  assert.throws(read(patchCentral(one, (b, at) => b.writeUInt32LE(10, at + 24))), /damaged/);
+  await fails(read(patchCentral(one, (b, at) => b.writeUInt32LE(10, at + 24))), /damaged/);
   const twice = Buffer.from(makeZip({ 'a.axtcap': AXTCAP, 'b.axtcap': AXTCAP }));
   twice.write('a', twice.indexOf('b.axtcap', twice.readUInt32LE(twice.length - 6)), 'latin1');
-  assert.throws(read(twice), /twice|local header/);
+  await fails(read(twice), /twice|local header/);
 
   // A zip bomb: a few kilobytes that would unpack to 50 MB.
   const bomb = makeZip({ [CAP]: Buffer.alloc(50 * 1024 * 1024, 0x41) });

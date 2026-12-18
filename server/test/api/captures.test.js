@@ -13,6 +13,7 @@ import { readZipEntry, zipEntries } from '../../src/backups/zip.js';
 import { checkCapture } from '../../src/captures/check.js';
 import { auditRepo } from '../../src/db/repos/audit.js';
 import { captureBlocksRepo, capturesRepo } from '../../src/db/repos/captures.js';
+import { mergeClubs } from '../../src/db/repos/clubMerge.js';
 import { fileRemovalsRepo } from '../../src/db/repos/fileRemovals.js';
 import { usersRepo } from '../../src/db/repos/users.js';
 import { diskStorage } from '../../src/storage/storage.js';
@@ -410,6 +411,19 @@ test('site admins stop a club sending captures and let it again; others cannot',
     .map((e) => e.action)
     .filter((a) => a.startsWith('capture.club'));
   assert.deepEqual(actions.sort(), ['capture.club_blocked', 'capture.club_unblocked']);
+});
+
+test('a stopped club stays stopped when merged into a club without a key', async (t) => {
+  const { url, db, club, key, GOOD } = await setup(t);
+  const sent = (await send(url, ZIP, GOOD)).body.receipt;
+  captureBlocksRepo(db).set(club.id, true, null);
+  const kept = addClub(db, 'kept').club;
+  db.prepare('DELETE FROM club_keys WHERE club_id = ?').run(kept.id);
+  db.transaction(() => mergeClubs(db, club.id, kept.id));
+  // The merged club's key moved to the club kept, and so did the stop and its captures.
+  assert.equal(captureBlocksRepo(db).isBlocked(kept.id), true);
+  assert.equal(capturesRepo(db).get(sent)?.clubId, kept.id);
+  assert.equal((await send(url, ZIP, { ...HEADERS, authorization: `Bearer ${key}` })).status, 403);
 });
 
 /**

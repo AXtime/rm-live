@@ -2,10 +2,13 @@
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { crc32, inflateRawSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { Worker } from 'node:worker_threads';
+import { crc32, inflateRaw } from 'node:zlib';
 import { HttpError } from '../api/errors.js';
 import { writeZip } from '../backups/zip.js';
+
+const inflate = promisify(inflateRaw);
 
 // What a timer capture may hold, checked before anything is kept (L33; Chris, 2026-12-18: "how
 // can we make live's endpoint secure where a bad actor can't upload a bad payload or infected
@@ -19,6 +22,9 @@ import { writeZip } from '../backups/zip.js';
 // 3. rebuilt: live keeps a new zip it writes itself from what it read (JSON written again,
 //    base64 decoded and encoded again, the database copied with VACUUM INTO), so nothing the
 //    sender packed around or between the data (hidden bytes, odd zip tricks) is kept.
+//
+// Unpacking and packing run in zlib's thread pool and the database in a worker thread, so a
+// large recording doesn't hold up every club's live results on the main thread.
 //
 // The RM side of this format: axtime-rm `server/src/hardware/capture.js` (.axtcap) and
 // `server/src/services/recording.js` (.axtrec). This file reads them anew; it shares no code.
@@ -35,8 +41,18 @@ const MAX_EVENT_DAY_CAPTURES = 20;
  */
 export const MAX_UNPACKED = {
   capture: 40 * 1024 * 1024,
-  recording: 160 * 1024 * 1024,
+  recording: 128 * 1024 * 1024,
 };
+
+/** How deep JSON may nest: RM's files go a few levels down. */
+const MAX_DEPTH = 32;
+
+/** JSON files up to this size are written again indented, as RM writes them; larger, compact. */
+const PRETTY_BYTES = 256 * 1024;
+
+/** Most characters in an `.axtcap` header, and in one marker line. */
+const MAX_HEADER_CHARS = 16 * 1024;
+const MAX_MARKER_CHARS = 4 * 1024;
 
 /** A flat file name: letters, digits, dot, dash and underscore, not starting with a dot. */
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$/;
@@ -64,9 +80,9 @@ const refused = (why, recording) =>
  * @param {Buffer} zip
  * @param {{ maxEntries: number, budget: { left: number } }} limits `budget.left` is how many
  *   unpacked bytes may still come; it goes down as entries are read.
- * @returns {Map<string, Buffer>} In the zip's order.
+ * @returns {Promise<Map<string, Buffer>>} In the zip's order.
  */
-export function readZipStrict(zip, { maxEntries, budget }) {
+export async function readZipStrict(zip, { maxEntries, budget }) {
   if (zip.length < 22 || zip.readUInt32LE(0) !== LOCAL) throw new Error('this is not a zip');
   // The end record, with no comment: the zips RM writes have none.
   const end = zip.length - 22;
@@ -137,7 +153,7 @@ export function readZipStrict(zip, { maxEntries, budget }) {
       data =
         method === 0
           ? Buffer.from(packed)
-          : inflateRawSync(packed, { maxOutputLength: Math.max(1, size) });
+          : await inflate(packed, { maxOutputLength: Math.max(1, size) });
     } catch {
       throw new Error(`${name} is damaged or unpacks to more than it says`);
     }
@@ -188,7 +204,26 @@ function rewriteJson(data, name, { object = false } = {}) {
   if (!object && (value === null || typeof value !== 'object')) {
     throw new Error(`${name} is not a JSON object or list`);
   }
-  return { value, bytes: Buffer.from(`${JSON.stringify(value, null, 2)}\n`) };
+  if (tooDeep(value)) throw new Error(`${name} nests deeper than RM writes`);
+  // Compact when large: writing a large file indented could make it many times bigger.
+  const text = data.length <= PRETTY_BYTES ? JSON.stringify(value, null, 2) : JSON.stringify(value);
+  return { value, bytes: Buffer.from(`${text}\n`) };
+}
+
+/**
+ * Whether a parsed JSON value nests deeper than `MAX_DEPTH` (checked without recursion).
+ * @param {unknown} value
+ */
+function tooDeep(value) {
+  /** @type {[unknown, number][]} */
+  const stack = [[value, 0]];
+  while (stack.length) {
+    const [v, depth] = /** @type {[unknown, number]} */ (stack.pop());
+    if (v === null || typeof v !== 'object') continue;
+    if (depth >= MAX_DEPTH) return true;
+    for (const child of Object.values(v)) stack.push([child, depth + 1]);
+  }
+  return false;
 }
 
 /** Standard base64 with its padding, as Node writes it. */
@@ -211,12 +246,17 @@ function base64(s) {
  * @returns {Buffer}
  */
 export function rewriteCapture(data, name) {
-  const lines = utf8(data, name).split('\n');
-  if (lines.at(-1) === '') lines.pop();
+  // Blank lines are skipped, as RM's reader does.
+  const lines = utf8(data, name)
+    .split('\n')
+    .map((line) => line.replace(/\r$/, ''))
+    .filter((line) => line.trim() !== '');
   if (lines.length === 0) throw new Error(`${name} is empty`);
   /** @param {number} i @param {string} why */
   const bad = (i, why) => new Error(`${name} line ${i + 1}: ${why}`);
   let header;
+  if (/** @type {string} */ (lines[0]).length > MAX_HEADER_CHARS)
+    throw bad(0, 'the header is too long');
   try {
     header = JSON.parse(/** @type {string} */ (lines[0]));
   } catch {
@@ -225,6 +265,7 @@ export function rewriteCapture(data, name) {
   if (header === null || typeof header !== 'object' || Array.isArray(header)) {
     throw bad(0, 'the header is not an object');
   }
+  if (tooDeep(header)) throw bad(0, 'the header nests too deep');
   const device = header.device;
   // A recording from the live view may have no timer type (null).
   if (device !== null && !(typeof device === 'string' && /^[a-z0-9-]{1,60}$/.test(device))) {
@@ -234,8 +275,11 @@ export function rewriteCapture(data, name) {
   for (let i = 1; i < lines.length; i++) {
     let entry;
     try {
-      entry = JSON.parse(/** @type {string} */ (lines[i]).replace(/\r$/, ''));
+      entry = JSON.parse(/** @type {string} */ (lines[i]));
     } catch {
+      // A last line cut off mid-write (RM stopped while recording) is left out, as RM's
+      // reader does; anywhere else it is an error.
+      if (i === lines.length - 1 && data.at(-1) !== 0x0a) break;
       throw bad(i, 'not JSON');
     }
     if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
@@ -258,7 +302,9 @@ export function rewriteCapture(data, name) {
       typeof entry.m.kind === 'string' &&
       /^[A-Za-z0-9_.-]{1,60}$/.test(entry.m.kind)
     ) {
-      out.push(JSON.stringify({ t, m: entry.m }));
+      const line = JSON.stringify({ t, m: entry.m });
+      if (line.length > MAX_MARKER_CHARS || tooDeep(entry.m)) throw bad(i, 'the marker is too big');
+      out.push(line);
     } else {
       throw bad(i, 'expected bytes read (b), bytes written (o) or a marker (m)');
     }
@@ -286,6 +332,7 @@ function rewriteJsonLines(data, name) {
         if (value === null || typeof value !== 'object' || Array.isArray(value)) {
           throw new Error(`${name} line ${i + 1}: not an object`);
         }
+        if (tooDeep(value)) throw new Error(`${name} line ${i + 1}: nests deeper than RM writes`);
         return `${JSON.stringify(value)}\n`;
       })
       .join(''),
@@ -295,8 +342,9 @@ function rewriteJsonLines(data, name) {
 /**
  * A recording's `start.db`: an SQLite database in rollback-journal mode, opened read-only in
  * defensive mode with untrusted schema off, which must pass SQLite's own check and hold RM's
- * tables, then copied with `VACUUM INTO` (a fresh file with no free pages or leftover bytes).
- * SQLite reads only files, so it goes to a private temporary folder and is removed at once.
+ * tables, then copied with `VACUUM INTO` (a fresh file with no free pages or leftover bytes), in
+ * a worker thread (dbWorker.js). SQLite reads only files, so it goes to a private temporary
+ * folder and is removed at once.
  * @param {Buffer} data
  * @returns {Promise<Buffer>}
  */
@@ -316,41 +364,19 @@ export async function rewriteDatabase(data) {
     const source = path.join(dir, 'in.db');
     const target = path.join(dir, 'out.db');
     await writeFile(source, data, { mode: 0o600 });
-    let db;
-    try {
-      db = new DatabaseSync(source, { readOnly: true });
-    } catch {
-      throw new Error('start.db is not an SQLite database');
-    }
-    try {
-      // Newer Node has the switch; the pragmas below cover the rest on Node 24.
-      /** @type {any} */ (db).enableDefensive?.(true);
-      db.exec('PRAGMA trusted_schema = OFF; PRAGMA cell_size_check = ON;');
-      let check;
-      try {
-        check = db.prepare('PRAGMA quick_check').all();
-      } catch {
-        throw new Error('start.db is damaged');
-      }
-      if (check.length !== 1 || Object.values(check[0] ?? {})[0] !== 'ok') {
-        throw new Error('start.db is damaged');
-      }
-      const schema = db.prepare('SELECT type, name, sql FROM sqlite_schema').all();
-      const tables = new Set(schema.filter((r) => r.type === 'table').map((r) => String(r.name)));
-      if (!tables.has('schema_migrations') || !tables.has('events')) {
-        throw new Error('start.db is not an RM database');
-      }
-      if (schema.some((r) => /^\s*CREATE\s+VIRTUAL\s/i.test(String(r.sql ?? '')))) {
-        throw new Error('start.db has tables RM never makes');
-      }
-      try {
-        db.prepare('VACUUM INTO ?').run(target);
-      } catch {
-        throw new Error('start.db is damaged');
-      }
-    } finally {
-      db.close();
-    }
+    const answer = await new Promise((resolve, reject) => {
+      const worker = new Worker(new URL('./dbWorker.js', import.meta.url), {
+        workerData: { source, target },
+        // Enough for SQLite's page cache on a large database, not the whole heap.
+        resourceLimits: { maxOldGenerationSizeMb: 64 },
+      });
+      worker.once('message', resolve);
+      worker.once('error', reject);
+      worker.once('exit', (code) => {
+        if (code !== 0) reject(new Error('start.db could not be checked'));
+      });
+    });
+    if (!answer?.ok) throw new Error(String(answer?.message ?? 'start.db is damaged'));
     return await readFile(target);
   } finally {
     await rm(dir, { recursive: true, force: true });
@@ -367,7 +393,7 @@ export async function rewriteDatabase(data) {
 async function rewriteRecording(data, name, budget) {
   let inner;
   try {
-    inner = readZipStrict(data, { maxEntries: 4, budget });
+    inner = await readZipStrict(data, { maxEntries: 4, budget });
   } catch (err) {
     throw new Error(`${name}: ${/** @type {Error} */ (err).message}`);
   }
@@ -392,7 +418,7 @@ async function rewriteRecording(data, name, budget) {
   if (inputs) out.push(['inputs.jsonl', rewriteJsonLines(inputs, 'inputs.jsonl')]);
   const endJson = inner.get('end.json');
   if (endJson) out.push(['end.json', rewriteJson(endJson, 'end.json').bytes]);
-  return writeZip(out);
+  return await writeZip(out);
 }
 
 /**
@@ -411,7 +437,7 @@ export async function checkCapture(data, mode, { readme }) {
   const recording = mode === 'recording';
   const budget = { left: recording ? MAX_UNPACKED.recording : MAX_UNPACKED.capture };
   try {
-    const files = readZipStrict(data, { maxEntries: MAX_ENTRIES, budget });
+    const files = await readZipStrict(data, { maxEntries: MAX_ENTRIES, budget });
     const names = [...files.keys()];
     /** @param {string} n */
     const unexpected = (n) => new Error(`${n} is not a file RM sends`);
@@ -455,7 +481,7 @@ export async function checkCapture(data, mode, { readme }) {
     const kept = out.map(([name]) => name);
     return {
       files: kept,
-      zip: writeZip([['README.txt', Buffer.from(readme)], ...out], { store }),
+      zip: await writeZip([['README.txt', Buffer.from(readme)], ...out], { store }),
     };
   } catch (err) {
     if (err instanceof HttpError) throw err;

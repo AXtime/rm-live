@@ -1,5 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { crc32, deflateRawSync, inflateRawSync } from 'node:zlib';
+import { promisify } from 'node:util';
+import { crc32, deflateRaw, inflateRawSync } from 'node:zlib';
+
+const deflate = promisify(deflateRaw);
 
 // Just enough of the zip format to read one small file out of an RM 2.3 backup: the central
 // directory, then the entry's local header and its stored or deflated bytes. No zip64, no
@@ -77,9 +80,9 @@ export function readZipEntry(zip, baseName) {
  * no extra fields and no timestamps: only what is listed goes in.
  * @param {[string, Uint8Array][]} files In this order.
  * @param {{ store?: Set<string> }} [options] Names kept as they are (already compressed).
- * @returns {Buffer}
+ * @returns {Promise<Buffer>} Packed in zlib's thread pool, off the main thread.
  */
-export function writeZip(files, { store = new Set() } = {}) {
+export async function writeZip(files, { store = new Set() } = {}) {
   /** @type {Buffer[]} */
   const parts = [];
   /** @type {Buffer[]} */
@@ -88,7 +91,7 @@ export function writeZip(files, { store = new Set() } = {}) {
   for (const [name, contents] of files) {
     const data = Buffer.from(contents.buffer, contents.byteOffset, contents.byteLength);
     const method = store.has(name) ? 0 : 8;
-    const packed = method === 0 ? data : deflateRawSync(data);
+    const packed = method === 0 ? data : await deflate(data);
     const nameBytes = Buffer.from(name, 'utf8');
     const crc = crc32(data);
     const local = Buffer.alloc(30);
