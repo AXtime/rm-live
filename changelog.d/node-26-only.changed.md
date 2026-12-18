@@ -1,0 +1,1 @@
+- **Node:** RM Live now needs Node 26 (it needed 24 or newer). CI no longer runs a separate Node 24 check after merge.

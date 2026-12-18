@@ -3,7 +3,7 @@
 This is how live.axti.me is set up and moved over from the old site (L10). Files referred to are in [`deploy/`](../deploy).
 
 ## What it needs
-- **A Linux server** (Ubuntu 24.04 LTS or similar) with Node 24. One small machine is enough: the load test in [load-test.md](load-test.md) shows the headroom.
+- **A Linux server** (Ubuntu 24.04 LTS or similar) with Node 26. One small machine is enough: the load test in [load-test.md](load-test.md) shows the headroom.
 - **A way in from the internet**, one of:
   - **Cloudflare Tunnel** (how live.axti.me runs): `cloudflared` on the server opens an outbound link to Cloudflare, which serves HTTPS for `axti.me` and `*.axti.me` with its free certificate. The server opens no web ports. Needs the domain's DNS on Cloudflare. See [Behind Cloudflare](#behind-cloudflare).
   - **Caddy** built with the DNS module for wherever `axti.me`'s DNS is hosted, for a wildcard Let's Encrypt certificate. The Caddyfile assumes Cloudflare (`caddy-dns/cloudflare`); get a build from Caddy's download page with that module ticked, or use `xcaddy`. See [Behind Caddy](#behind-caddy).
