@@ -156,6 +156,9 @@ function collectAnnouncements(push, eventId, info, { byCar, participants, now, u
       tag: `announcement-${eventId}-${a.id}-${a.at}`,
       url,
     });
+    // `at` too: a push service drops an undelivered message for a newer one with its topic. In base
+    // 36 it stays within the 32 characters a topic may have.
+    const topic = `a${[eventId, a.id, a.at].map((n) => n.toString(36)).join('x')}`;
     for (const to of audience.values()) {
       if (told.has(`${to.deviceId}:${a.id}:${a.at}`)) continue;
       const count = sent.get(to.deviceId) ?? 0;
@@ -163,7 +166,7 @@ function collectAnnouncements(push, eventId, info, { byCar, participants, now, u
       push.setAnnouncementTold(to.deviceId, eventId, a, count < MAX_ANNOUNCEMENTS);
       if (count >= MAX_ANNOUNCEMENTS) continue;
       sent.set(to.deviceId, count + 1);
-      out.push({ to, payload, topic: `a${eventId}x${a.id}` });
+      out.push({ to, payload, topic });
     }
   }
   return out;

@@ -13,7 +13,7 @@ import { startTestServer } from '../helpers/server.js';
 
 /** A push sender that records what it would send. */
 function fakeSender() {
-  /** @type {{ to: import('../../src/db/repos/push.js').PushFollower, payload: any }[]} */
+  /** @type {{ to: import('../../src/db/repos/push.js').PushFollower, payload: any, topic?: string }[]} */
   const sent = [];
   /** @type {Set<string>} Endpoints that answer "gone". */
   const gone = new Set();
@@ -22,10 +22,10 @@ function fakeSender() {
     gone,
     publicKey: 'BPublicKeyForTests',
     allows: (/** @type {string} */ e) => e.startsWith('https://push.example/'),
-    /** @param {any} to @param {any} payload */
-    async send(to, payload) {
+    /** @param {any} to @param {any} payload @param {string} [topic] */
+    async send(to, payload, topic) {
       if (gone.has(to.endpoint)) return /** @type {const} */ ('gone');
-      sent.push({ to, payload });
+      sent.push({ to, payload, topic });
       return /** @type {const} */ ('sent');
     },
   };
@@ -475,6 +475,7 @@ test('announcements go once to each follower; a run group’s only to its cars�
     sender.sent.map((m) => [m.to.deviceId, m.payload.body]),
     [[idOf(both), 'Blue: Head to grid']],
   );
+  const { topic } = sender.sent[0];
 
   // Removing one, or sending the same again, is no news. A reused id with another time is.
   sender.sent.length = 0;
@@ -485,6 +486,9 @@ test('announcements go once to each follower; a run group’s only to its cars�
   await client.delta(LIVE_ID, announced(11, [said(2, 'Course is cold', null, 0), lunch]));
   await idle();
   assert.equal(sender.sent.length, 3);
+  // Its own topic, so it can't replace the first one while that's undelivered.
+  assert.match(String(sender.sent[0].topic), /^[\w-]{1,32}$/);
+  assert.notEqual(sender.sent[0].topic, topic);
 });
 
 test('old announcements, ones from before the follow and a flood of them aren’t sent', async (t) => {
@@ -554,9 +558,9 @@ test('following another car doesn’t lose an announcement still on its way', as
   const send = sender.send;
   /** @type {Promise<void>} */
   let busy = Promise.resolve();
-  sender.send = async (to, payload) => {
+  sender.send = async (to, payload, topic) => {
     await busy;
-    return send(to, payload);
+    return send(to, payload, topic);
   };
   const { client, register, follow, idle } = await setup(t, { sender });
   const device = await register();
