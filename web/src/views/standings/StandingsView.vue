@@ -79,9 +79,8 @@ const tabs = computed(() =>
 
 /** @param {Record<string, string | undefined>} changes */
 function setQuery(changes) {
-  const next = { ...route.query, ...changes };
-  for (const k of Object.keys(next)) if (!next[k]) delete next[k];
-  router.replace({ query: next });
+  const next = Object.entries({ ...route.query, ...changes }).filter(([, value]) => value);
+  router.replace({ query: Object.fromEntries(next) });
 }
 
 const entries = computed(() => searchEntries(data.value?.boards[board.value] ?? [], query.value));

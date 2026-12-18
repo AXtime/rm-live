@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import * as v from 'valibot';
 
@@ -196,8 +196,13 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
   } catch (err) {
     throw new ConfigError(`Cannot create the data folder ${dataDir}: ${errorMessage(err)}`);
   }
-  if (!existsSync(file)) {
-    writeFileSync(file, `${JSON.stringify(DEFAULTS, null, 2)}\n`);
+  // `wx` writes the defaults only if there's no file yet, in one step (no check-then-write race).
+  try {
+    writeFileSync(file, `${JSON.stringify(DEFAULTS, null, 2)}\n`, { flag: 'wx' });
+  } catch (err) {
+    if (/** @type {any} */ (err)?.code !== 'EEXIST') {
+      throw new ConfigError(`Cannot write ${file}: ${errorMessage(err)}`);
+    }
   }
 
   let fromFile = {};

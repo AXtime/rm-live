@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { rateLimit } from 'express-rate-limit';
+import { HttpError } from '../api/errors.js';
 
 /**
  * A fixed-window rate limiter per key (for example an IP address or an email), in memory. Used
@@ -53,4 +55,26 @@ export function createRateLimiter({ limit, windowMs, clock = Date.now, maxEntrie
       return { allowed: false, retryAfterMs: entry.resetAt - now };
     },
   };
+}
+
+/**
+ * Express middleware that limits requests per client address (express-rate-limit, which CodeQL
+ * recognises), answering 429 in our error shape. For broad caps far above what a person or an
+ * RM laptop sends, so one address can't flood the server; tighter limits per action stay with
+ * `createRateLimiter`.
+ *
+ * @param {object} options
+ * @param {number} options.limit Requests allowed per window.
+ * @param {number} options.windowMs
+ * @returns {import('express').RequestHandler}
+ */
+export function addressLimit({ limit, windowMs }) {
+  return rateLimit({
+    windowMs,
+    limit,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, _res, next) =>
+      next(new HttpError('validation', 'Too many requests. Wait a minute.', { status: 429 })),
+  });
 }

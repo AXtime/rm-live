@@ -32,7 +32,7 @@ import { siteStorageRouter } from './api/siteStorage.js';
 import { standingsRouter } from './api/standings.js';
 import { requireJsonWrites } from './api/validate.js';
 import { loadSession, requireSameOrigin } from './auth/middleware.js';
-import { createRateLimiter } from './auth/rateLimit.js';
+import { addressLimit, createRateLimiter } from './auth/rateLimit.js';
 import { createLoginThrottle } from './auth/throttle.js';
 import { createBackupStore } from './backups/store.js';
 import { createClubDirectory } from './clubs/directory.js';
@@ -411,6 +411,8 @@ export function createApp({
     }
   }
   mountApi?.(api);
+  // Every API call, RM's included, counts toward one cap per address (`API_LIMIT`).
+  app.use('/api', addressLimit(API_LIMIT));
   app.use('/api/v1', api);
 
   // RM 2.3's calls, at the paths it uses (L4, D-02).
@@ -449,6 +451,14 @@ export function createApp({
 }
 
 /**
+ * Caps per client address, far above what a person, a club's RM or a busy event sends (the
+ * load test, ten clubs sending every second from one address, stays well under), so a single
+ * address can't flood the server. Behind the proxy, the address is the visitor's (`trustProxy`).
+ */
+const API_LIMIT = { limit: 2400, windowMs: 60 * 1000 };
+const PAGE_LIMIT = { limit: 600, windowMs: 60 * 1000 };
+
+/**
  * Serve the built SPA: hashed files under /assets are cached for a year, everything else is
  * revalidated, and unknown GET paths fall back to index.html so Vue Router can handle them. On a
  * club subdomain that no club uses, the page still loads (to say so) but with a 404 status and
@@ -475,6 +485,8 @@ function mountWebApp(app, webDist) {
     if (req.tenant?.kind === 'unknown-club' && req.path.endsWith('.html')) return next();
     serveStatic(req, res, next);
   });
+  // The page itself (not its hashed files) is read from disk on each visit, so it has a cap too.
+  app.use(addressLimit(PAGE_LIMIT));
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (!existsSync(indexHtml)) {
