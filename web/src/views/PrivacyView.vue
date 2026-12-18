@@ -58,7 +58,7 @@ const site = useSiteStore();
 
     <h2>Notifications</h2>
     <p>
-      If you ask to be notified of a driver's runs, your browser gives RM Live an address its push
+      If you ask to be notified of a driver's runs, which brings the event's announcements too, your browser gives RM Live an address its push
       service delivers to, and RM Live keeps it with the car numbers you follow at that event. No
       name or email goes with them. Each notification goes from RM Live straight to your
       browser's own push service (Google, Apple, Mozilla or Microsoft), encrypted so only your

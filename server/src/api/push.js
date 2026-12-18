@@ -159,6 +159,13 @@ export function pushRouter({ db, sender, registerLimit }) {
           throw new HttpError('conflict', 'This browser follows too many cars already');
         }
         push.follow(device.id, event.id, car);
+        // What the event announced before this device followed anyone there is on the page
+        // they're on: not news. One that already follows may still be owed the latest.
+        if (held.length === 0) {
+          for (const a of push.eventInfo(event.id)?.announcements ?? []) {
+            push.setAnnouncementTold(device.id, event.id, a, false);
+          }
+        }
       }
       push.touch(device.id);
       return push.follows(device.id, event.id);

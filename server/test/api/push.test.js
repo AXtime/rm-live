@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict';
 import { createECDH, randomBytes, randomUUID } from 'node:crypto';
 import { test } from 'node:test';
+import { dayIn } from '../../src/api/live.js';
 import { pushRepo } from '../../src/db/repos/push.js';
 import { apiClient } from '../helpers/client.js';
-import { addClub, driver, rm } from '../helpers/rm.js';
+import { addClub, driver, EVENT, rm } from '../helpers/rm.js';
 import { startTestServer } from '../helpers/server.js';
 
 // Notifications for followed drivers (A1): registering a browser, following cars, and what the
@@ -12,7 +13,7 @@ import { startTestServer } from '../helpers/server.js';
 
 /** A push sender that records what it would send. */
 function fakeSender() {
-  /** @type {{ to: import('../../src/db/repos/push.js').PushFollower, payload: any }[]} */
+  /** @type {{ to: import('../../src/db/repos/push.js').PushFollower, payload: any, topic?: string }[]} */
   const sent = [];
   /** @type {Set<string>} Endpoints that answer "gone". */
   const gone = new Set();
@@ -21,10 +22,10 @@ function fakeSender() {
     gone,
     publicKey: 'BPublicKeyForTests',
     allows: (/** @type {string} */ e) => e.startsWith('https://push.example/'),
-    /** @param {any} to @param {any} payload */
-    async send(to, payload) {
+    /** @param {any} to @param {any} payload @param {string} [topic] */
+    async send(to, payload, topic) {
       if (gone.has(to.endpoint)) return /** @type {const} */ ('gone');
-      sent.push({ to, payload });
+      sent.push({ to, payload, topic });
       return /** @type {const} */ ('sent');
     },
   };
@@ -385,6 +386,209 @@ test('a hidden event sends nothing, and a gone subscription is forgotten', async
   await idle();
   assert.equal(sender.sent.length, 0);
   assert.equal(pushRepo(db).device(Number(device['x-push-device'].split('.')[0])), null);
+});
+
+/** The event with two run groups and what it announced; `id` is RM's change number. */
+const announced = (
+  /** @type {number} */ id,
+  /** @type {any[]} */ announcements,
+  date = dayIn(Date.now(), 'America/Los_Angeles'),
+) => [
+  {
+    id,
+    kind: 'event',
+    rowId: 0,
+    deleted: false,
+    data: {
+      ...EVENT,
+      date,
+      runGroups: [
+        { id: 1, name: 'Red', color: '#c00', label: 'R' },
+        { id: 2, name: 'Blue', color: '#00c', label: 'B' },
+      ],
+      announcements,
+    },
+  },
+];
+
+/** An announcement as RM sends it, made `ago` ms ago. */
+const said = (
+  /** @type {number} */ id,
+  /** @type {string} */ text,
+  /** @type {number | null} */ runGroupId = null,
+  ago = 1000,
+) => {
+  const at = Date.now() - ago;
+  return { id, text, runGroupId, at, showUntil: at + 30 * 60_000 };
+};
+
+test('announcements go once to each follower; a run group’s only to its cars’ followers', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  await client.delta(LIVE_ID, [
+    {
+      id: 6,
+      kind: 'participant',
+      rowId: 1,
+      deleted: false,
+      data: { ...driver('Ann', 0), runGroupId: 1 },
+    },
+    {
+      id: 6,
+      kind: 'participant',
+      rowId: 2,
+      deleted: false,
+      data: { ...driver('Bob', 0), carNumber: '7', runGroupId: 2 },
+    },
+  ]);
+  const both = await register();
+  await follow(both, '42');
+  await follow(both, '7');
+  const red = await register();
+  await follow(red, '42');
+  // A car nobody has entered yet still hears what's for everyone.
+  const early = await register();
+  await follow(early, '99');
+  await register(); // Registered, following nothing.
+  const idOf = (/** @type {Record<string, string>} */ d) =>
+    Number(d['x-push-device'].split('.')[0]);
+
+  const lunch = said(1, 'Lunch at noon');
+  await client.delta(LIVE_ID, announced(7, [lunch]));
+  await idle();
+  assert.deepEqual(
+    sender.sent.map((m) => m.to.deviceId).sort(),
+    [both, red, early].map(idOf).sort(),
+  );
+  assert.deepEqual(sender.sent[0].payload, {
+    title: 'Season Opener',
+    body: 'Lunch at noon',
+    url: `http://nwr.axti.test/e/${PATH}`,
+    tag: sender.sent[0].payload.tag,
+  });
+
+  // Blue: only the follower of Bob's car. The first one isn't sent again.
+  sender.sent.length = 0;
+  const grid = said(2, 'Head to grid', 2);
+  await client.delta(LIVE_ID, announced(8, [grid, lunch]));
+  await idle();
+  assert.deepEqual(
+    sender.sent.map((m) => [m.to.deviceId, m.payload.body]),
+    [[idOf(both), 'Blue: Head to grid']],
+  );
+  const { topic } = sender.sent[0];
+
+  // Removing one, or sending the same again, is no news. A reused id with another time is.
+  sender.sent.length = 0;
+  await client.delta(LIVE_ID, announced(9, [lunch]));
+  await client.delta(LIVE_ID, announced(10, [grid, lunch]));
+  await idle();
+  assert.equal(sender.sent.length, 0);
+  await client.delta(LIVE_ID, announced(11, [said(2, 'Course is cold', null, 0), lunch]));
+  await idle();
+  assert.equal(sender.sent.length, 3);
+  // Its own topic, so it can't replace the first one while that's undelivered.
+  assert.match(String(sender.sent[0].topic), /^[\w-]{1,32}$/);
+  assert.notEqual(sender.sent[0].topic, topic);
+});
+
+test('old announcements, ones from before the follow and a flood of them aren’t sent', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  await follow(await register(), '42');
+  await client.delta(LIVE_ID, announced(6, [said(1, 'This morning', null, 20 * 60_000)]));
+  await idle();
+  assert.equal(sender.sent.length, 0);
+
+  const now = said(2, 'Now');
+  await client.delta(LIVE_ID, announced(7, [now]));
+  await idle();
+  assert.equal(sender.sent.length, 1);
+  // Someone who follows now has it on the page in front of them.
+  await follow(await register(), '42');
+  await client.delta(LIVE_ID, announced(8, [now]));
+  await idle();
+  assert.equal(sender.sent.length, 1);
+
+  // A burst, oldest first up to the limit (one was already sent); deleting them sends no more.
+  sender.sent.length = 0;
+  const flood = Array.from({ length: 12 }, (_, i) => said(20 - i, `Oops ${12 - i}`, null, i));
+  await client.delta(LIVE_ID, announced(9, flood));
+  await idle();
+  const to = sender.sent[0].to.deviceId;
+  assert.deepEqual(
+    sender.sent.filter((m) => m.to.deviceId === to).map((m) => m.payload.body),
+    ['Oops 1', 'Oops 2', 'Oops 3', 'Oops 4'],
+  );
+  sender.sent.length = 0;
+  await client.delta(LIVE_ID, announced(10, flood.slice(0, 7)));
+  await idle();
+  assert.equal(sender.sent.length, 0);
+});
+
+test('a burst for one run group doesn’t use up another’s notifications', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  await client.delta(LIVE_ID, [
+    {
+      id: 6,
+      kind: 'participant',
+      rowId: 1,
+      deleted: false,
+      data: { ...driver('Ann', 0), runGroupId: 1 },
+    },
+  ]);
+  await follow(await register(), '42');
+  const blue = Array.from({ length: 6 }, (_, i) => said(10 - i, 'To grid', 2, 100 + i));
+  await client.delta(LIVE_ID, announced(7, [said(11, 'Lightning: event stopped'), ...blue]));
+  await idle();
+  assert.deepEqual(
+    sender.sent.map((m) => m.payload.body),
+    ['Lightning: event stopped'],
+  );
+});
+
+test('only on the event’s day, as its page shows them', async (t) => {
+  const { client, register, follow, sender, idle } = await setup(t);
+  await follow(await register(), '42');
+  await client.delta(LIVE_ID, announced(6, [said(1, 'Gates open at 7')], EVENT.date));
+  await idle();
+  assert.equal(sender.sent.length, 0);
+});
+
+test('following another car doesn’t lose an announcement still on its way', async (t) => {
+  const sender = fakeSender();
+  const send = sender.send;
+  /** @type {Promise<void>} */
+  let busy = Promise.resolve();
+  sender.send = async (to, payload, topic) => {
+    await busy;
+    return send(to, payload, topic);
+  };
+  const { client, register, follow, idle } = await setup(t, { sender });
+  const device = await register();
+  await follow(device, '42');
+  // The run's notification is slow to leave, so the announcement waits its turn.
+  let release = () => {};
+  busy = new Promise((r) => {
+    release = () => r();
+  });
+  await client.delta(LIVE_ID, [{ id: 6, kind: 'run', rowId: 10, deleted: false, data: run(1) }]);
+  await new Promise((r) => setTimeout(r, 20));
+  await client.delta(LIVE_ID, announced(7, [said(1, 'Course is cold')]));
+  await follow(device, '7');
+  release();
+  await idle();
+  assert.deepEqual(
+    sender.sent.map((m) => m.payload.body),
+    ['Run 1: 48.512 · 2nd in SS', 'Course is cold'],
+  );
+});
+
+test('a hidden event’s announcements aren’t sent', async (t) => {
+  const { client, register, follow, sender, idle, db } = await setup(t);
+  await follow(await register(), '42');
+  db.prepare('UPDATE events SET hidden = 1 WHERE path_id = ?').run(PATH);
+  await client.delta(LIVE_ID, announced(6, [said(1, 'Lunch')]));
+  await idle();
+  assert.equal(sender.sent.length, 0);
 });
 
 test('follows and sent runs go a week after the event; idle devices after 30 days', async (t) => {
