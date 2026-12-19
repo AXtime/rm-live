@@ -408,7 +408,7 @@ test('RM’s gzip bodies are accepted, and oversized ones get 413', async (t) =>
   assert.equal(big, 413);
 });
 
-test('event numbers (RM P18.7) keep counts only, null drops them, and bad ones are refused', async (t) => {
+test('event numbers (RM P18.7) keep counts only; null or bad ones drop them without refusing the send', async (t) => {
   const { url, db, a } = await setup(t);
   const client = rm(url, a.key);
   const liveId = randomUUID();
@@ -449,6 +449,13 @@ test('event numbers (RM P18.7) keep counts only, null drops them, and bad ones a
   await send(8, { ttod: { participantId: 1, ms: 45000 } });
   assert.equal(rowsOf(db, a.club.id, liveId)?.['stats:0']?.numbers, null);
 
-  const bad = await send(9, { numbers: { ...numbers, runs: -1 } });
-  assert.equal(bad.status, 400);
+  await send(9, { ttod: { participantId: 1, ms: 45000 }, numbers });
+  const bad = await send(10, {
+    ttod: { participantId: 1, ms: 44000 },
+    numbers: { ...numbers, runs: -1 },
+  });
+  assert.equal(bad.status, 200);
+  const after = rowsOf(db, a.club.id, liveId)?.['stats:0'];
+  assert.equal(after?.numbers, null);
+  assert.deepEqual(after?.ttod, { participantId: 1, ms: 44000 });
 });

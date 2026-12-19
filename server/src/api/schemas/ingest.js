@@ -197,7 +197,8 @@ const CountStat = v.optional(
 );
 
 // RM's event numbers (RM phase 18 P18.7, "Event numbers" in sync-protocol.md): counts only, sent
-// when the club shares them; null when it doesn't, which drops any we had.
+// when the club shares them; null when it doesn't, which drops any we had. Only for show, so ones
+// out of shape are dropped (null) rather than refusing the whole send with the results in it.
 const count = v.pipe(int, v.minValue(0, 'must be 0 or more'));
 const NumbersSchema = v.object({
   entries: v.optional(count, 0),
@@ -212,7 +213,7 @@ const NumbersSchema = v.object({
     v.pipe(
       v.array(
         v.object({
-          session: v.pipe(int, v.minValue(1, 'must be at least 1')),
+          session: int,
           runs: v.optional(count, 0),
           runsPerHour: v.optional(count, 0),
         }),
@@ -236,7 +237,7 @@ export const StatsDataSchema = v.object({
   coneKiller: CountStat,
   mostDnfs: CountStat,
   mostReruns: CountStat,
-  numbers: v.optional(v.nullable(NumbersSchema), null),
+  numbers: v.fallback(v.optional(v.nullable(NumbersSchema), null), null),
 });
 
 const SHA256 = v.pipe(
