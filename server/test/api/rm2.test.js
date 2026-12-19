@@ -358,7 +358,7 @@ const REPORT = {
 };
 
 /**
- * Save a report as one posted before L37 (or imported from the old site) was saved.
+ * Save a report as one posted before L38 (or imported from the old site) was saved.
  * @param {any} running @param {number} clubId @param {string} id @param {string} html
  */
 async function oldReport(running, clubId, id, html = '<html>old</html>') {
@@ -377,7 +377,7 @@ async function oldReport(running, clubId, id, html = '<html>old</html>') {
   });
 }
 
-test('Post Results stores no HTML and answers with the event’s live page (L37)', async (t) => {
+test('Post Results stores no HTML and answers with the event’s live page (L38)', async (t) => {
   const { db, a, olr, snapshot, postReport, legacyKey } = await setup(t);
   const reportFiles = () => db.prepare('SELECT COUNT(*) AS n FROM reports').get()?.n;
 

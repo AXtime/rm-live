@@ -433,7 +433,7 @@ export function eventsRepo(db) {
      * Every event of the club that RM hasn't taken down, hidden ones too, for its admin page.
      * @param {number} clubId
      * `shown` says whether the public sees it (VISIBLE: not hidden, and an old-site event only
-     * once the club shows its old results), so Share (L37) is offered only for those.
+     * once the club shows its old results), so Share (L38) is offered only for those.
      * @returns {{ pathId: string, name: string, date: string, source: 'rm3' | 'rm2', hidden: boolean, shown: boolean, resyncRequested: boolean, updatedAt: number }[]}
      */
     listForAdmin(clubId) {

@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- The club's posted results (L8): what RM 2.3's "upload results" posted before L37 (new ones
+<!-- The club's posted results (L8): what RM 2.3's "upload results" posted before L38 (new ones
      aren't taken). Here Admins and Managers can delete one. -->
 <script setup>
 import { onMounted, ref } from 'vue';

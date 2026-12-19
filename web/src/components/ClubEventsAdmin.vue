@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <!-- The club's events on RM Live (L8, CA-04, SY-11): hide one from the public pages, ask RM to
-     send it whole again, or (Admins) delete it. Share (L37) gives an event's link and the code to
+     send it whole again, or (Admins) delete it. Share (L38) gives an event's link and the code to
      embed it on the club's website, which replace posted HTML results pages. -->
 <script setup>
 import { onMounted, ref } from 'vue';

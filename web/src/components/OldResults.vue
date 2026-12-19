@@ -10,7 +10,7 @@ import { useForm } from '../composables/useForm.js';
 const old = ref(null);
 const page = useForm();
 const act = useForm();
-/** The events list's Share buttons follow whether old events are public (L37). */
+/** The events list's Share buttons follow whether old events are public (L38). */
 const emit = defineEmits(['changed']);
 
 onMounted(async () => {

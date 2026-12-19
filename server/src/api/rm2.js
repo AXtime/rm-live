@@ -18,7 +18,7 @@ import { MAX_JSON_BYTES, MAX_WIRE_BYTES, readBody } from './ingest.js';
 // - POST /api/olr?cloudkey=…           live results (SY-01..07)
 // - POST /api/version/latest           version check on start (UP-01; no key)
 // - GET  /api/upgrade?cloudkey=…       upgrade list (UP-02)
-// - POST /api/results?cloudkey=…       no longer stores HTML; answers with the event's live page (PR-01, L37)
+// - POST /api/results?cloudkey=…       no longer stores HTML; answers with the event's live page (PR-01, L38)
 // - DELETE /api/result/<id>?cloudkey=… delete one of the club's reports (PR-02)
 // RM 2.3 reads `{ success, message }` answers, so errors here take that shape, not the API's.
 // The key is in the query string because that's what RM 2.3 sends; `logPath` keeps query
@@ -244,7 +244,7 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, backups, urls })
     res.json({ success: true, builds: [] });
   });
 
-  // PR-01, changed in L37 (Chris, 2026-12-19): RM Live no longer takes posted HTML results pages,
+  // PR-01, changed in L38 (Chris, 2026-12-19): RM Live no longer takes posted HTML results pages,
   // so that drivers' privacy choices on RM Live apply to every result it shows. RM 2.3's "Post
   // Results" button now answers with the event's live page, which RM 2.3 shows as "the link", when
   // RM 2.3 has sent the event as live results; otherwise it explains how to send it. Reports
