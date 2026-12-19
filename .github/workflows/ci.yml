@@ -32,7 +32,7 @@ jobs:
       code: ${{ steps.paths.outputs.code }}
     steps:
       # The PR's merge commit and its first parent (the base), to list what the PR changes.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
           persist-credentials: false
@@ -57,7 +57,7 @@ jobs:
             echo "Docs only: the code jobs are skipped."
             echo "code=false" >> "$GITHUB_OUTPUT"
           fi
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
       # Badly named or empty files in changelog.d/ (uses only Node built-ins, so no npm ci).
@@ -94,8 +94,8 @@ jobs:
       contents: read
       id-token: write # OIDC upload to Codecov, so no token secret is needed
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .node-version
           cache: npm
@@ -111,7 +111,7 @@ jobs:
       - run: npm run build
       # Line and branch coverage for the PR comment and the README badge. Informational for now
       # (codecov.yml); it doesn't block a merge.
-      - uses: codecov/codecov-action@v7
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         if: ${{ !cancelled() && hashFiles('coverage/lcov.info') != '' }}
         with:
           files: coverage/lcov.info

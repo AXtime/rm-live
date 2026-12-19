@@ -365,7 +365,7 @@ test('nothing shows until the club is claimed and an Admin opts in', async (t) =
   assert.equal(events[0].date, '2019-06-02');
   const event = await tr.get(`/events/${events[0].pathId}`);
   assert.equal(event.status, 200);
-  assert.ok(!JSON.stringify(event.body).includes('example.com'));
+  assert.ok(!JSON.stringify(event.body).includes('@'), 'no email address in the event');
   assert.equal((await tr.get('/reports')).body.reports.length, 1);
   assert.equal((await tr.get('/reports/oldRpt01')).status, 200);
 

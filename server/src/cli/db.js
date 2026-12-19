@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { existsSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadBackupKey } from '../backups/crypto.js';
 import { loadConfig } from '../config.js';
@@ -62,16 +62,19 @@ export async function run(
     }
   }
   if (command === 'fetch' && /^\d{4}-\d{2}-\d{2}$/.test(day ?? '') && file) {
-    if (existsSync(file)) {
-      out(`${file} already exists; choose a new file name`);
-      return 1;
-    }
     const data = await fetchDatabaseBackup({ storage, key }, day);
     if (!data) {
       out(`No copy for ${day}`);
       return 1;
     }
-    writeFileSync(file, data, { mode: 0o600, flag: 'wx' });
+    // `wx` never writes over a file, and checks in the same step as it writes.
+    try {
+      writeFileSync(file, data, { mode: 0o600, flag: 'wx' });
+    } catch (err) {
+      if (/** @type {any} */ (err)?.code !== 'EEXIST') throw err;
+      out(`${file} already exists; choose a new file name`);
+      return 1;
+    }
     out(`Wrote ${file} (${data.length} bytes). See docs/deploy.md to restore it.`);
     return 0;
   }

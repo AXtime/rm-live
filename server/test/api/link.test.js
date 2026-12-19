@@ -111,7 +111,7 @@ test('path A: RM pairs, an Admin approves on live, and RM collects the club’s 
 
   // The page needs a login; it shows the computer and the clubs this person is an Admin of.
   assert.equal((await apiClient(url).get(`/link/${code}`)).status, 401);
-  const shown = await alex.get(`/link/${code.toLowerCase().replace('-', '%20')}`);
+  const shown = await alex.get(`/link/${code.toLowerCase().replaceAll('-', '%20')}`);
   assert.equal(shown.status, 200);
   assert.equal(shown.body.install.name, 'Trailer Pi');
   assert.equal(shown.body.status, 'waiting');

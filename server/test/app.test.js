@@ -99,6 +99,19 @@ test('every response carries the security headers', async (t) => {
   assert.equal(res.headers.get('x-powered-by'), null);
 });
 
+test('API calls and page loads count toward a cap per address', async (t) => {
+  const webDist = tempDir(t);
+  writeFileSync(path.join(webDist, 'index.html'), '<!doctype html><title>x</title>');
+  const { base } = await start(t, { webDist });
+  const api = await fetch(`${base}/api/v1/health`);
+  assert.match(api.headers.get('ratelimit-policy') ?? '', /q=2400/);
+  const unknown = await fetch(`${base}/api/nothing-here`);
+  assert.match(unknown.headers.get('ratelimit-policy') ?? '', /q=2400/, 'all of /api');
+  const page = await hostRequest(base, '/events', 'live.axti.me');
+  assert.equal(page.status, 200);
+  assert.match(String(page.headers['ratelimit-policy'] ?? ''), /q=1200/);
+});
+
 test('GET /api/v1/site says which site the host is', async (t) => {
   const { base } = await start(t);
   const platform = await hostRequest(base, '/api/v1/site', 'live.axti.me');

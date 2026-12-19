@@ -43,7 +43,8 @@ export function diskStorage(root) {
       const target = file(key);
       await mkdir(path.dirname(target), { recursive: true });
       const temp = `${target}.${randomBytes(8).toString('hex')}.tmp`;
-      await writeFile(temp, data);
+      // A new file only this server's user can read (`wx` fails rather than reuse a file).
+      await writeFile(temp, data, { flag: 'wx', mode: 0o600 });
       await rename(temp, target);
     },
     async get(key) {

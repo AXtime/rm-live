@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 
 // Backups are encrypted at rest (AGENTS.md rule 9) with AES-256-GCM under one server key. Each
@@ -24,8 +24,12 @@ export function loadBackupKey(config) {
     throw new Error('storage is s3, so backupKey (RMLIVE_BACKUP_KEY) must be set');
   }
   const file = path.join(config.dataDir, 'backup.key');
-  if (!existsSync(file)) {
+  // `wx` makes the key only if there's none, in one step, so two servers starting at once can't
+  // each write their own.
+  try {
     writeFileSync(file, `${randomBytes(32).toString('base64')}\n`, { mode: 0o600, flag: 'wx' });
+  } catch (err) {
+    if (/** @type {any} */ (err)?.code !== 'EEXIST') throw err;
   }
   return parseKey(readFileSync(file, 'utf8').trim(), file);
 }

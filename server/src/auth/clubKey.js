@@ -26,3 +26,18 @@ export function clubFromKey(db, req) {
   }
   return { club, keyId: key.id };
 }
+
+/**
+ * The id of the live club key the request carries, of either kind (RM 3's Bearer token or RM
+ * 2.3's `?cloudkey=`), or null; nothing else is decided. RM's calls are counted per key rather
+ * than per address, because an RM laptop often shares its address with spectators' phones.
+ * @param {import('../db/sqlite.js').Db} db
+ * @param {import('express').Request} req
+ * @returns {number | null}
+ */
+export function liveClubKeyId(db, req) {
+  const bearer = /^Bearer\s+(\S+)\s*$/i.exec(req.headers.authorization ?? '')?.[1];
+  const given = bearer ?? req.query?.cloudkey;
+  if (typeof given !== 'string' || !given || given.length > 200) return null;
+  return clubKeysRepo(db).findLive(hashClubKey(given))?.id ?? null;
+}
