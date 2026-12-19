@@ -424,7 +424,7 @@ function scrollTo(id) {
           <ByTheNumbers v-if="!side" :numbers="numbers" />
         </div>
         <!-- On a laptop or landscape tablet these sit beside the standings. -->
-        <aside v-if="side" class="live-side stack" aria-label="Watch list and top times">
+        <aside v-if="side" class="live-side stack" aria-label="Watch list, top times and event numbers">
           <WatchList :drivers="watched" :queued="queued" @select="open" />
           <TopTimes :stats="live.stats.value" :drivers="drivers" @select="open" />
           <ByTheNumbers :numbers="numbers" />
