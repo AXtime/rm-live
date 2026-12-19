@@ -37,6 +37,8 @@ async function load() {
   if (result) events.value = result.events;
 }
 onMounted(load);
+// The admin page reloads the list when old results are shown or hidden (`shown` changes).
+defineExpose({ reload: load });
 
 /** @param {() => Promise<unknown>} action @param {string} [done] */
 async function act(action, done = '') {

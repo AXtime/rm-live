@@ -10,6 +10,8 @@ import { useForm } from '../composables/useForm.js';
 const old = ref(null);
 const page = useForm();
 const act = useForm();
+/** The events list's Share buttons follow whether old events are public (L37). */
+const emit = defineEmits(['changed']);
 
 onMounted(async () => {
   const result = await page.run(fetchOldResults);
@@ -19,7 +21,10 @@ onMounted(async () => {
 async function toggle() {
   if (!old.value) return;
   const result = await act.run(() => setOldResultsShown(!old.value?.shown));
-  if (result) old.value = result;
+  if (result) {
+    old.value = result;
+    emit('changed');
+  }
 }
 </script>
 
