@@ -5,6 +5,7 @@
 import { Search, Wifi, WifiOff } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
+import ByTheNumbers from '../../components/live/ByTheNumbers.vue';
 import CombinedList from '../../components/live/CombinedList.vue';
 import DriverDialog from '../../components/live/DriverDialog.vue';
 import EventAnnouncements from '../../components/live/EventAnnouncements.vue';
@@ -134,10 +135,13 @@ const queued = computed(() => new Set(queue(live.runs.value).map((r) => r.partic
 const watched = computed(() =>
   [...watchList.ids.value].map((id) => drivers.value.get(id)).filter((p) => p !== undefined),
 );
-/** Whether the side column has anything: watched drivers or a top time. */
+/** The event's counts, when the club shares them (L37). */
+const numbers = computed(() => live.stats.value?.numbers ?? null);
+/** Whether the side column has anything: watched drivers, a top time or the counts. */
 const hasSide = computed(
   () =>
     watched.value.length > 0 ||
+    numbers.value !== null ||
     Object.values(live.stats.value ?? {}).some(
       (e) => e?.participantId != null && drivers.value.has(Number(e.participantId)),
     ),
@@ -417,11 +421,13 @@ function scrollTo(id) {
           <p v-if="!live.participants.value.length && !(combined && live.notBack.value.length)" class="muted">No drivers yet.</p>
 
           <TopTimes v-if="!side" :stats="live.stats.value" :drivers="drivers" @select="open" />
+          <ByTheNumbers v-if="!side" :numbers="numbers" />
         </div>
         <!-- On a laptop or landscape tablet these sit beside the standings. -->
-        <aside v-if="side" class="live-side stack" aria-label="Watch list and top times">
+        <aside v-if="side" class="live-side stack" aria-label="Watch list, top times and event numbers">
           <WatchList :drivers="watched" :queued="queued" @select="open" />
           <TopTimes :stats="live.stats.value" :drivers="drivers" @select="open" />
+          <ByTheNumbers :numbers="numbers" />
         </aside>
       </div>
     </template>
