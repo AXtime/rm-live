@@ -32,6 +32,7 @@ export const changeAddress = (slug) => put('/club/address', { slug });
  * @property {string} date
  * @property {'rm3' | 'rm2'} source
  * @property {boolean} hidden
+ * @property {boolean} shown The public sees it (not hidden, and an old-site event only once old results are shown).
  * @property {boolean} resyncRequested
  * @property {number} updatedAt
  */

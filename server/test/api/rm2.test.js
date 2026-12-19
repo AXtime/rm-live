@@ -407,6 +407,14 @@ test('Post Results stores no HTML and answers with the event’s live page (L37)
   assert.match(hidden.body.message, /hidden/);
   eventsRepo(db).setHidden(row.id, false);
 
+  // An event brought in from the old site isn't public until the club shows its old results.
+  db.prepare('UPDATE events SET imported = 1 WHERE id = ?').run(row.id);
+  const imported = await postReport(REPORT);
+  assert.equal(imported.status, 409);
+  assert.match(imported.body.message, /old live\.axti\.me/);
+  db.prepare('UPDATE clubs SET old_results_shown = 1 WHERE id = ?').run(a.club.id);
+  assert.equal((await postReport(REPORT)).status, 200);
+
   // Only the club's own event: another club with the same RM 2.3 event id gets no link.
   const b = addClub(db, 'oreg');
   const otherKey = newLegacyKey();

@@ -271,6 +271,14 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, backups, urls })
           'then press Post Results again for its link.',
       );
     }
+    // An event brought in from the old site stays private until the club shows its old results.
+    if (!eventsRepo(db).getVisible(club.id, event.pathId)) {
+      throw new HttpError(
+        'conflict',
+        'This event came from the old live.axti.me and isn’t public yet. Choose “Show them” ' +
+          'under old results on your club’s admin page on RM Live, then press Post Results again.',
+      );
+    }
     res.json({
       success: true,
       message: 'Your results are on RM Live as live results. Share or embed this link.',

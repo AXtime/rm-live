@@ -127,8 +127,8 @@ test('events can be hidden, shown, resynced and deleted by the club', async (t) 
   assert.equal(listed.status, 200);
   const [event] = listed.body.events;
   assert.deepEqual(
-    { name: event.name, hidden: event.hidden, source: event.source },
-    { name: 'Season Opener', hidden: false, source: 'rm3' },
+    { name: event.name, hidden: event.hidden, shown: event.shown, source: event.source },
+    { name: 'Season Opener', hidden: false, shown: true, source: 'rm3' },
   );
   const pathId = event.pathId;
 
@@ -139,6 +139,7 @@ test('events can be hidden, shown, resynced and deleted by the club', async (t) 
   assert.deepEqual((await publicSite.get('/events')).body.events, []);
   assert.equal((await publicSite.get(`/events/${pathId}`)).status, 404);
   assert.equal((await manager.get('/club/events')).body.events[0].hidden, true);
+  assert.equal((await manager.get('/club/events')).body.events[0].shown, false);
   // RM keeps updating a hidden event.
   const update = await client.delta(liveId, [
     { id: 6, kind: 'participant', rowId: 2, deleted: false, data: driver('Bo', 46000) },

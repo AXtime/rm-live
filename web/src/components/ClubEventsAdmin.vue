@@ -89,12 +89,12 @@ function remove(e) {
           </span>
         </span>
         <span class="row-actions">
-          <button v-if="!e.hidden" class="btn" type="button" :aria-expanded="sharing === e.pathId" :aria-controls="`share-${e.pathId}`" @click="toggleShare(e)">Share</button>
+          <button v-if="e.shown" class="btn" type="button" :aria-expanded="sharing === e.pathId" :aria-controls="`share-${e.pathId}`" @click="toggleShare(e)">Share</button>
           <button class="btn" type="button" :disabled="page.busy.value" @click="toggle(e)">{{ e.hidden ? 'Show' : 'Hide' }}</button>
           <button class="btn" type="button" :disabled="page.busy.value || e.resyncRequested" @click="resync(e)">Resync</button>
           <button v-if="props.isAdmin" class="btn" type="button" :disabled="page.busy.value" @click="remove(e)">Delete</button>
         </span>
-        <div v-if="sharing === e.pathId && !e.hidden" :id="`share-${e.pathId}`" class="share stack" data-testid="event-share">
+        <div v-if="sharing === e.pathId && e.shown" :id="`share-${e.pathId}`" class="share stack" data-testid="event-share">
           <p class="muted">Link to this event's results:</p>
           <pre class="mono share-code">{{ shareLink(e) }}</pre>
           <p class="muted">Or paste this into a page of your website to show them there:</p>
