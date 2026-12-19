@@ -1,0 +1,1 @@
+- **Share an event:** on the club admin page, Share beside an event gives its results link and the code to embed them on the club's website.

@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { randomBytes } from 'node:crypto';
-import { gzipSync, unzipSync } from 'node:zlib';
+import { unzipSync } from 'node:zlib';
 import express from 'express';
 import * as v from 'valibot';
 import { RM2_BACKUP_NAME } from '../backups/store.js';
@@ -8,6 +7,7 @@ import { hashClubKey } from '../clubs/keys.js';
 import { backupsRepo } from '../db/repos/backups.js';
 import { clubKeysRepo } from '../db/repos/clubKeys.js';
 import { clubsRepo } from '../db/repos/clubs.js';
+import { eventsRepo } from '../db/repos/events.js';
 import { reportsRepo } from '../db/repos/reports.js';
 import { applyRm2, LegacyIdSchema, PAYLOADS, RM2_TYPES } from '../ingest/rm2.js';
 import { sendBackup } from './backups.js';
@@ -18,7 +18,7 @@ import { MAX_JSON_BYTES, MAX_WIRE_BYTES, readBody } from './ingest.js';
 // - POST /api/olr?cloudkey=…           live results (SY-01..07)
 // - POST /api/version/latest           version check on start (UP-01; no key)
 // - GET  /api/upgrade?cloudkey=…       upgrade list (UP-02)
-// - POST /api/results?cloudkey=…       post the event's HTML results report (PR-01)
+// - POST /api/results?cloudkey=…       no longer stores HTML; answers with the event's live page (PR-01, L37)
 // - DELETE /api/result/<id>?cloudkey=… delete one of the club's reports (PR-02)
 // RM 2.3 reads `{ success, message }` answers, so errors here take that shape, not the API's.
 // The key is in the query string because that's what RM 2.3 sends; `logPath` keeps query
@@ -29,7 +29,7 @@ export const RM2_LATEST = '2.3.7';
 
 const LEGACY_KEY = /^[A-Za-z0-9_-]{8,64}$/;
 
-/** Most bytes a posted report may take on the wire. */
+/** Most bytes RM 2.3's "Post Results" form may take on the wire (it carries the whole HTML sheet). */
 export const MAX_REPORT_BYTES = 10 * 1024 * 1024;
 
 /** Most bytes of one RM 2.3 cloud backup (they are zips of 3 to 4 MB). */
@@ -71,22 +71,8 @@ const REPORT_ID = /^[A-Za-z0-9_-]{6,20}$/;
 const optionalText = (/** @type {number} */ max) =>
   v.optional(v.pipe(v.string(), v.trim(), v.maxLength(max)), '');
 
-/** The fields RM 2.3 posts with a report. */
-const ReportSchema = v.object({
-  eventId: LegacyIdSchema,
-  htmlData: v.pipe(v.string(), v.minLength(1), v.maxLength(MAX_REPORT_BYTES)),
-  eventName: optionalText(200),
-  season: optionalText(50),
-  eventNumber: v.optional(
-    v.pipe(
-      v.string(),
-      v.regex(/^\d{0,6}$/),
-      v.transform((n) => Number(n || 0)),
-    ),
-    '0',
-  ),
-  eventDateInt: v.optional(v.pipe(v.string(), v.regex(/^(\d{8})?$/)), ''),
-});
+/** RM 2.3's "Post Results" form: only the event id is read now; the HTML sheet is ignored. */
+const ReportSchema = v.object({ eventId: LegacyIdSchema });
 
 /**
  * The club whose RM 2.3 key the request carries in `?cloudkey=`. Throws 404 off the platform
@@ -175,7 +161,7 @@ function legacyErrors(err, _req, res, next) {
  * @param {ReturnType<typeof import('../auth/rateLimit.js').createRateLimiter>} deps.ingestLimit
  * @param {import('../realtime/hub.js').Hub} deps.hub
  * @param {import('../log.js').Logger} [deps.log]
- * @param {import('../storage/storage.js').Storage} [deps.storage] For posted reports.
+ * @param {import('../storage/storage.js').Storage} [deps.storage] For deleting posted reports.
  * @param {import('../backups/store.js').BackupStore} [deps.backups] For cloud backups.
  * @param {import('./clubs.js').Urls} deps.urls
  * @returns {import('express').Router}
@@ -258,54 +244,38 @@ export function rm2Router({ db, ingestLimit, hub, log, storage, backups, urls })
     res.json({ success: true, builds: [] });
   });
 
-  // PR-01: one report per club and RM event; posting it again replaces the HTML and keeps the
-  // address. The HTML is kept gzipped in file storage and shown from L5b, in a sandboxed frame.
+  // PR-01, changed in L37 (Chris, 2026-12-19): RM Live no longer takes posted HTML results pages,
+  // so that drivers' privacy choices on RM Live apply to every result it shows. RM 2.3's "Post
+  // Results" button now answers with the event's live page, which RM 2.3 shows as "the link", when
+  // RM 2.3 has sent the event as live results; otherwise it explains how to send it. Reports
+  // posted before stay, and RM 2.3 can still delete them (PR-02).
   router.post('/results', async (req, res) => {
-    const { club, keyId } = legacyClub(db, ingestLimit, req, res);
-    if (!storage) throw new HttpError('internal', 'Reports are not set up on this server');
+    const { club } = legacyClub(db, ingestLimit, req, res);
     const form = await readForm(req, MAX_REPORT_BYTES);
     const parsed = v.safeParse(ReportSchema, Object.fromEntries(form));
     if (!parsed.success) throw new HttpError('validation', 'The results report could not be read.');
-    const r = parsed.output;
-    const reports = reportsRepo(db);
-    // Each post writes its own file, then the row is pointed at it in one step. Posts of the same
-    // event that overlap all land on one row (the first one's id), and each replaced file is
-    // removed, so no file is left untracked and every answer names the stored report.
-    const storageKey = `reports/${club.id}/${randomBytes(12).toString('base64url')}.html.gz`;
-    const html = Buffer.from(r.htmlData, 'utf8');
-    await storage.put(storageKey, gzipSync(html), { contentType: 'application/gzip' });
-    let saved;
-    let replaced;
-    try {
-      ({ saved, replaced } = db.transaction(() => {
-        const before = reports.forEvent(club.id, r.eventId);
-        const row = reports.save({
-          id: before?.id ?? randomBytes(9).toString('base64url'),
-          clubId: club.id,
-          rmEventId: r.eventId,
-          name: r.eventName,
-          season: r.season,
-          eventNumber: r.eventNumber,
-          eventDate: r.eventDateInt
-            ? `${r.eventDateInt.slice(0, 4)}-${r.eventDateInt.slice(4, 6)}-${r.eventDateInt.slice(6, 8)}`
-            : '',
-          storageKey,
-          size: html.length,
-        });
-        clubKeysRepo(db).touch(keyId);
-        return { saved: row, replaced: before?.storageKey };
-      }));
-    } catch (err) {
-      await storage.remove(storageKey).catch(() => {});
-      throw err;
+    const event = eventsRepo(db).get(club.id, parsed.output.eventId);
+    if (!event || event.source !== 'rm2' || event.removedAt !== null) {
+      throw new HttpError(
+        'not_found',
+        'RM Live no longer takes posted results pages: your results go there as live results ' +
+          'instead. Turn on Online Live Results in this event’s settings in RM, and RM sends the ' +
+          'whole event. Then press Post Results again for the link to share or embed on your website.',
+        { status: 410 },
+      );
     }
-    if (replaced && replaced !== storageKey) {
-      await storage.remove(replaced).catch((/** @type {unknown} */ e) => {
-        log?.warn('Could not remove a replaced report file', { key: replaced, error: String(e) });
-      });
+    if (event.hidden) {
+      throw new HttpError(
+        'conflict',
+        'This event is hidden on RM Live. Show it again from your club’s admin page on RM Live, ' +
+          'then press Post Results again for its link.',
+      );
     }
-    const id = saved.id;
-    res.json({ success: true, message: '', url: urls.club(club.slug, `/results/${id}`) });
+    res.json({
+      success: true,
+      message: 'Your results are on RM Live as live results. Share or embed this link.',
+      url: urls.club(club.slug, `/e/${event.pathId}`),
+    });
   });
 
   // PR-02: only the club's own reports (the old server let any club delete any report).

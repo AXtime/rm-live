@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
-<!-- The club's posted results (L8): what RM 2.3's "upload results" posted. Posting the same
-     event again replaces its report; here Admins and Managers can delete one. -->
+<!-- The club's posted results (L8): what RM 2.3's "upload results" posted before L37 (new ones
+     aren't taken). Here Admins and Managers can delete one. -->
 <script setup>
 import { onMounted, ref } from 'vue';
 import { deleteReport, fetchAdminReports } from '../api/clubAdmin.js';
@@ -30,6 +30,7 @@ async function remove(r) {
 <template>
   <section class="card stack" aria-labelledby="reports-admin-h" data-testid="club-reports-admin">
     <h2 id="reports-admin-h">Posted results</h2>
+    <p class="muted">Results pages RM posted before RM Live switched to live links. New events don't add any here: use Share under Events for an event's link.</p>
     <p v-if="page.error.value" class="alert" role="alert">{{ page.error.value }}</p>
     <p v-if="!reports.length && !page.busy.value" class="muted">No posted results yet.</p>
     <ul v-else class="rows">
