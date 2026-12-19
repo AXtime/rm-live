@@ -1,0 +1,1 @@
+- **By the numbers** on the event page (L37): the day's counts (entries, drivers, first-timers, runs, cones, DNFs, reruns, runs per hour, heats, classes by size) when the club shares them from RM 3. Counts only.

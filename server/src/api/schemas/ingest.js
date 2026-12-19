@@ -196,6 +196,37 @@ const CountStat = v.optional(
   { participantId: null, count: 0 },
 );
 
+// RM's event numbers (RM phase 18 P18.7, "Event numbers" in sync-protocol.md): counts only, sent
+// when the club shares them; null when it doesn't, which drops any we had.
+const count = v.pipe(int, v.minValue(0, 'must be 0 or more'));
+const NumbersSchema = v.object({
+  entries: v.optional(count, 0),
+  drivers: v.optional(count, 0),
+  firstTimers: v.optional(count, 0),
+  runs: v.optional(count, 0),
+  cones: v.optional(count, 0),
+  dnfs: v.optional(count, 0),
+  reruns: v.optional(count, 0),
+  runsPerHour: v.optional(count, 0),
+  heats: v.optional(
+    v.pipe(
+      v.array(
+        v.object({
+          session: v.pipe(int, v.minValue(1, 'must be at least 1')),
+          runs: v.optional(count, 0),
+          runsPerHour: v.optional(count, 0),
+        }),
+      ),
+      v.maxLength(20, 'at most 20 heats'),
+    ),
+    [],
+  ),
+  classes: v.optional(
+    v.pipe(v.array(v.object({ name: text(50), count })), v.maxLength(100, 'at most 100 classes')),
+    [],
+  ),
+});
+
 export const StatsDataSchema = v.object({
   ttod: TimeStat,
   pax: TimeStat,
@@ -205,6 +236,7 @@ export const StatsDataSchema = v.object({
   coneKiller: CountStat,
   mostDnfs: CountStat,
   mostReruns: CountStat,
+  numbers: v.optional(v.nullable(NumbersSchema), null),
 });
 
 const SHA256 = v.pipe(

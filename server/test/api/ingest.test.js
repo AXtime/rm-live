@@ -407,3 +407,48 @@ test('RM’s gzip bodies are accepted, and oversized ones get 413', async (t) =>
   });
   assert.equal(big, 413);
 });
+
+test('event numbers (RM P18.7) keep counts only, null drops them, and bad ones are refused', async (t) => {
+  const { url, db, a } = await setup(t);
+  const client = rm(url, a.key);
+  const liveId = randomUUID();
+  await client.full(liveId, 5, [{ kind: 'participant', rowId: 1, data: driver('Ann', 45000) }]);
+  const numbers = {
+    entries: 3,
+    drivers: 3,
+    firstTimers: 1,
+    runs: 9,
+    cones: 4,
+    dnfs: 1,
+    reruns: 0,
+    runsPerHour: 120,
+    heats: [{ session: 1, runs: 9, runsPerHour: 120, gaps: [{ before: 'Ann' }] }],
+    classes: [{ name: 'SS', count: 3, names: ['Ann'] }],
+    noShows: ['Bo'],
+    paid: 2,
+  };
+  const send = (/** @type {number} */ id, /** @type {unknown} */ data) =>
+    client.delta(liveId, [{ id, kind: 'stats', rowId: 0, deleted: false, data }]);
+  await send(6, { ttod: { participantId: 1, ms: 45000 }, numbers });
+  const stats = rowsOf(db, a.club.id, liveId)?.['stats:0'];
+  assert.deepEqual(stats?.numbers, {
+    entries: 3,
+    drivers: 3,
+    firstTimers: 1,
+    runs: 9,
+    cones: 4,
+    dnfs: 1,
+    reruns: 0,
+    runsPerHour: 120,
+    heats: [{ session: 1, runs: 9, runsPerHour: 120 }],
+    classes: [{ name: 'SS', count: 3 }],
+  });
+  await send(7, { ttod: { participantId: 1, ms: 45000 }, numbers: null });
+  assert.equal(rowsOf(db, a.club.id, liveId)?.['stats:0']?.numbers, null);
+  // Without the field (an RM before P18.7) there are none either.
+  await send(8, { ttod: { participantId: 1, ms: 45000 } });
+  assert.equal(rowsOf(db, a.club.id, liveId)?.['stats:0']?.numbers, null);
+
+  const bad = await send(9, { numbers: { ...numbers, runs: -1 } });
+  assert.equal(bad.status, 400);
+});
