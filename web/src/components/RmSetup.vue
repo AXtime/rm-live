@@ -17,7 +17,7 @@ const props = defineProps({ clubAddress: { type: String, required: true } });
     <h3>AXti.me RM 2.3</h3>
     <ol>
       <li>Make an RM 2.3 key below, or bring over your old cloud key under Cloud backups.</li>
-      <li>In RM 2.3's settings, enter it as the Cloud Key. Live results, posted results and cloud backups then work as before.</li>
+      <li>In RM 2.3's settings, enter it as the Cloud Key. Live results and cloud backups then work as before. Turn on Online Live Results in each event's settings; Post Results then gives the event's live link instead of posting a page.</li>
     </ol>
   </section>
 </template>

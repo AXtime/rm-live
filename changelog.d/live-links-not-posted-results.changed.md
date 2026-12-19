@@ -1,0 +1,1 @@
+- **Posted results pages:** RM Live no longer keeps HTML results pages posted from RM, so drivers' own privacy choices apply to every result it shows. RM 2.3's Post Results button now gives the event's live results page as its link (or says how to turn on Online Live Results), and results pages posted before stay.

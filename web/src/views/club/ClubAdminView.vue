@@ -83,6 +83,8 @@ const escapeHtml = (text) =>
 const clubAddress = window.location.origin;
 const embedCode = `<iframe src="${window.location.origin}/embed" title="${escapeHtml(site.club?.name ?? 'Club')} live results" width="100%" height="480" style="border:0" loading="lazy"></iframe>`;
 const router = useRouter();
+/** @type {import('vue').Ref<{ reload: () => Promise<void> } | null>} */
+const eventsAdmin = ref(null);
 /** @type {import('vue').Ref<import('../../api/clubs.js').Role | null>} */
 const role = ref(null);
 const isSiteAdmin = ref(false);
@@ -359,7 +361,7 @@ function describe(e) {
           </template>
         </section>
 
-        <ClubEventsAdmin class="panel-wide" :is-admin="isAdmin" />
+        <ClubEventsAdmin ref="eventsAdmin" class="panel-wide" :is-admin="isAdmin" />
         <ClubReportsAdmin />
         <ClubPhotosAdmin class="panel-wide" :is-admin="isAdmin" />
 
@@ -400,7 +402,7 @@ function describe(e) {
           </button>
         </section>
 
-        <OldResults v-if="isAdmin" />
+        <OldResults v-if="isAdmin" @changed="eventsAdmin?.reload()" />
 
         <ClubBackups :is-admin="isAdmin" @claimed="onClaimed" />
 
@@ -411,6 +413,7 @@ function describe(e) {
             standings. Add <code class="mono">?view=pax</code>, <code class="mono">?class=STR</code>
             or <code class="mono">?limit=25</code> or <code class="mono">?theme=light</code> to the
             address to change what it shows (join several with <code class="mono">&amp;</code>).
+            For one event, use Share beside it under Events.
           </p>
           <pre class="mono embed-code" data-testid="embed-code">{{ embedCode }}</pre>
         </section>

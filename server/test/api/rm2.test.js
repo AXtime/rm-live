@@ -2,10 +2,12 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { test } from 'node:test';
-import { deflateSync } from 'node:zlib';
+import { deflateSync, gzipSync } from 'node:zlib';
 import { newLegacyKey } from '../../src/clubs/keys.js';
 import { clubKeysRepo } from '../../src/db/repos/clubKeys.js';
 import { clubsRepo } from '../../src/db/repos/clubs.js';
+import { eventsRepo } from '../../src/db/repos/events.js';
+import { reportsRepo } from '../../src/db/repos/reports.js';
 import { statsOf } from '../../src/ingest/rm2.js';
 import { apiClient } from '../helpers/client.js';
 import { addClub, rm } from '../helpers/rm.js';
@@ -355,34 +357,65 @@ const REPORT = {
   eventId: EID,
 };
 
-test('a posted results report is stored once per event and keeps its address', async (t) => {
-  const { db, url, a, postReport, legacyKey, running } = await setup(t);
-  const first = await postReport(REPORT);
-  assert.equal(first.status, 200);
-  assert.equal(first.body.success, true);
-  const m = /^http:\/\/nwr\.axti\.test(?::\d+)?\/results\/([A-Za-z0-9_-]+)$/.exec(first.body.url);
-  assert.ok(m, first.body.url);
-  const id = m[1];
-
-  const again = await postReport({
-    ...REPORT,
-    htmlData: '<html>v2</html>',
-    eventName: 'Points 3 (final)',
+/**
+ * Save a report as one posted before L38 (or imported from the old site) was saved.
+ * @param {any} running @param {number} clubId @param {string} id @param {string} html
+ */
+async function oldReport(running, clubId, id, html = '<html>old</html>') {
+  const storageKey = `reports/${clubId}/${id}.html.gz`;
+  await running.app.locals.storage.put(storageKey, gzipSync(html));
+  return reportsRepo(running.db).save({
+    id,
+    clubId,
+    rmEventId: EID,
+    name: 'Points 3',
+    season: '2027',
+    eventNumber: 3,
+    eventDate: '2027-04-11',
+    storageKey,
+    size: html.length,
   });
-  assert.equal(again.body.url, first.body.url, 'posting again keeps the address');
-  const row = db.prepare('SELECT * FROM reports WHERE id = ?').get(id);
-  assert.equal(row?.name, 'Points 3 (final)');
-  assert.equal(row?.event_date, '2027-04-11');
-  assert.equal(row?.club_id, a.club.id);
-  const { gunzipSync } = await import('node:zlib');
-  const stored = await running.app.locals.storage.get(String(row?.storage_key));
-  assert.equal(gunzipSync(stored).toString(), '<html>v2</html>');
+}
 
-  assert.equal((await postReport({ ...REPORT, htmlData: '' })).status, 400);
-  assert.equal((await postReport({ ...REPORT, eventId: '../x' })).status, 400);
-  assert.equal((await postReport(REPORT, 'wrong-key-wrong-key')).status, 401);
+test('Post Results stores no HTML and answers with the event’s live page (L38)', async (t) => {
+  const { db, a, olr, snapshot, postReport, legacyKey } = await setup(t);
+  const reportFiles = () => db.prepare('SELECT COUNT(*) AS n FROM reports').get()?.n;
 
-  // Another club can't delete it; its own club can.
+  // Not sent as live results yet: RM 2.3 shows the message, which says how to send it.
+  const before = await postReport(REPORT);
+  assert.equal(before.status, 410);
+  assert.equal(before.body.success, false);
+  assert.match(before.body.message, /no longer takes posted results pages/);
+  assert.match(before.body.message, /Online Live Results/);
+
+  assert.deepEqual((await olr('full', FULL)).body, { success: true });
+  const { event } = await snapshot();
+  const posted = await postReport(REPORT);
+  assert.equal(posted.status, 200);
+  assert.equal(posted.body.success, true);
+  const m = /^http:\/\/nwr\.axti\.test(?::\d+)?\/e\/([^/?#]+)$/.exec(posted.body.url);
+  assert.ok(m, posted.body.url);
+  assert.equal(m[1], event.pathId, 'the link is the event’s live page');
+  assert.equal(reportFiles(), 0, 'no HTML is kept');
+
+  // A hidden event has no public page to link to.
+  const row = eventsRepo(db).get(a.club.id, EID);
+  assert.ok(row);
+  eventsRepo(db).setHidden(row.id, true);
+  const hidden = await postReport(REPORT);
+  assert.equal(hidden.status, 409);
+  assert.match(hidden.body.message, /hidden/);
+  eventsRepo(db).setHidden(row.id, false);
+
+  // An event brought in from the old site isn't public until the club shows its old results.
+  db.prepare('UPDATE events SET imported = 1 WHERE id = ?').run(row.id);
+  const imported = await postReport(REPORT);
+  assert.equal(imported.status, 409);
+  assert.match(imported.body.message, /old live\.axti\.me/);
+  db.prepare('UPDATE clubs SET old_results_shown = 1 WHERE id = ?').run(a.club.id);
+  assert.equal((await postReport(REPORT)).status, 200);
+
+  // Only the club's own event: another club with the same RM 2.3 event id gets no link.
   const b = addClub(db, 'oreg');
   const otherKey = newLegacyKey();
   clubKeysRepo(db).replace({
@@ -392,34 +425,39 @@ test('a posted results report is stored once per event and keeps its address', a
     prefix: otherKey.prefix,
     createdBy: null,
   });
-  const del = (/** @type {string} */ key, rid = id) =>
+  assert.equal((await postReport(REPORT, otherKey.key)).status, 410);
+
+  assert.equal((await postReport({ ...REPORT, eventId: '../x' })).status, 400);
+  assert.equal((await postReport(REPORT, 'wrong-key-wrong-key')).status, 401);
+  assert.equal((await postReport(REPORT, legacyKey)).status, 200);
+  assert.equal(reportFiles(), 0);
+});
+
+test('reports posted before can still be deleted, only by their own club', async (t) => {
+  const { db, url, a, legacyKey, running } = await setup(t);
+  const report = await oldReport(running, a.club.id, 'abcdefgh1');
+  const b = addClub(db, 'oreg');
+  const otherKey = newLegacyKey();
+  clubKeysRepo(db).replace({
+    clubId: b.club.id,
+    kind: 'rm2-legacy',
+    keyHash: otherKey.hash,
+    prefix: otherKey.prefix,
+    createdBy: null,
+  });
+  const del = (/** @type {string} */ key, rid = report.id) =>
     raw(url, 'DELETE', `/api/result/${rid}?cloudkey=${key}`);
   assert.equal((await del(otherKey.key)).status, 404);
   assert.equal((await del('nope-nope-nope')).status, 401);
+  assert.equal((await del(legacyKey, '../x')).status, 404);
   assert.deepEqual((await del(legacyKey)).body, { success: true, message: '' });
-  assert.equal(await running.app.locals.storage.get(String(row?.storage_key)), null);
+  assert.equal(await running.app.locals.storage.get(report.storageKey), null);
   assert.equal((await del(legacyKey)).status, 404);
 });
 
-test('concurrent posts of one report keep one address and one file', async (t) => {
-  const { db, postReport, running } = await setup(t);
-  const posts = await Promise.all(
-    [1, 2, 3, 4].map((n) => postReport({ ...REPORT, htmlData: `<html>v${n}</html>` })),
-  );
-  const urls = new Set(posts.map((p) => p.body.url));
-  assert.equal(urls.size, 1, 'every answer names the one stored report');
-  const rows = db.prepare('SELECT * FROM reports').all();
-  assert.equal(rows.length, 1);
-  assert.ok(posts[0].body.url.endsWith(`/results/${rows[0].id}`));
-  const { readdir } = await import('node:fs/promises');
-  const dir = `${running.config.dataDir}/files/reports/${rows[0].club_id}`;
-  assert.deepEqual(await readdir(dir), [String(rows[0].storage_key).split('/').pop()]);
-});
-
 test('a report is kept when its file can’t be removed', async (t) => {
-  const { db, postReport, legacyKey, url, running } = await setup(t);
-  const first = await postReport(REPORT);
-  const id = first.body.url.split('/').pop();
+  const { db, a, legacyKey, url, running } = await setup(t);
+  const { id } = await oldReport(running, a.club.id, 'abcdefgh2');
   const storage = running.app.locals.storage;
   const remove = storage.remove;
   storage.remove = async () => {
@@ -434,15 +472,20 @@ test('a report is kept when its file can’t be removed', async (t) => {
   assert.equal((await raw(url, 'DELETE', `/api/result/${id}?cloudkey=${legacyKey}`)).status, 200);
 });
 
-test('a report posted again while it is being deleted is kept', async (t) => {
-  const { db, postReport, legacyKey, url, running } = await setup(t);
-  const id = (await postReport(REPORT)).body.url.split('/').pop();
+test('a report whose file changed while it was being deleted is kept', async (t) => {
+  const { db, a, legacyKey, url, running } = await setup(t);
+  const { id } = await oldReport(running, a.club.id, 'abcdefgh3');
   const storage = running.app.locals.storage;
   const remove = storage.remove;
   storage.remove = async (/** @type {string} */ key) => {
     storage.remove = remove;
     await remove(key);
-    await postReport({ ...REPORT, htmlData: '<html>newer</html>' });
+    // An old-site import of the same report points the row at a new file meanwhile.
+    await storage.put(`reports/${a.club.id}/newer.html.gz`, gzipSync('<html>newer</html>'));
+    db.prepare('UPDATE reports SET storage_key = ? WHERE id = ?').run(
+      `reports/${a.club.id}/newer.html.gz`,
+      id,
+    );
   };
   t.after(() => {
     storage.remove = remove;

@@ -432,12 +432,15 @@ export function eventsRepo(db) {
     /**
      * Every event of the club that RM hasn't taken down, hidden ones too, for its admin page.
      * @param {number} clubId
-     * @returns {{ pathId: string, name: string, date: string, source: 'rm3' | 'rm2', hidden: boolean, resyncRequested: boolean, updatedAt: number }[]}
+     * `shown` says whether the public sees it (VISIBLE: not hidden, and an old-site event only
+     * once the club shows its old results), so Share (L38) is offered only for those.
+     * @returns {{ pathId: string, name: string, date: string, source: 'rm3' | 'rm2', hidden: boolean, shown: boolean, resyncRequested: boolean, updatedAt: number }[]}
      */
     listForAdmin(clubId) {
       return db
         .prepare(
-          `SELECT path_id, name, date, source, hidden, resync_requested, updated_at FROM events
+          `SELECT path_id, name, date, source, hidden, resync_requested, updated_at,
+             (${VISIBLE}) AS shown FROM events
            WHERE club_id = ? AND removed_at IS NULL ORDER BY date DESC, id DESC`,
         )
         .all(clubId)
@@ -447,6 +450,7 @@ export function eventsRepo(db) {
           date: String(r.date),
           source: r.source === 'rm2' ? 'rm2' : 'rm3',
           hidden: r.hidden === 1,
+          shown: r.shown === 1,
           resyncRequested: r.resync_requested === 1,
           updatedAt: Number(r.updated_at),
         }));
