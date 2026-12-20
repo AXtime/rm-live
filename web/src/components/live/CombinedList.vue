@@ -51,10 +51,10 @@ const columns = computed(
           <span class="combined-main">
             <span class="combined-name">{{ driverName(row.driver) }}</span>
             <span class="muted combined-sub combined-narrow">
-              #{{ row.driver.carNumber }} · {{ row.driver.className }} ·
+              <span class="car-number">#{{ row.driver.carNumber }}</span> · {{ row.driver.className }} ·
               <template v-for="(ms, i) in row.dayBests" :key="i"><span class="combined-day">D{{ i + 1 }} {{ formatTime(ms) || '–' }}</span>{{ i < row.dayBests.length - 1 ? ' · ' : '' }}</template>
             </span>
-            <span class="muted combined-sub combined-wide">#{{ row.driver.carNumber }}</span>
+            <span class="combined-sub combined-wide car-number">#{{ row.driver.carNumber }}</span>
           </span>
           <span class="combined-wide">{{ row.driver.className }}</span>
           <span v-for="(ms, i) in row.dayBests" :key="i" class="combined-wide combined-num mono">

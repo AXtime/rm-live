@@ -22,7 +22,7 @@ const nextDriver = computed(() => (next.value ? props.drivers.get(next.value.par
   <ul class="ticker" aria-label="Latest runs" data-testid="ticker">
     <li v-if="nextDriver" class="tile tile-next">
       <span class="tile-label">Next up</span>
-      <span class="tile-car">{{ nextDriver.carNumber }}</span>
+      <span class="tile-car car-number">{{ nextDriver.carNumber }}</span>
       <span class="tile-time muted">{{ nextDriver.className }}</span>
     </li>
     <li v-for="run in recent" :key="run.id">
@@ -32,7 +32,7 @@ const nextDriver = computed(() => (next.value ? props.drivers.get(next.value.par
         type="button"
         @click="$emit('select', run.participantId)"
       >
-        <span class="tile-car">{{ drivers.get(run.participantId)?.carNumber ?? '?' }}</span>
+        <span class="tile-car car-number">{{ drivers.get(run.participantId)?.carNumber ?? '?' }}</span>
         <span class="tile-time mono">
           {{ run.penalty ? penaltyText(run) : formatTime(run.totalMs) }}
           <span v-if="!run.penalty && run.cones" class="tile-cones">{{ penaltyText(run) }}</span>
