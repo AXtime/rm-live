@@ -153,7 +153,9 @@ const watched = computed(() =>
 );
 /** Each driver's finished runs, and how many run columns the table needs. */
 const byDriver = computed(() => runsByDriver(live.runs.value));
-const slots = computed(() => runSlots(byDriver.value));
+/** The Table view's run columns, without reruns. */
+const columnRuns = computed(() => runsByDriver(live.runs.value, { skipReruns: true }));
+const slots = computed(() => runSlots(columnRuns.value));
 const runCount = computed(() => live.runs.value.filter((r) => r.status === 'F').length);
 const follows = computed(() => followCards(watched.value, live.participants.value, byDriver.value));
 const finishes = computed(() => latestFinishes(live.runs.value, drivers.value, byDriver.value, 10));
@@ -498,7 +500,7 @@ function scrollTo(id) {
               <StandingsList
                 :rows="c.rows"
                 :watched="watchList.ids.value"
-                :by-driver="layout === 'table' ? byDriver : null"
+                :by-driver="layout === 'table' ? columnRuns : null"
                 :slots="layout === 'table' ? slots : 0"
                 @select="open"
               />
@@ -508,7 +510,7 @@ function scrollTo(id) {
             v-else-if="!combined"
             :rows="rows"
             :watched="watchList.ids.value"
-            :by-driver="layout === 'table' ? byDriver : null"
+            :by-driver="layout === 'table' ? columnRuns : null"
             :slots="layout === 'table' ? slots : 0"
             @select="open"
           />

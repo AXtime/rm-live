@@ -28,15 +28,18 @@ export function viewOf(value) {
 }
 
 /**
- * Each driver's finished runs in their order, by driver id.
+ * Each driver's finished runs in their order, by driver id. With `skipReruns`, reruns are left
+ * out: they don't use up a run, so in the Table view's Run 1, Run 2… columns they'd push the
+ * real runs into the wrong column (the driver's details still list them).
  * @param {readonly Run[]} runs
+ * @param {{ skipReruns?: boolean }} [options]
  * @returns {Map<number, Run[]>}
  */
-export function runsByDriver(runs) {
+export function runsByDriver(runs, { skipReruns = false } = {}) {
   /** @type {Map<number, Run[]>} */
   const by = new Map();
   for (const run of runs) {
-    if (run.status !== 'F') continue;
+    if (run.status !== 'F' || (skipReruns && run.penalty === 'rerun')) continue;
     const list = by.get(run.participantId);
     if (list) list.push(run);
     else by.set(run.participantId, [run]);
@@ -106,6 +109,8 @@ export function followCards(followed, participants, byDriver) {
       group,
       place: driver.rankClass,
       size: members.length,
+      // A class placed on PAX time shows its PAX best (labelled so); runs stay raw totals.
+      usesPax: groupUsesPax(members),
       bestMs: groupUsesPax(members) ? driver.bestPaxMs : driver.bestMs,
       lastRun,
       lastIsBest: lastRun !== null && isBestRun(lastRun, driver),

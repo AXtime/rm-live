@@ -100,6 +100,19 @@ test('runs by driver are finished runs in driver run order; slots are the most r
   );
   assert.equal(runSlots(by), 2);
   assert.equal(runSlots(new Map()), 1);
+  const noReruns = runsByDriver(
+    [
+      run({ id: 1, runNumber: 1, driverRunNumber: 1 }),
+      run({ id: 2, runNumber: 2, driverRunNumber: 1, penalty: 'rerun', totalMs: 0 }),
+      run({ id: 3, runNumber: 3, driverRunNumber: 2 }),
+    ],
+    { skipReruns: true },
+  );
+  assert.deepEqual(
+    noReruns.get(1)?.map((r) => r.id),
+    [1, 3],
+  );
+  assert.equal(runSlots(noReruns), 2);
 });
 
 test('the class board puts classes with times first, each in name order', () => {
@@ -157,6 +170,8 @@ test('follow cards show the class place, best (PAX when the class is), last run'
   const paxAnn = { ...ann, paxClass: 'S' };
   const [paxCard] = followCards([paxAnn], [paxAnn], new Map());
   assert.equal(paxCard.bestMs, 41000);
+  assert.equal(paxCard.usesPax, true);
+  assert.equal(card.usesPax, false);
   assert.equal(paxCard.lastRun, null);
 });
 

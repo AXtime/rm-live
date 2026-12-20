@@ -58,7 +58,7 @@ const runText = (run) => (run.penalty ? penaltyText(run) : formatTime(run.totalM
               </dd>
             </div>
             <div>
-              <dt>Best</dt>
+              <dt>{{ f.usesPax ? 'Best PAX' : 'Best' }}</dt>
               <dd class="big mono">{{ formatTime(f.bestMs) || '–' }}</dd>
             </div>
             <div>
