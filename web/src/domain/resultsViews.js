@@ -61,14 +61,15 @@ export function runSlots(byDriver) {
 }
 
 /**
- * Class groups with their drivers, timed groups first (each in name order), for the class board.
+ * Class groups with their drivers, groups with runs first (each in name order), for the class board.
  * @param {readonly Participant[]} participants
  * @param {readonly string[]} groups In name order.
  */
 export function boardGroups(participants, groups) {
   const list = groups.map((group) => {
     const members = participants.filter((p) => classGroupOf(p) === group);
-    return { group, size: members.length, timed: members.some((p) => p.rankClass > 0) };
+    // Any run, a DNF or rerun too, makes it results; only a class nobody has run in waits.
+    return { group, size: members.length, timed: members.some((p) => p.totalRuns > 0) };
   });
   return [...list.filter((g) => g.timed), ...list.filter((g) => !g.timed)];
 }

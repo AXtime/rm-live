@@ -127,7 +127,7 @@ function go(step) {
               <button class="btn-link who" type="button" @click="$emit('select', r.driver.id)">
                 <span class="car-number">#{{ r.driver.carNumber }}</span> {{ driverName(r.driver) }}
               </button>
-              <span class="time mono">{{ formatTime(r.timeMs) || 'DNS' }}</span>
+              <span class="time mono">{{ formatTime(r.timeMs) || (r.driver.totalRuns ? 'No time' : 'DNS') }}</span>
               <span class="gap mono muted">{{ r.rank > 1 ? formatGap(r.gapPrevMs) || '+0.000' : '' }}</span>
             </li>
           </ol>

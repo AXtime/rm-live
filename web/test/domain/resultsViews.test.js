@@ -115,13 +115,14 @@ test('runs by driver are finished runs in driver run order; slots are the most r
   assert.equal(runSlots(noReruns), 2);
 });
 
-test('the class board puts classes with times first, each in name order', () => {
+test('the class board puts classes with runs first, each in name order', () => {
   const list = boardGroups(
     [
       driver({ id: 1, className: 'AS', rankClass: 0 }),
-      driver({ id: 2, className: 'BS', rankClass: 1 }),
+      driver({ id: 2, className: 'BS', rankClass: 1, totalRuns: 2 }),
       driver({ id: 3, className: 'BS', rankClass: 0 }),
-      driver({ id: 4, className: 'CS', rankClass: 1 }),
+      // Only a DNF: no place, but the class has results.
+      driver({ id: 4, className: 'CS', rankClass: 0, totalRuns: 1 }),
     ],
     ['AS', 'BS', 'CS'],
   );
