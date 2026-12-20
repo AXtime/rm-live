@@ -2,14 +2,16 @@
 <!-- An event's live results on its club's address, /e/<pathId> (LV-01..20). It loads the event,
      then follows RM's changes as they arrive, and keeps working as the final results page. -->
 <script setup>
-import { Search, Wifi, WifiOff } from '@lucide/vue';
+import { Activity, ArrowLeft, LayoutGrid, Rows3, Search, Wifi, WifiOff } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import ByTheNumbers from '../../components/live/ByTheNumbers.vue';
+import ClassBoard from '../../components/live/ClassBoard.vue';
 import CombinedList from '../../components/live/CombinedList.vue';
 import DriverDialog from '../../components/live/DriverDialog.vue';
 import EventAnnouncements from '../../components/live/EventAnnouncements.vue';
 import EventPhotos from '../../components/live/EventPhotos.vue';
+import LiveBoard from '../../components/live/LiveBoard.vue';
 import RunTicker from '../../components/live/RunTicker.vue';
 import StandingsList from '../../components/live/StandingsList.vue';
 import TopTimes from '../../components/live/TopTimes.vue';
@@ -35,6 +37,14 @@ import {
   searchDrivers,
   standings,
 } from '../../domain/results.js';
+import {
+  followCards,
+  latestFinishes,
+  RESULT_VIEWS,
+  runSlots,
+  runsByDriver,
+  viewOf,
+} from '../../domain/resultsViews.js';
 import { useSiteStore } from '../../stores/site.js';
 
 const props = defineProps({
@@ -55,7 +65,13 @@ const photoCar = ref('');
 /** @type {import('vue').Ref<number | null>} */
 const photoOpen = ref(null);
 // A link from the club home's photos (`?photo=<id>`, L20) opens that photo once the list is in.
-const linkedPhoto = Number(useRoute().query.photo) || null;
+const route = useRoute();
+const linkedPhoto = Number(route.query.photo) || null;
+/** How the results are laid out: Table, Classes or Live (`?view=`, like RM's Results page). */
+const layout = computed(() => viewOf(route.query.view));
+const VIEW_ICONS = { table: Rows3, classes: LayoutGrid, live: Activity };
+/** A view's link keeps the rest of the address; Table is the plain address. @param {string} key */
+const viewTo = (key) => ({ query: { ...route.query, view: key === 'table' ? undefined : key } });
 if (linkedPhoto) {
   const stop = watch(
     () => photos.items.value,
@@ -135,6 +151,18 @@ const queued = computed(() => new Set(queue(live.runs.value).map((r) => r.partic
 const watched = computed(() =>
   [...watchList.ids.value].map((id) => drivers.value.get(id)).filter((p) => p !== undefined),
 );
+/** Each driver's finished runs, and how many run columns the table needs. */
+const byDriver = computed(() => runsByDriver(live.runs.value));
+const slots = computed(() => runSlots(byDriver.value));
+const runCount = computed(() => live.runs.value.filter((r) => r.status === 'F').length);
+const follows = computed(() => followCards(watched.value, live.participants.value, byDriver.value));
+const finishes = computed(() => latestFinishes(live.runs.value, drivers.value, byDriver.value, 10));
+/** The top time of the day, for the Classes view's big card. */
+const ttod = computed(() => {
+  const entry = live.stats.value?.ttod;
+  const driver = entry?.participantId != null ? drivers.value.get(Number(entry.participantId)) : null;
+  return driver && entry?.ms ? { driver, ms: entry.ms } : null;
+});
 /** The event's counts, when the club shares them (L37). */
 const numbers = computed(() => live.stats.value?.numbers ?? null);
 /** Whether the side column has anything: watched drivers, a top time or the counts. */
@@ -147,7 +175,7 @@ const hasSide = computed(
     ),
 );
 /** On a wide screen with something for it, the side column sits beside the standings. */
-const side = computed(() => wide.value && hasSide.value);
+const side = computed(() => wide.value && hasSide.value && layout.value !== 'live');
 const selected = computed(() =>
   selectedId.value === null ? null : (drivers.value.get(selectedId.value) ?? null),
 );
@@ -189,6 +217,15 @@ const updated = computed(() => {
   if (minutes < 1) return 'Updated just now';
   if (minutes < 60) return `Updated ${minutes} minute${minutes === 1 ? '' : 's'} ago`;
   return `Updated ${new Date(live.updatedAt.value).toLocaleString()}`;
+});
+
+/** The same, short enough to share a phone's line with the views: "2 min ago". */
+const updatedShort = computed(() => {
+  if (!live.updatedAt.value) return '';
+  const minutes = Math.floor((now.value - live.updatedAt.value) / 60_000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  return new Date(live.updatedAt.value).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 });
 
 /** @param {'overall' | 'class' | 'pax'} next */
@@ -236,25 +273,50 @@ function scrollTo(id) {
       <p><button class="btn" type="button" @click="live.reload()">Try again</button></p>
     </template>
     <template v-else>
+      <!-- One line on a laptop: back, the event's name, the three views, the run count and when it
+           updated. On a phone, two: back and name, then views and status. -->
       <header class="live-header">
-        <div>
+        <div class="live-title">
+          <RouterLink class="back" to="/" :aria-label="`${site.club?.name ?? 'Club'} events`">
+            <ArrowLeft :size="18" aria-hidden="true" />
+          </RouterLink>
           <h1>{{ title }}</h1>
-          <p class="muted">{{ subtitle }}</p>
-          <p v-if="onCourse" class="on-course" data-testid="on-course">
-            <span class="run-group-swatch" :style="{ background: onCourse.color }" aria-hidden="true" />
-            {{ onCourse.name }} on course
+          <span v-if="subtitle" class="muted live-subtitle">{{ subtitle }}</span>
+        </div>
+        <div class="live-bar">
+          <nav class="view-links" aria-label="Results view" data-testid="results-views">
+            <RouterLink
+              v-for="v in RESULT_VIEWS"
+              :key="v.key"
+              class="view-link"
+              :class="{ 'is-current': layout === v.key }"
+              :to="viewTo(v.key)"
+              :aria-current="layout === v.key ? 'page' : undefined"
+              replace
+            >
+              <component :is="VIEW_ICONS[v.key]" :size="16" aria-hidden="true" />
+              {{ v.label }}
+            </RouterLink>
+          </nav>
+          <p class="live-status muted" role="status" data-testid="live-status">
+            <component
+              :is="live.connected.value ? Wifi : WifiOff"
+              :size="16"
+              aria-hidden="true"
+              :class="{ offline: !live.connected.value }"
+            />
+            <span>
+              {{ runCount }} {{ runCount === 1 ? 'run' : 'runs' }} ·
+              <span class="status-long">{{ live.connected.value ? updated : 'Reconnecting…' }}</span>
+              <span class="status-short">{{ live.connected.value ? updatedShort : 'Reconnecting…' }}</span>
+            </span>
           </p>
         </div>
-        <p class="live-status muted" role="status">
-          <component
-            :is="live.connected.value ? Wifi : WifiOff"
-            :size="18"
-            aria-hidden="true"
-            :class="{ offline: !live.connected.value }"
-          />
-          <span>{{ live.connected.value ? updated : 'Reconnecting…' }}</span>
-        </p>
       </header>
+      <p v-if="onCourse" class="on-course" data-testid="on-course">
+        <span class="run-group-swatch" :style="{ background: onCourse.color }" aria-hidden="true" />
+        {{ onCourse.name }} on course
+      </p>
 
       <nav v-if="multiDay" class="day-links" aria-label="Days of this event" data-testid="day-links">
         <span class="day-links-title">
@@ -335,7 +397,7 @@ function scrollTo(id) {
             <ul v-if="matches.length" class="search-results card">
               <li v-for="p in matches" :key="p.id">
                 <button class="btn-link" type="button" @click="open(p.id)">
-                  #{{ p.carNumber }} {{ driverName(p) }} <span class="muted">{{ p.className }}</span>
+                  <span class="car-number">#{{ p.carNumber }}</span> {{ driverName(p) }} <span class="muted">{{ p.className }}</span>
                   <span v-if="groupOf(p)" class="run-group">
                     <span class="run-group-swatch" :style="{ background: groupOf(p)?.color }" aria-hidden="true" />
                     {{ groupOf(p)?.label || groupOf(p)?.name }}
@@ -345,7 +407,16 @@ function scrollTo(id) {
             </ul>
           </div>
 
-          <WatchList v-if="!side" :drivers="watched" :queued="queued" @select="open" />
+          <WatchList v-if="!side && layout === 'table'" :drivers="watched" :queued="queued" @select="open" />
+
+          <!-- Live wraps the standings in its board (following, latest finishes, top times beside);
+               Table and Classes show them as they are. -->
+          <component
+            :is="layout === 'live' ? LiveBoard : 'div'"
+            v-bind="layout === 'live' ? { follows, finishes } : { class: 'stack' }"
+            @select="open"
+            @unwatch="watchList.toggle"
+          >
 
           <div v-if="hasCombined(multiDay)" class="scope-tabs" role="tablist" aria-label="Results of">
             <button
@@ -371,6 +442,16 @@ function scrollTo(id) {
             </button>
           </div>
 
+          <ClassBoard
+            v-if="layout === 'classes' && !combined"
+            :participants="live.participants.value"
+            :groups="groups"
+            :watched="watchList.ids.value"
+            :top="ttod?.driver ?? null"
+            :top-ms="ttod?.ms ?? 0"
+            @select="open"
+          />
+          <template v-else>
           <div class="view-tabs" role="tablist" aria-label="Standings">
             <button
               v-for="v in /** @type {const} */ (['overall', 'class', 'pax'])"
@@ -414,18 +495,37 @@ function scrollTo(id) {
           <template v-else-if="view === 'class' && group === 'ALL'">
             <section v-for="c in allClasses" :key="c.group" class="stack" :aria-label="`Class ${c.group}`">
               <h2>{{ c.group }}</h2>
-              <StandingsList :rows="c.rows" :watched="watchList.ids.value" @select="open" />
+              <StandingsList
+                :rows="c.rows"
+                :watched="watchList.ids.value"
+                :by-driver="layout === 'table' ? byDriver : null"
+                :slots="layout === 'table' ? slots : 0"
+                @select="open"
+              />
             </section>
           </template>
-          <StandingsList v-else-if="!combined" :rows="rows" :watched="watchList.ids.value" @select="open" />
+          <StandingsList
+            v-else-if="!combined"
+            :rows="rows"
+            :watched="watchList.ids.value"
+            :by-driver="layout === 'table' ? byDriver : null"
+            :slots="layout === 'table' ? slots : 0"
+            @select="open"
+          />
+          </template>
           <p v-if="!live.participants.value.length && !(combined && live.notBack.value.length)" class="muted">No drivers yet.</p>
+            <template #side>
+              <TopTimes :stats="live.stats.value" :drivers="drivers" @select="open" />
+              <ByTheNumbers :numbers="numbers" />
+            </template>
+          </component>
 
-          <TopTimes v-if="!side" :stats="live.stats.value" :drivers="drivers" @select="open" />
-          <ByTheNumbers v-if="!side" :numbers="numbers" />
+          <TopTimes v-if="!side && layout !== 'live'" :stats="live.stats.value" :drivers="drivers" @select="open" />
+          <ByTheNumbers v-if="!side && layout !== 'live'" :numbers="numbers" />
         </div>
         <!-- On a laptop or landscape tablet these sit beside the standings. -->
         <aside v-if="side" class="live-side stack" aria-label="Watch list, top times and event numbers">
-          <WatchList :drivers="watched" :queued="queued" @select="open" />
+          <WatchList v-if="layout === 'table'" :drivers="watched" :queued="queued" @select="open" />
           <TopTimes :stats="live.stats.value" :drivers="drivers" @select="open" />
           <ByTheNumbers :numbers="numbers" />
         </aside>
@@ -474,15 +574,117 @@ function scrollTo(id) {
 .live-header {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-2) var(--space-4);
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
+}
+.live-title {
+  display: flex;
+  gap: var(--space-2);
+  align-items: baseline;
+  min-width: 0;
+  flex: 1 1 20rem;
+}
+.live-title h1 {
+  margin: 0;
+  font-size: var(--font-size-4);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: none;
+  max-width: 100%;
+}
+.live-subtitle {
+  font-size: var(--font-size-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.back {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-target);
+  min-height: var(--tap-target);
+  margin-inline-start: calc(var(--space-3) * -1);
+  color: var(--color-text);
+}
+.live-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  align-items: center;
+  justify-content: space-between;
+}
+.view-links {
+  display: flex;
+  gap: var(--space-1);
+}
+.view-link {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+  min-height: var(--tap-target);
+  padding: 0 var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-pill);
+  color: var(--color-text);
+  text-decoration: none;
+  font-size: var(--font-size-1);
+}
+.view-link.is-current {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-weight: 700;
 }
 .live-status {
   display: flex;
   gap: var(--space-1);
   align-items: center;
+  margin: 0;
   font-size: var(--font-size-1);
+}
+.status-short {
+  display: none;
+}
+/* A phone: the views and the status share the second line. */
+@media (max-width: 39.99rem) {
+  .live-bar {
+    width: 100%;
+  }
+  /* The date and place go under the name instead of beside it. */
+  .live-title {
+    flex-wrap: wrap;
+  }
+  .live-subtitle {
+    flex-basis: 100%;
+    padding-inline-start: calc(var(--tap-target) - var(--space-3) + var(--space-2));
+  }
+  .live-bar {
+    flex-wrap: nowrap;
+  }
+  /* Room for the status beside the views: the views lose their icons, the status its Wi-Fi
+     icon unless it's offline. */
+  .view-link {
+    padding: 0 var(--space-2);
+  }
+  .view-link svg,
+  .live-status svg:not(.offline) {
+    display: none;
+  }
+  .live-status {
+    font-size: var(--font-size-0);
+    text-align: end;
+  }
+  .status-long {
+    display: none;
+  }
+  .status-short {
+    display: inline;
+  }
 }
 .offline {
   color: var(--color-warn);
