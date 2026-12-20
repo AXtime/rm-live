@@ -63,7 +63,7 @@ onMounted(() => {
         />
         <h2 id="driver-name">{{ driverName(driver) }}</h2>
         <p class="muted">
-          #{{ driver.carNumber }} · {{ driver.className }}<template v-if="carText(driver)"> · {{ carText(driver) }}</template>
+          <span class="car-number">#{{ driver.carNumber }}</span> · {{ driver.className }}<template v-if="carText(driver)"> · {{ carText(driver) }}</template>
         </p>
         <p>
           Overall <strong>{{ driver.rankOverall || '–' }}</strong> · Class

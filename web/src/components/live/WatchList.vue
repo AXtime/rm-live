@@ -19,7 +19,7 @@ defineEmits(['select']);
     <ul class="watch-list">
       <li v-for="p in drivers" :key="p.id" :class="{ queued: queued.has(p.id) }">
         <button class="btn-link" type="button" @click="$emit('select', p.id)">{{ driverName(p) }}</button>
-        <span class="muted">#{{ p.carNumber }} {{ p.className }}</span>
+        <span class="muted"><span class="car-number">#{{ p.carNumber }}</span> {{ p.className }}</span>
         <span class="mono">{{ formatTime(p.bestMs) || 'DNS' }}</span>
         <span>{{ p.rankOverall || '–' }}-{{ p.rankClass || '–' }}-{{ p.rankPax || '–' }}</span>
         <span class="muted">{{ p.countedRuns }} {{ p.countedRuns === 1 ? 'run' : 'runs' }}</span>
