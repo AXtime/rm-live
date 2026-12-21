@@ -7,16 +7,24 @@ import { HttpError } from './errors.js';
  * club. A club's answer has its name, short name, website and national body, for the club home. Every answer
  * says where the running version's source is (AGPL section 13). A club's answer also gives the
  * platform's home page, for the header's way back to RM Live (a relative `/` stays on the club).
- * @param {{ version: string, sourceUrl: string, contactEmail?: string, platformHome?: string }} deps
+ * Every answer also gives the Turnstile site key when that check is on, so forms can draw it.
+ * @param {{ version: string, sourceUrl: string, contactEmail?: string, platformHome?: string, humanCheckSiteKey?: string }} deps
  * @returns {import('express').Router}
  */
-export function siteRouter({ version, sourceUrl, contactEmail = '', platformHome = '' }) {
+export function siteRouter({
+  version,
+  sourceUrl,
+  contactEmail = '',
+  platformHome = '',
+  humanCheckSiteKey = '',
+}) {
   const router = Router();
   router.get('/site', (req, res) => {
     const tenant = req.tenant;
     res.set('Cache-Control', 'no-cache');
     const source = { url: sourceUrl, version };
     const contact = contactEmail || null;
+    const humanCheck = humanCheckSiteKey ? { siteKey: humanCheckSiteKey } : null;
     if (tenant?.kind === 'club') {
       const { name, slug, timeZone, shortName, website, nationalBody } = tenant.club;
       res.json({
@@ -33,13 +41,14 @@ export function siteRouter({ version, sourceUrl, contactEmail = '', platformHome
         platformHome: platformHome || null,
         source,
         contact,
+        humanCheck,
       });
       return;
     }
     if (tenant?.kind === 'unknown-club') {
       throw new HttpError('not_found', 'No club uses this address yet');
     }
-    res.json({ kind: 'platform', name: 'RM Live', source, contact });
+    res.json({ kind: 'platform', name: 'RM Live', source, contact, humanCheck });
   });
 
   // Where the source is, on any host, including a club address nobody uses (whose /site is 404).

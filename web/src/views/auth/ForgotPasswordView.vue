@@ -3,17 +3,22 @@
 import { ref } from 'vue';
 import { requestPasswordReset } from '../../api/auth.js';
 import FormField from '../../components/FormField.vue';
+import HumanCheck from '../../components/HumanCheck.vue';
 import { useForm } from '../../composables/useForm.js';
 
 const email = ref('');
 const sent = ref(false);
+/** @type {import('vue').Ref<InstanceType<typeof HumanCheck> | null>} */
+const human = ref(null);
 const { busy, error, fields, run } = useForm();
 
 async function submit() {
   const done = await run(async () => {
-    await requestPasswordReset(email.value);
+    const token = (await human.value?.getToken()) ?? '';
+    await requestPasswordReset(email.value, token);
     return true;
   });
+  human.value?.reset();
   if (done) sent.value = true;
 }
 </script>
@@ -32,6 +37,7 @@ async function submit() {
       <p v-if="error" class="alert" role="alert">{{ error }}</p>
       <form class="form" novalidate @submit.prevent="submit">
         <FormField v-model="email" label="Email" type="email" autocomplete="email" :error="fields.email" required />
+        <HumanCheck ref="human" :error="fields.humanCheck" />
         <div class="form-actions">
           <button class="btn btn-primary" type="submit" :disabled="busy">
             {{ busy ? 'Sending…' : 'Send reset link' }}

@@ -108,6 +108,7 @@ test('a registered club is live on its subdomain at once, with a key shown once'
     platformHome: 'http://live.axti.test/',
     source: { url: 'https://github.com/AXtime/rm-live', version: VERSION },
     contact: null,
+    humanCheck: null,
   });
 
   const mine = await platform.get('/my/clubs');

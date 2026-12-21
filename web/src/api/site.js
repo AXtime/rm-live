@@ -4,7 +4,7 @@ import { get } from './client.js';
 /**
  * Which site this page is on: the platform, or one club's subdomain.
  * @typedef {{ url: string, version: string }} Source
- * @returns {Promise<({ kind: 'platform', name: string } | { kind: 'club', club: { name: string, slug: string }, platformHome?: string | null }) & { source?: Source, contact?: string | null }>}
+ * @returns {Promise<({ kind: 'platform', name: string } | { kind: 'club', club: { name: string, slug: string }, platformHome?: string | null }) & { source?: Source, contact?: string | null, humanCheck?: { siteKey: string } | null }>}
  */
 export const getSite = () => get('/site');
 

@@ -22,6 +22,9 @@ export const useSiteStore = defineStore('site', {
     /** On a club's site, the platform's home page (live.axti.me), for the header's way back. */
     /** @type {string | null} */
     platformHome: null,
+    /** The Turnstile site key when sign-up, log in and reset forms use that check, else null. */
+    /** @type {string | null} */
+    humanCheckSiteKey: null,
   }),
   actions: {
     async load() {
@@ -29,6 +32,7 @@ export const useSiteStore = defineStore('site', {
         const site = await getSite();
         this.source = site.source ?? null;
         this.contact = site.contact ?? null;
+        this.humanCheckSiteKey = site.humanCheck?.siteKey ?? null;
         if (site.kind === 'club') {
           this.club = site.club;
           this.platformHome = site.platformHome ?? null;

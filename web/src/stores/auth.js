@@ -36,9 +36,12 @@ export const useAuthStore = defineStore('auth', () => {
     me.value = next;
   }
 
-  /** @param {{ email: string, password: string }} credentials */
-  async function login(credentials) {
-    set(await authApi.login(credentials));
+  /**
+   * @param {{ email: string, password: string }} credentials
+   * @param {string} [humanToken] A Turnstile answer, when the site uses one.
+   */
+  async function login(credentials, humanToken) {
+    set(await authApi.login(credentials, humanToken));
   }
 
   async function logout() {

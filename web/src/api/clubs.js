@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import { humanCheckOptions } from './auth.js';
 import { del, get, patch, post } from './client.js';
 
 /**
@@ -108,8 +109,13 @@ export const previewInvitation = (token) => post('/club/invitations/preview', { 
 /** @param {string} token @returns {Promise<{ role: Role }>} */
 export const acceptInvitation = (token) => post('/club/invitations/accept', { token });
 
-/** @param {{ token: string, name: string, password: string }} body @returns {Promise<import('./auth.js').Me>} */
-export const acceptInvitationAsNew = (body) => post('/club/invitations/accept-new', body);
+/**
+ * @param {{ token: string, name: string, password: string }} body
+ * @param {string} [humanToken] A Turnstile answer (components/HumanCheck.vue).
+ * @returns {Promise<import('./auth.js').Me>}
+ */
+export const acceptInvitationAsNew = (body, humanToken) =>
+  post('/club/invitations/accept-new', body, humanCheckOptions(humanToken));
 
 /** @returns {Promise<{ key: { prefix: string, createdAt: number, lastUsedAt: number | null } | null }>} */
 export const fetchKey = () => get('/club/key');

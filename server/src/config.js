@@ -50,6 +50,10 @@ export const LOG_LEVELS = /** @type {const} */ (['debug', 'info', 'warn', 'error
  *   (base64url), from RMLIVE_VAPID_PUBLIC_KEY only. Set with vapidPrivateKey, or neither: with
  *   `disk` a pair is then made in `<dataDir>/vapid.json`, and with `s3` notifications are off.
  * @property {string} vapidPrivateKey Its private key, from RMLIVE_VAPID_PRIVATE_KEY only.
+ * @property {string} turnstileSiteKey The Cloudflare Turnstile widget's site key, from
+ *   RMLIVE_TURNSTILE_SITE_KEY only. Set with turnstileSecret, or neither: with neither, the
+ *   sign-up, log in and reset forms have no Turnstile check (development, tests).
+ * @property {string} turnstileSecret Its secret key, from RMLIVE_TURNSTILE_SECRET only.
  */
 
 /** Values written to a new config file on first run. The data dir is never stored in the file. */
@@ -247,7 +251,14 @@ export function loadConfig({ env = process.env, cwd = process.cwd() } = {}) {
     backupKey: env.RMLIVE_BACKUP_KEY ?? '',
     vapidPublicKey: env.RMLIVE_VAPID_PUBLIC_KEY ?? '',
     vapidPrivateKey: env.RMLIVE_VAPID_PRIVATE_KEY ?? '',
+    turnstileSiteKey: env.RMLIVE_TURNSTILE_SITE_KEY ?? '',
+    turnstileSecret: env.RMLIVE_TURNSTILE_SECRET ?? '',
   });
+  if (!config.turnstileSiteKey !== !config.turnstileSecret) {
+    throw new ConfigError(
+      'Set both RMLIVE_TURNSTILE_SITE_KEY and RMLIVE_TURNSTILE_SECRET, or neither',
+    );
+  }
   if (!config.vapidPublicKey !== !config.vapidPrivateKey) {
     throw new ConfigError(
       'Set both RMLIVE_VAPID_PUBLIC_KEY and RMLIVE_VAPID_PRIVATE_KEY, or neither (npm run push:keys makes a pair)',

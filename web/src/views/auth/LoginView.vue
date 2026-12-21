@@ -1,10 +1,11 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-only -->
 <script setup>
-import { computed, onMounted, reactive } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { linkCodeOf, previewPairing } from '../../api/link.js';
 import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
+import HumanCheck from '../../components/HumanCheck.vue';
 import { useForm } from '../../composables/useForm.js';
 import { safeNext } from '../../router.js';
 import { useAuthStore } from '../../stores/auth.js';
@@ -14,6 +15,8 @@ const route = useRoute();
 const router = useRouter();
 const form = reactive({ email: '', password: '' });
 const { busy, error, fields, run } = useForm();
+/** @type {import('vue').Ref<InstanceType<typeof HumanCheck> | null>} */
+const human = ref(null);
 // Sign-up keeps where the person was going (connecting RM, L13).
 const signupLink = computed(() =>
   route.query.next ? { path: '/signup', query: { next: safeNext(route.query.next) } } : '/signup',
@@ -32,9 +35,11 @@ onMounted(async () => {
 
 async function submit() {
   const done = await run(async () => {
-    await auth.login(form);
+    const token = (await human.value?.getToken()) ?? '';
+    await auth.login(form, token);
     return true;
   });
+  human.value?.reset();
   if (done) router.replace(safeNext(route.query.next));
 }
 </script>
@@ -54,6 +59,7 @@ async function submit() {
         :error="fields.password"
         required
       />
+      <HumanCheck ref="human" :error="fields.humanCheck" />
       <div class="form-actions">
         <RouterLink to="/forgot-password">Forgot your password?</RouterLink>
         <button class="btn btn-primary" type="submit" :disabled="busy">

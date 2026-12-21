@@ -35,6 +35,7 @@ import { liveClubKeyId } from './auth/clubKey.js';
 import { loadSession, requireSameOrigin } from './auth/middleware.js';
 import { addressLimit, createRateLimiter } from './auth/rateLimit.js';
 import { createLoginThrottle } from './auth/throttle.js';
+import { requireHuman } from './auth/turnstile.js';
 import { createBackupStore } from './backups/store.js';
 import { createClubDirectory } from './clubs/directory.js';
 import { createKeySealer } from './clubs/seal.js';
@@ -52,6 +53,18 @@ export const DEFAULT_WEB_DIST = fileURLToPath(new URL('../../web/dist', import.m
 // outside hosts. 'self' covers same-origin WebSocket connections for socket.io, and data: images
 // cover small assets that Vite inlines. Posted RM 2.3 reports are served under their own
 // sandbox policy instead (api/reports.js), in a sandboxed frame.
+/** The POST routes that need a Turnstile answer when Turnstile is on. */
+export const HUMAN_CHECKED_ROUTES = [
+  '/auth/signup',
+  '/auth/login',
+  '/auth/password-reset',
+  '/auth/claim-account',
+  '/club/invitations/accept-new',
+];
+
+// Turnstile's script and its frame, allowed only when it is on.
+const TURNSTILE_ORIGIN = 'https://challenges.cloudflare.com';
+
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   "img-src 'self' data:",
@@ -78,6 +91,16 @@ const EMBED_CONTENT_SECURITY_POLICY = CONTENT_SECURITY_POLICY.replace(
 const withPhotoHost = (policy, photoOrigin) =>
   typeof photoOrigin === 'string' && photoOrigin
     ? policy.replace("img-src 'self' data:", `img-src 'self' data: ${photoOrigin}`)
+    : policy;
+/**
+ * The policy with Turnstile's script and frame allowed, when Turnstile is on. The embed pages
+ * have no forms, so their policy never gets it.
+ * @param {string} policy
+ * @param {unknown} humanCheck
+ */
+const withHumanCheck = (policy, humanCheck) =>
+  humanCheck
+    ? `${policy}; script-src 'self' ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}`
     : policy;
 // Exactly the two embed routes (an event address as in api/schemas/events.js), nothing under them.
 const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
@@ -116,6 +139,8 @@ const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;
  * @param {(() => Promise<import('./mail/sesAccount.js').SesAccount>) | null} [deps.sesAccount] Asks SES
  *   about the sending account (L27), with `ses` mail.
  *   How the server is set up, for the site admin's Overview (L23).
+ * @param {import('./auth/turnstile.js').HumanCheck | null} [deps.humanCheck] Cloudflare Turnstile in
+ *   front of the forms that send email or try passwords; without it they have no such check.
  * @param {(api: import('express').Router) => void} [deps.mountApi] Hook for later chunks and tests
  *   to add routes under `/api/v1`.
  * @returns {import('express').Express}
@@ -143,6 +168,7 @@ export function createApp({
   photoQuotaBytes = 50 * 2 ** 30,
   photoBackupQuotaBytes = 100 * 2 ** 30,
   pushSender = null,
+  humanCheck = null,
   mountApi,
 }) {
   const startedAt = clock();
@@ -158,6 +184,7 @@ export function createApp({
   app.locals.findClub = directory ? directory.find : findClub;
   app.locals.directory = directory;
   app.locals.storage = storage;
+  app.locals.humanCheck = humanCheck;
   app.use(securityHeaders);
   // API calls count toward one cap per address (`API_LIMIT`), checked before any other work.
   // RM's calls with a live club key count per key instead, so spectators sharing the RM laptop's
@@ -260,13 +287,23 @@ export function createApp({
   api.use(express.json({ limit: '1mb' }));
   api.use(requireJsonWrites);
   api.use(healthRouter({ version, clock, startedAt, getDbInfo }));
-  api.use(siteRouter({ version, sourceUrl, contactEmail, platformHome: platformUrl('/') }));
+  api.use(
+    siteRouter({
+      version,
+      sourceUrl,
+      contactEmail,
+      platformHome: platformUrl('/'),
+      humanCheckSiteKey: humanCheck?.siteKey ?? '',
+    }),
+  );
   if (db) {
     if (!mailer) throw new Error('createApp needs a mailer with a database');
     const secure = publicScheme === 'https';
     const day = 24 * 60 * 60 * 1000;
     api.use(requireSameOrigin);
     api.use(loadSession(db, { secure }));
+    // The forms a script would use to flood inboxes or guess passwords need a person (Turnstile).
+    api.post(HUMAN_CHECKED_ROUTES, requireHuman(humanCheck));
     api.use(
       authRouter({
         db,
@@ -525,7 +562,10 @@ function securityHeaders(req, res, next) {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader(
     'Content-Security-Policy',
-    withPhotoHost(CONTENT_SECURITY_POLICY, req.app.locals.photoOrigin),
+    withHumanCheck(
+      withPhotoHost(CONTENT_SECURITY_POLICY, req.app.locals.photoOrigin),
+      req.app.locals.humanCheck,
+    ),
   );
   next();
 }

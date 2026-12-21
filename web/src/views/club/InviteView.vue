@@ -10,6 +10,7 @@ import {
   previewInvitation,
 } from '../../api/clubs.js';
 import FormField from '../../components/FormField.vue';
+import HumanCheck from '../../components/HumanCheck.vue';
 import { useForm } from '../../composables/useForm.js';
 import { useAuthStore } from '../../stores/auth.js';
 
@@ -24,6 +25,8 @@ const invite = ref(null);
 const load = useForm();
 const accept = useForm();
 const form = reactive({ name: '', password: '' });
+/** @type {import('vue').Ref<InstanceType<typeof HumanCheck> | null>} */
+const human = ref(null);
 
 const sameAccount = computed(
   () => auth.user !== null && invite.value !== null && auth.user.email === invite.value.email,
@@ -54,7 +57,11 @@ async function acceptNow() {
 }
 
 async function acceptAsNew() {
-  const me = await accept.run(() => acceptInvitationAsNew({ token: token.value, ...form }));
+  const me = await accept.run(async () => {
+    const humanToken = (await human.value?.getToken()) ?? '';
+    return acceptInvitationAsNew({ token: token.value, ...form }, humanToken);
+  });
+  human.value?.reset();
   if (me) {
     auth.set(me);
     finish();
@@ -117,6 +124,7 @@ async function switchAccount() {
           :error="accept.fields.value.password"
           required
         />
+        <HumanCheck ref="human" :error="accept.fields.value.humanCheck" />
         <div class="form-actions">
           <button class="btn btn-primary" type="submit" :disabled="accept.busy.value">
             Create account and join

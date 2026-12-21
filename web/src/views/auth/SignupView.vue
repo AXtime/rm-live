@@ -6,6 +6,7 @@ import { signup } from '../../api/auth.js';
 import { linkCodeOf, previewPairing } from '../../api/link.js';
 import ConnectSteps from '../../components/ConnectSteps.vue';
 import FormField from '../../components/FormField.vue';
+import HumanCheck from '../../components/HumanCheck.vue';
 import { useForm } from '../../composables/useForm.js';
 
 const route = useRoute();
@@ -33,13 +34,17 @@ onMounted(async () => {
   }
 });
 const sentTo = ref('');
+/** @type {import('vue').Ref<InstanceType<typeof HumanCheck> | null>} */
+const human = ref(null);
 const { busy, error, fields, run } = useForm();
 
 async function submit() {
   const done = await run(async () => {
-    await signup(next.value ? { ...form, next: next.value } : form);
+    const token = (await human.value?.getToken()) ?? '';
+    await signup(next.value ? { ...form, next: next.value } : form, token);
     return true;
   });
+  human.value?.reset();
   if (done) sentTo.value = form.email.trim();
 }
 </script>
@@ -78,6 +83,7 @@ async function submit() {
           :error="fields.password"
           required
         />
+        <HumanCheck ref="human" :error="fields.humanCheck" />
         <div class="form-actions">
           <button class="btn btn-primary" type="submit" :disabled="busy">
             {{ busy ? 'Creating…' : 'Create account' }}
