@@ -93,8 +93,9 @@ const withPhotoHost = (policy, photoOrigin) =>
     ? policy.replace("img-src 'self' data:", `img-src 'self' data: ${photoOrigin}`)
     : policy;
 /**
- * The policy with Turnstile's script and frame allowed, when Turnstile is on. The embed pages
- * have no forms, so their policy never gets it.
+ * The policy with Turnstile's script and frame allowed, when Turnstile is on. It goes on every
+ * page because the web app is one page whose routes change in the browser (from results to log
+ * in) without a new response. The embed pages have no forms, so their policy never gets it.
  * @param {string} policy
  * @param {unknown} humanCheck
  */

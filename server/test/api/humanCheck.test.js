@@ -81,3 +81,22 @@ test('the site key and secret are set together or not at all', async (t) => {
     /RMLIVE_TURNSTILE_SITE_KEY and RMLIVE_TURNSTILE_SECRET/,
   );
 });
+
+test('one address can ask for a Turnstile check only so often', async (t) => {
+  const { asked, check } = fakeCheck();
+  const { url } = await startTestServer(t, {}, { humanCheck: check });
+  const api = apiClient(url);
+  /** @type {number[]} */
+  const statuses = [];
+  for (let i = 0; i < 31; i++) {
+    const res = await api.post(
+      '/auth/password-reset',
+      { email: 'pat@example.com' },
+      { 'x-turnstile-token': 'bad' },
+    );
+    statuses.push(res.status);
+  }
+  assert.deepEqual(statuses.slice(0, 30), Array(30).fill(403));
+  assert.equal(statuses[30], 429);
+  assert.equal(asked.length, 30, 'the 31st never reached Cloudflare');
+});

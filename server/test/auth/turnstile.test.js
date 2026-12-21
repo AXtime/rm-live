@@ -6,8 +6,9 @@ import { createTurnstile, SITEVERIFY_URL } from '../../src/auth/turnstile.js';
 /**
  * A Turnstile check whose calls to Cloudflare are answered by `answer`.
  * @param {(body: URLSearchParams) => any} answer Returns the JSON, or throws for a network error.
+ * @param {number} [status]
  */
-function withAnswer(answer) {
+function withAnswer(answer, status = 200) {
   /** @type {{ url: string, body: URLSearchParams }[]} */
   const calls = [];
   /** @type {string[]} */
@@ -21,7 +22,13 @@ function withAnswer(answer) {
       async (/** @type {string} */ url, /** @type {any} */ init) => {
         calls.push({ url, body: init.body });
         const json = answer(init.body);
-        return { json: async () => json };
+        return {
+          status,
+          json: async () => {
+            if (typeof json === 'string') throw new SyntaxError('not JSON');
+            return json;
+          },
+        };
       }
     ),
   });
@@ -74,4 +81,27 @@ test('Cloudflare unreachable or unreadable lets the form through with a warning'
   const odd = withAnswer(() => '<html>');
   assert.equal(await odd.check.verify('t', ''), true);
   assert.equal(odd.warnings.length, 1);
+});
+
+test('Cloudflare 5xx or its own internal-error lets the form through; a 429 never does', async () => {
+  const busy = withAnswer(() => '<html>503</html>', 503);
+  assert.equal(await busy.check.verify('t', ''), true);
+  const internal = withAnswer(() => ({ success: false, 'error-codes': ['internal-error'] }));
+  assert.equal(await internal.check.verify('t', ''), true);
+  const slowDown = withAnswer(() => '<html>429</html>', 429);
+  assert.equal(await slowDown.check.verify('t', ''), false);
+  const mixed = withAnswer(() => ({
+    success: false,
+    'error-codes': ['internal-error', 'invalid-input-response'],
+  }));
+  assert.equal(await mixed.check.verify('t', ''), false);
+});
+
+test('an outage is logged once a minute, not on every form', async () => {
+  const down = withAnswer(() => {
+    throw new TypeError('fetch failed');
+  });
+  await down.check.verify('a', '');
+  await down.check.verify('b', '');
+  assert.equal(down.warnings.length, 1);
 });

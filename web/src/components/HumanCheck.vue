@@ -22,6 +22,8 @@ const WAIT_MS = 15_000;
 const site = useSiteStore();
 const box = ref(/** @type {HTMLElement | null} */ (null));
 const token = ref('');
+/** Cloudflare's script didn't load or the check broke: the form can't pass, so say why. */
+const failed = ref(false);
 /** @type {string | null} */
 let widgetId = null;
 /** @type {((value: string) => void)[]} */
@@ -47,6 +49,14 @@ function loadScript() {
   return scriptLoad;
 }
 
+/** The check can't run in this browser: stop waiting for it. */
+function fail() {
+  failed.value = true;
+  token.value = '';
+  for (const resolve of waiting) resolve('');
+  waiting = [];
+}
+
 /** @param {string} value */
 function settle(value) {
   token.value = value;
@@ -66,10 +76,11 @@ onMounted(async () => {
       theme: 'auto',
       callback: settle,
       'expired-callback': () => settle(''),
-      'error-callback': () => settle(''),
+      'error-callback': fail,
     });
   } catch {
-    // Blocked or offline: the form is sent without an answer and the server says why.
+    // Blocked (a privacy extension, a filter) or offline.
+    fail();
   }
 });
 
@@ -82,7 +93,7 @@ onBeforeUnmount(() => {
 
 /** The current answer, waiting a little for Cloudflare if it isn't ready yet. @returns {Promise<string>} */
 function getToken() {
-  if (!site.humanCheckSiteKey || token.value) return Promise.resolve(token.value);
+  if (!site.humanCheckSiteKey || token.value || failed.value) return Promise.resolve(token.value);
   return new Promise((resolve) => {
     waiting.push(resolve);
     setTimeout(() => {
@@ -95,6 +106,8 @@ function getToken() {
 /** Start a fresh check: an answer works once. */
 function reset() {
   token.value = '';
+  if (failed.value && widgetId === null) return;
+  failed.value = false;
   const w = /** @type {any} */ (window);
   if (widgetId !== null) w.turnstile?.reset(widgetId);
 }
@@ -105,7 +118,12 @@ defineExpose({ getToken, reset });
 <template>
   <div v-if="site.humanCheckSiteKey" class="human-check">
     <div ref="box"></div>
-    <p v-if="error" class="field-error" role="alert">{{ error }}</p>
+    <p v-if="failed" class="field-error" role="alert">
+      Your browser couldn't run Cloudflare's check that a person is sending this form. Allow
+      challenges.cloudflare.com (a privacy extension or filter may block it), or try another
+      browser.
+    </p>
+    <p v-else-if="error" class="field-error" role="alert">{{ error }}</p>
   </div>
 </template>
 
