@@ -122,6 +122,7 @@ test('GET /api/v1/site says which site the host is', async (t) => {
     name: 'RM Live',
     source,
     contact: null,
+    humanCheck: null,
   });
 
   const club = await hostRequest(base, '/api/v1/site', 'nwr.axti.me');
@@ -140,6 +141,7 @@ test('GET /api/v1/site says which site the host is', async (t) => {
     platformHome: 'http://live.axti.me/',
     source,
     contact: null,
+    humanCheck: null,
   });
 
   const unknown = await hostRequest(base, '/api/v1/site', 'nobody.axti.me');

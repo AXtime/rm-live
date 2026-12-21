@@ -55,6 +55,13 @@ const site = useSiteStore();
       advertising or analytics, and nothing on the site tracks you. Your browser also remembers
       your theme, the drivers you chose to watch and the announcements you closed; those stay on your device.
     </p>
+    <p>
+      The forms to create an account, log in, reset a password, claim an old account and accept an
+      invitation use Cloudflare Turnstile to check that a person, not a script, is sending them.
+      Cloudflare looks at your browser and connection for that check only, under
+      <a href="https://www.cloudflare.com/turnstile-privacy-policy/">its Turnstile privacy policy</a>; it sets
+      no tracking cookie, and RM Live keeps nothing from it.
+    </p>
 
     <h2>Notifications</h2>
     <p>

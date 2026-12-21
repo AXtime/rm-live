@@ -12,9 +12,9 @@ import { createMailer } from '../../src/mail/mailer.js';
  *
  * @param {import('node:test').TestContext} t
  * @param {Record<string, string>} [env] Extra `RMLIVE_*` settings.
- * @param {{ pushSender?: import('../../src/push/webPush.js').PushSender, sesAccount?: () => Promise<any> }} [options]
+ * @param {{ pushSender?: import('../../src/push/webPush.js').PushSender, sesAccount?: () => Promise<any>, humanCheck?: import('../../src/auth/turnstile.js').HumanCheck }} [options]
  */
-export async function startTestServer(t, env = {}, { pushSender, sesAccount } = {}) {
+export async function startTestServer(t, env = {}, { pushSender, sesAccount, humanCheck } = {}) {
   const dataDir = mkdtempSync(path.join(tmpdir(), 'rmlive-server-'));
   const mailer = createMailer({
     transport: 'memory',
@@ -36,6 +36,7 @@ export async function startTestServer(t, env = {}, { pushSender, sesAccount } = 
       mailer,
       pushSender,
       sesAccount,
+      humanCheck,
     });
   } catch (err) {
     rmSync(dataDir, { recursive: true, force: true });

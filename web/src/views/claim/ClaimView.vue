@@ -20,6 +20,7 @@ import {
 } from '../../api/clubs.js';
 import ClaimSteps from '../../components/ClaimSteps.vue';
 import FormField from '../../components/FormField.vue';
+import HumanCheck from '../../components/HumanCheck.vue';
 import KeyReveal from '../../components/KeyReveal.vue';
 import PageHeader from '../../components/PageHeader.vue';
 import { useForm } from '../../composables/useForm.js';
@@ -36,11 +37,15 @@ const back = { next: '/claim?with=key' };
 const email = ref('');
 const sent = ref(false);
 const mail = useForm();
+/** @type {import('vue').Ref<InstanceType<typeof HumanCheck> | null>} */
+const human = ref(null);
 async function sendLink() {
   const ok = await mail.run(async () => {
-    await requestAccountClaim(email.value);
+    const token = (await human.value?.getToken()) ?? '';
+    await requestAccountClaim(email.value, token);
     return true;
   });
+  human.value?.reset();
   if (ok) sent.value = true;
 }
 
@@ -258,6 +263,7 @@ const current = computed(() => {
               :error="mail.fields.value.email"
               required
             />
+            <HumanCheck ref="human" :error="mail.fields.value.humanCheck" />
             <div class="form-actions">
               <button class="btn btn-primary" type="submit" :disabled="mail.busy.value">
                 {{ mail.busy.value ? 'Sending…' : 'Send my link' }}

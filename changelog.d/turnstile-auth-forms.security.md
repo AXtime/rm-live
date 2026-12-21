@@ -1,0 +1,1 @@
+- **A check that a person is sending the account forms:** with a Cloudflare Turnstile key set, creating an account, logging in, asking for a password reset, claiming an old account and accepting an invitation as a new account need Turnstile's answer, on top of their rate limits. Most people see nothing; Cloudflare shows a box to tick only when it isn't sure.

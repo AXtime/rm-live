@@ -17,6 +17,8 @@ test('first run creates the config file with defaults in ./data', (t) => {
     backupKey: '',
     vapidPublicKey: '',
     vapidPrivateKey: '',
+    turnstileSiteKey: '',
+    turnstileSecret: '',
   });
   const written = JSON.parse(readFileSync(path.join(cwd, 'data', CONFIG_FILE_NAME), 'utf8'));
   assert.deepEqual(written, DEFAULTS);
@@ -54,6 +56,8 @@ test('the config file overrides defaults and env vars override the file', (t) =>
     backupKey: '',
     vapidPublicKey: '',
     vapidPrivateKey: '',
+    turnstileSiteKey: '',
+    turnstileSecret: '',
   });
   assert.deepEqual(
     loadConfig({
@@ -100,6 +104,8 @@ test('the config file overrides defaults and env vars override the file', (t) =>
       backupKey: '',
       vapidPublicKey: '',
       vapidPrivateKey: '',
+      turnstileSiteKey: '',
+      turnstileSecret: '',
     },
   );
 });

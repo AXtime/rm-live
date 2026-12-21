@@ -5,6 +5,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { createApp } from './app.js';
 import { sessionStore } from './auth/sessions.js';
+import { createTurnstile } from './auth/turnstile.js';
 import { loadBackupKey } from './backups/crypto.js';
 import { ConfigError, loadConfig } from './config.js';
 import { MigrationError, migrate } from './db/migrate.js';
@@ -52,6 +53,8 @@ import { VERSION } from './version.js';
  *   sender (tests pass one that records what it would send).
  * @param {() => Promise<import('./mail/sesAccount.js').SesAccount>} [options.sesAccount] Replaces
  *   asking SES about the account (tests).
+ * @param {import('./auth/turnstile.js').HumanCheck} [options.humanCheck] Replaces the Turnstile
+ *   check (tests pass one that needs no network).
  * @returns {Promise<RunningServer>}
  */
 export async function startServer({
@@ -61,6 +64,7 @@ export async function startServer({
   mailer,
   pushSender,
   sesAccount,
+  humanCheck,
 } = {}) {
   const config = loadConfig({ env, cwd });
   const log = createLogger({
@@ -140,6 +144,18 @@ export async function startServer({
           log,
         })
       : null);
+  const check =
+    humanCheck ??
+    (config.turnstileSecret
+      ? createTurnstile({
+          siteKey: config.turnstileSiteKey,
+          secret: config.turnstileSecret,
+          baseDomain: config.baseDomain,
+          log,
+        })
+      : null);
+  if (!check)
+    log.warn('Turnstile is off: set RMLIVE_TURNSTILE_SITE_KEY and RMLIVE_TURNSTILE_SECRET');
   const app = createApp({
     log,
     version: VERSION,
@@ -161,6 +177,7 @@ export async function startServer({
     photoQuotaBytes: config.photoQuotaGb * 2 ** 30,
     photoBackupQuotaBytes: config.photoBackupQuotaGb * 2 ** 30,
     pushSender: sender,
+    humanCheck: check,
   });
   const server = http.createServer(app);
   const sockets = attachSockets(server, {
