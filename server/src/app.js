@@ -101,7 +101,7 @@ const withPhotoHost = (policy, photoOrigin) =>
  */
 const withHumanCheck = (policy, humanCheck) =>
   humanCheck
-    ? `${policy}; script-src 'self' ${TURNSTILE_ORIGIN}; frame-src ${TURNSTILE_ORIGIN}`
+    ? `${policy}; script-src 'self' ${TURNSTILE_ORIGIN}; frame-src 'self' ${TURNSTILE_ORIGIN}`
     : policy;
 // Exactly the two embed routes (an event address as in api/schemas/events.js), nothing under them.
 const EMBED_PATH = /^\/embed(?:\/e\/[a-z0-9]+(?:-[a-z0-9]+)*)?\/?$/;

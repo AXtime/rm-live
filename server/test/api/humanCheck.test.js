@@ -62,7 +62,11 @@ test('with Turnstile on, /site gives the site key and pages allow its script and
   assert.deepEqual(site.body.humanCheck, { siteKey: 'test-site-key' });
   const csp = String(site.headers['content-security-policy']);
   assert.match(csp, /script-src 'self' https:\/\/challenges\.cloudflare\.com/);
-  assert.match(csp, /frame-src https:\/\/challenges\.cloudflare\.com/);
+  assert.match(
+    csp,
+    /frame-src 'self' https:\/\/challenges\.cloudflare\.com/,
+    'same-origin report frames still load',
+  );
 });
 
 test('with Turnstile off, the forms work without it and pages allow no outside script', async (t) => {
