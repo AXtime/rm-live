@@ -1,0 +1,1 @@
+- **Site admin pages behind Cloudflare Access:** when the Access sign-in has lapsed, the site admin pages reload so Access can ask for the emailed code, instead of showing "Cannot reach RM Live".

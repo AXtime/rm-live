@@ -49,6 +49,10 @@ export async function request(
     credentials: 'same-origin',
     headers: { ...headers, accept: 'application/json' },
   };
+  // The site admin API sits behind Cloudflare Access on live.axti.me. When its sign-in has
+  // lapsed, Access answers with a redirect to its login page, which fetch can't follow (another
+  // site). Seen as such here, the page reloads so Access can ask for the code.
+  if (path.startsWith('/admin')) init.redirect = 'manual';
   // Every write is JSON, even without a body: the server refuses other content types as a CSRF
   // guard.
   if (file) {
@@ -69,6 +73,10 @@ export async function request(
   let text;
   try {
     res = await doFetch(`/api/v1${path}`, init);
+    if (res.type === 'opaqueredirect') {
+      window.location.reload();
+      throw networkError();
+    }
     // Read the body inside the try: the connection can drop after the headers arrive.
     text = await res.text();
   } catch (err) {
