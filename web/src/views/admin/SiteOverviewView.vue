@@ -5,11 +5,14 @@
 import { computed, onMounted, ref } from 'vue';
 import { fetchSiteOverview } from '../../api/siteAdmin.js';
 import { useForm } from '../../composables/useForm.js';
+import { publishedCommit } from '../../domain/publishedCommit.js';
 import { formatBytes, formatUptime, todoItems } from '../../domain/siteOverview.js';
+import { useSiteStore } from '../../stores/site.js';
 
 /** @type {import('vue').Ref<import('../../api/siteAdmin.js').SiteOverview | null>} */
 const overview = ref(null);
 const page = useForm();
+const site = useSiteStore();
 
 onMounted(async () => {
   const result = await page.run(fetchSiteOverview);
@@ -17,6 +20,14 @@ onMounted(async () => {
 });
 
 const todo = computed(() => (overview.value ? todoItems(overview.value, Date.now()) : []));
+
+// The version from this answer, not the site store's: the page may have been open since before a
+// deploy.
+const commit = computed(() =>
+  overview.value && site.source
+    ? publishedCommit({ url: site.source.url, version: overview.value.server.version })
+    : null,
+);
 
 /** @param {number | null | undefined} ms */
 const when = (ms) => (ms ? new Date(ms).toLocaleString() : 'never');
@@ -80,6 +91,14 @@ const lastNightly = computed(() => {
           <dl class="facts" data-testid="site-server">
             <dt>Version</dt>
             <dd>RM Live {{ overview.server.version }} on Node {{ overview.server.node }}</dd>
+            <template v-if="commit">
+              <dt>Published commit</dt>
+              <dd>
+                <a :href="commit.commitUrl" rel="noopener" data-testid="published-commit">{{ commit.sha }}</a>
+                ·
+                <a :href="commit.compareUrl" rel="noopener" data-testid="compare-main">Compare with main</a>
+              </dd>
+            </template>
             <dt>Running for</dt>
             <dd>{{ formatUptime(overview.server.uptimeSec) }}</dd>
             <dt>Database</dt>

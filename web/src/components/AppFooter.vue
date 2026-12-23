@@ -4,6 +4,7 @@
 <script setup>
 import { computed } from 'vue';
 import { AXTIME_DOCS_URL, AXTIME_HOME_URL, RM_DOWNLOAD_URL, RM_SOURCE_URL } from '../axtimeLinks.js';
+import { publishedCommit } from '../domain/publishedCommit.js';
 import { useSiteStore } from '../stores/site.js';
 
 /** Used when the server couldn't say (for example on an unknown club's address). */
@@ -11,6 +12,7 @@ const FALLBACK_SOURCE = 'https://github.com/AXtime/rm-live';
 
 const site = useSiteStore();
 const sourceUrl = computed(() => site.source?.url ?? FALLBACK_SOURCE);
+const commit = computed(() => publishedCommit(site.source));
 </script>
 
 <template>
@@ -25,7 +27,14 @@ const sourceUrl = computed(() => site.source?.url ?? FALLBACK_SOURCE);
       <a :href="RM_SOURCE_URL" rel="noopener" data-testid="footer-rm-source">RM on GitHub</a>
     </nav>
     <div class="app-footer-row">
-      <span>{{ site.source ? `RM Live ${site.source.version}` : 'RM Live' }}</span>
+      <a
+        v-if="commit"
+        :href="commit.commitUrl"
+        rel="noopener"
+        title="The commit this site runs"
+        data-testid="footer-version"
+      >RM Live {{ site.source?.version }}</a>
+      <span v-else>{{ site.source ? `RM Live ${site.source.version}` : 'RM Live' }}</span>
       <span aria-hidden="true">·</span>
       <a :href="sourceUrl" rel="noopener" data-testid="source-link">Source code</a>
       <span class="muted">(AGPL-3.0)</span>

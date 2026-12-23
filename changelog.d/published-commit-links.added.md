@@ -1,0 +1,1 @@
+- **Published version:** the version in the footer links to the exact commit the site runs, and the site admin Overview has a **Compare with main** link that shows on GitHub what is merged but not published yet.
